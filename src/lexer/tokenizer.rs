@@ -6,9 +6,31 @@ pub type RunnerIndex = (usize, usize);
 const INIT_RUNNER_INDEX: RunnerIndex = (0, 0);
 pub type ByteRunner =
 	Box<dyn for<'a> Fn(Byte, &'a mut Tokenizer) -> Result<RunnerIndex, Box<dyn Error>> + Send + Sync>;
+
+#[derive(Default)]
+pub struct Op {
+	pub last: bool,
+	pub ltr: bool,
+	pub priority: u32,
+	pub symbols: ByteList,
+}
+
 lazy_static! {
+	static ref OPERATORS: [Op; 1] = {
+		let ops: [Op; 1] = [Op {
+			last: false,
+			symbols: vec![b'-'],
+			priority: 1,
+			..Default::default()
+		}];
+		ops
+	};
 	static ref STATE_MACHINE: [Vec<ByteRunner>; 1] = {
-		let state_machine: [Vec<ByteRunner>; 1] = [vec![]];
+		let state_machine: [Vec<ByteRunner>; 1] =
+			[vec![Box::new(|byte: Byte, tok: &mut Tokenizer| {
+				if matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$') {}
+				return Ok(INIT_RUNNER_INDEX);
+			})]];
 		state_machine
 	};
 }
