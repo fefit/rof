@@ -1,8 +1,11 @@
+use std::fmt::Debug;
+
 use crate::{
 	constants::{
 		INITIAL_RUNNER_POS, STAT_IDENTIFIER_IDX, STAT_NUMBER_IDX, STAT_OPERATOR_IDX, STAT_SPACE_IDX,
 		STAT_STRING_IDX,
 	},
+	error::ParseExpError,
 	types::{Byte, ByteList, GenResult, Vec2Indexs},
 	utils::{is_identifier, is_identifier_beginning},
 };
@@ -125,24 +128,40 @@ lazy_static! {
 			// initial
 			vec![
 				// -- judge if is string
-				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
 					let byte = tok.cur_byte;
+					let cur_idx = tok.cur_idx;
 					if byte == b'"' || byte == b'\''{
+						// string begin with quote
 						let token = Box::new(StringToken{
-							start_idx: tok.cur_idx,
+							start_idx: cur_idx,
 							end_idx: 0,
 							quote: byte,
 							content: vec![]
 						});
 						tok.mark_byte = byte;
+						tok.mark_idx = cur_idx + 1;
 						tok.set_new_token(token)?;
 						tok.jump_string_match();
+					} else {
+						tok.move_next_match();
+						tok.process_handle(code)?;
 					}
 					Ok(())
 				}),
 				// -- judge if is whitespace
-				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
-
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					if tok.cur_byte.is_ascii_whitespace(){
+						let token = Box::new(SpacesToken{
+							start_idx: tok.cur_idx,
+							content: vec![]
+						});
+						tok.set_new_token(token)?;
+						tok.jump_space_match();
+					} else {
+						tok.move_next_match();
+						tok.process_handle(code)?;
+					}
 					Ok(())
 				}),
 				// -- judge if is number
@@ -170,25 +189,31 @@ lazy_static! {
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
 					if tok.cur_byte == tok.mark_byte{
 						// the string is end
-						tok.cur_token.set_end_idx(tok.cur_idx);
-
+						let mark_idx = tok.mark_idx;
+						let cur_idx = tok.cur_idx;
+						tok.set_token_end_idx(cur_idx+1);
+						tok.add_content_to_token(code, mark_idx, cur_idx);
 					} else if tok.cur_byte == b'\\'{
 						// escape quote
+						let mark_idx = tok.mark_idx;
 						let cur_idx = tok.cur_idx;
+						tok.add_content_to_token(code, mark_idx, cur_idx);
+						tok.move_next_match();
+						// set utf8 detect
 						tok.utf8_idx = None;
 						tok.mark_idx = cur_idx + 1;
-						tok.cur_token.add_content(&code[tok.mark_idx..tok.cur_idx]);
-						tok.move_next_match();
 					}
 					Ok(())
 				}),
 				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
 					match tok.utf8_idx{
 						Some(idx) => {
-							if idx != 1{
-								tok.utf8_idx = Some(idx - 1);
-							} else {
+							if idx == 1{
 								// utf8 character end
+								tok.jump_string_match();
+							} else {
+								// utf8 byte queue
+								tok.utf8_idx = Some(idx - 1);
 							}
 						}
 						None => {
@@ -201,11 +226,12 @@ lazy_static! {
 							} else if (tok.cur_byte >> 5) == 0b110{
 								// 2 bytes
 								tok.utf8_idx = Some(1);
-
 							} else if tok.cur_byte >> 7 == 0{
 								// ascii
+								tok.jump_string_match();
 							} else {
 								// wrong utf8
+								return Err(ParseExpError::WrontUtf8Character.into());
 							}
 						}
 					};
@@ -232,14 +258,22 @@ lazy_static! {
 	};
 }
 
-pub trait IToken {
-	fn set_end_idx(&mut self, end_idx: usize);
-	fn add_content(&mut self, content: &[Byte]);
+pub trait IToken: Debug {
+	fn set_end_idx(&mut self, end_idx: usize) {}
+	fn add_content(&mut self, content: &[Byte]) {}
 }
-pub struct SpacesToken(ByteList);
+
+#[derive(Default, Debug)]
+pub struct SpacesToken {
+	pub start_idx: usize,
+	pub content: ByteList,
+}
+
+impl IToken for SpacesToken {}
 /**
  * IdentifierToken
  */
+#[derive(Default)]
 pub struct IdentifierToken {
 	pub start_idx: usize,
 	pub content: ByteList,
@@ -257,6 +291,7 @@ pub struct NumberToken {
 /**
  * StringToken
  */
+#[derive(Default, Debug)]
 pub struct StringToken {
 	pub start_idx: usize,
 	pub end_idx: usize,
@@ -283,6 +318,7 @@ pub struct OpToken {
 /**
  * Tokenizer
  */
+#[derive(Debug)]
 pub struct Tokenizer {
 	pub cur_idx: usize,
 	pub mark_idx: usize,
@@ -292,6 +328,21 @@ pub struct Tokenizer {
 	pub stat_pos: Vec2Indexs,
 	pub cur_token: Token,
 	pub queue: Vec<Token>,
+}
+
+impl Default for Tokenizer {
+	fn default() -> Self {
+		Tokenizer {
+			cur_idx: 0,
+			mark_idx: 0,
+			utf8_idx: None,
+			cur_byte: b'\0',
+			mark_byte: b'\0',
+			stat_pos: INITIAL_RUNNER_POS,
+			cur_token: Box::<SpacesToken>::default(),
+			queue: vec![],
+		}
+	}
 }
 
 impl Tokenizer {
@@ -345,7 +396,17 @@ impl Tokenizer {
 	}
 	// add content to token
 	#[inline]
-	fn add_content_to_token(&mut self, code: &[Byte]) {}
+	fn add_content_to_token(&mut self, code: &[Byte], start_idx: usize, end_idx: usize) {
+		println!("{}:{}", start_idx, end_idx);
+		if start_idx != end_idx {
+			self.cur_token.add_content(&code[start_idx..end_idx]);
+		}
+	}
+	// set token end index
+	#[inline]
+	fn set_token_end_idx(&mut self, end_idx: usize) {
+		self.cur_token.set_end_idx(end_idx);
+	}
 	//
 	#[inline]
 	fn process_handle(&mut self, code: &[Byte]) -> GenResult<()> {
@@ -355,13 +416,20 @@ impl Tokenizer {
 		Ok(())
 	}
 	/**
+	 *
+	 */
+	pub fn new() -> Self {
+		Tokenizer::default()
+	}
+	/**
 		* parse
 	 **/
-	pub fn parse(&mut self, code: &[Byte]) -> GenResult<()> {
-		for (idx, &byte) in code.iter().enumerate() {
+	pub fn parse<C: AsRef<[Byte]>>(&mut self, code: C) -> GenResult<()> {
+		let ref_code = code.as_ref();
+		for (idx, &byte) in ref_code.iter().enumerate() {
 			self.cur_byte = byte;
 			self.cur_idx = idx;
-			self.process_handle(code)?;
+			self.process_handle(ref_code)?;
 		}
 		Ok(())
 	}

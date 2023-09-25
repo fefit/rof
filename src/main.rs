@@ -1,3 +1,7 @@
+use rof::lexer::tokenizer::Tokenizer;
+
 fn main() {
-    println!("Hello, world!");
+	let mut tokenizer = Tokenizer::new();
+	let _ = tokenizer.parse("'abc\\'def'");
+	println!("{:?}", tokenizer);
 }
