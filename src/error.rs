@@ -4,4 +4,6 @@ use thiserror::Error;
 pub enum ParseExpError {
 	#[error("")]
 	WrontUtf8Character,
+	#[error("{0}")]
+	InvalidNumberDigits(String),
 }

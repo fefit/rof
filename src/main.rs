@@ -1,7 +1,8 @@
-use rof::lexer::tokenizer::Tokenizer;
+use rof::{lexer::tokenizer::Tokenizer, types::GenResult};
 
-fn main() {
+fn main() -> GenResult<()> {
 	let mut tokenizer = Tokenizer::new();
-	let _ = tokenizer.parse("'abc\\'def'");
+	tokenizer.parse("0xazf0 ")?;
 	println!("{:?}", tokenizer);
+	Ok(())
 }
