@@ -1,5 +1,3 @@
-use std::fmt::Debug;
-
 use crate::{
 	constants::{
 		INITIAL_RUNNER_POS, STAT_IDENTIFIER_IDX, STAT_NUMBER_IDX, STAT_OPERATOR_IDX, STAT_SPACE_IDX,
@@ -9,17 +7,27 @@ use crate::{
 	types::{Byte, ByteList, GenResult, Vec2Indexs},
 	utils::{is_identifier, is_identifier_beginning},
 };
+use anyhow::Ok;
 use lazy_static::lazy_static;
+use num_enum::{IntoPrimitive, TryFromPrimitive};
+use std::fmt::Debug;
 
 pub type StateRunnerHandle =
 	Box<dyn for<'a, 'b> Fn(&'a mut Tokenizer, &[Byte]) -> GenResult<()> + Send + Sync>;
 pub type Token = Box<dyn IToken + Send + Sync>;
+pub trait IToken: Debug {
+	fn set_end_idx(&mut self, end_idx: usize) {}
+	fn add_content(&mut self, content: &[Byte], content_type: Option<u8>) -> GenResult<()> {
+		Ok(())
+	}
+}
+
 #[derive(Default)]
 pub struct Operator {
 	pub last: bool,
 	pub rtl: bool,
 	pub unary: bool,
-	pub priority: u32,
+	pub priority: u8,
 	pub symbols: ByteList,
 }
 
@@ -144,6 +152,7 @@ lazy_static! {
 						tok.set_new_token(token)?;
 						tok.jump_string_match();
 					} else {
+						// try next handle
 						tok.move_next_match();
 						tok.process_handle(code)?;
 					}
@@ -159,14 +168,33 @@ lazy_static! {
 						tok.set_new_token(token)?;
 						tok.jump_space_match();
 					} else {
+						// try next handle
 						tok.move_next_match();
 						tok.process_handle(code)?;
 					}
 					Ok(())
 				}),
 				// -- judge if is number
-				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
-
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					let byte = tok.cur_byte;
+					if matches!(byte, b'1'..=b'9'){
+						let cur_idx = tok.cur_idx;
+						let token = Box::new(NumberToken{
+							start_idx: cur_idx,
+							..Default::default()
+						});
+						tok.mark_idx = cur_idx;
+						tok.mark_byte = NumberSegmentType::Integer as u8;
+						tok.allow_bytes = b".eE".to_vec();
+						tok.set_new_token(token)?;
+						tok.jump_number_match();
+					} else if byte == b'0'{
+						tok.jump_match(STAT_NUMBER_IDX, 1);
+					} else {
+						// try next handle
+						tok.move_next_match();
+						tok.process_handle(code)?;
+					}
 					Ok(())
 				}),
 				// -- judge if is identifier
@@ -176,28 +204,33 @@ lazy_static! {
 						// jump to identifier match
 						tok.jump_identifier_match();
 					} else {
-						// move to next judge stat
+						// try next handle
 						tok.move_next_match();
-						// retry process
 						tok.process_handle(code)?;
 					}
 					Ok(())
 				}),
 			],
-			// string
+			// -- process string --
 			vec![
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
 					if tok.cur_byte == tok.mark_byte{
 						// the string is end
 						let mark_idx = tok.mark_idx;
 						let cur_idx = tok.cur_idx;
+						// set token end index
 						tok.set_token_end_idx(cur_idx+1);
-						tok.add_content_to_token(code, mark_idx, cur_idx);
+						// add token content
+						tok.add_content_to_token(code, mark_idx, cur_idx, None)?;
+						// reset mark byte
+						tok.mark_byte = b'\0';
+						// initial match
+						tok.jump_initial_match();
 					} else if tok.cur_byte == b'\\'{
 						// escape quote
 						let mark_idx = tok.mark_idx;
 						let cur_idx = tok.cur_idx;
-						tok.add_content_to_token(code, mark_idx, cur_idx);
+						tok.add_content_to_token(code, mark_idx, cur_idx, None)?;
 						tok.move_next_match();
 						// set utf8 detect
 						tok.utf8_idx = None;
@@ -238,10 +271,132 @@ lazy_static! {
 					Ok(())
 				}),
 			],
-			// whitespace
+			// -- process whitespace --
 			vec![],
-			// numbers
-			vec![],
+			// -- process numbers --
+			vec![
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					let cur_byte = tok.cur_byte;
+					if cur_byte.is_ascii_digit() {
+						// just continue
+					} else if tok.allow_bytes.contains(&cur_byte) {
+						let mark_idx = tok.mark_idx;
+						let cur_idx = tok.cur_idx;
+						// set mark index
+						tok.mark_idx = cur_idx + 1;
+						// match byte
+						match cur_byte {
+							b'.' => {
+								// float numbers
+								tok.add_content_to_token(code, mark_idx, cur_idx, Some(tok.mark_byte))?;
+								tok.mark_byte = NumberSegmentType::Float as u8;
+								tok.allow_bytes = b"eE".to_vec();
+							}
+							b'e' | b'E' => {
+								// exponent
+								tok.add_content_to_token(code, mark_idx, cur_idx, Some(tok.mark_byte))?;
+								tok.mark_byte = NumberSegmentType::Exponent as u8;
+								tok.allow_bytes = b"-+".to_vec();
+							}
+							b'-' | b'+' => {
+								// negative sign
+								tok.add_content_to_token(code, cur_idx, cur_idx+1, Some(NumberSegmentType::ExponentSign as u8))?;
+								tok.allow_bytes = vec![];
+							}
+							_ => unreachable!("unrecognized byte:{}", cur_byte)
+						};
+					} else {
+						// end of number digit
+						let cur_idx = tok.cur_idx;
+						// set token end index
+						tok.set_token_end_idx(cur_idx);
+						// add content to token
+						tok.add_content_to_token(code, tok.mark_idx, cur_idx, Some(tok.mark_byte))?;
+						// reset mark byte and allow bytes
+						tok.mark_byte = b'\0';
+						tok.allow_bytes = vec![];
+						// jump to initial match
+						tok.jump_initial_match();
+						tok.process_handle(code)?;
+					}
+					Ok(())
+				}),
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					// check if float number
+					match tok.cur_byte{
+						b'.' => {
+							// float number
+							let cur_idx = tok.cur_idx;
+							tok.add_content_to_token(code, cur_idx - 1, cur_idx, Some(NumberSegmentType::Integer as u8))?;
+							tok.mark_idx = cur_idx + 1;
+							tok.mark_byte = NumberSegmentType::Float as u8;
+							tok.allow_bytes = b"eE".to_vec();
+							tok.jump_number_match();
+						}
+						b'x' | b'X' => {
+							// hex number
+							tok.mark_idx = tok.cur_idx+1;
+							tok.jump_match(STAT_NUMBER_IDX, 2);
+						}
+						b'b' | b'B' => {
+							// binary number
+							tok.mark_idx = tok.cur_idx+1;
+							tok.jump_match(STAT_NUMBER_IDX, 3);
+						}
+						b'o' | b'O' => {
+							// octal number
+							tok.mark_idx = tok.cur_idx+1;
+							tok.jump_match(STAT_NUMBER_IDX, 4);
+						}
+						_ => {
+							// only number zero 0
+							let cur_idx = tok.cur_idx;
+							tok.add_content_to_token(code, cur_idx - 1, cur_idx, Some(NumberSegmentType::Integer as u8))?;
+							// delegate match
+							tok.jump_initial_match();
+							tok.process_handle(code)?;
+						}
+					};
+					Ok(())
+				}),
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					// hex number
+					if matches!(tok.cur_byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'){
+						// just continue
+					} else {
+						tok.add_content_to_token(code, tok.mark_idx, tok.cur_idx, Some(NumberSegmentType::Hex as u8))?;
+						// delegate match
+						tok.jump_initial_match();
+						tok.process_handle(code)?;
+					}
+					Ok(())
+				}),
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					// binary number
+					let cur_byte = tok.cur_byte;
+					if cur_byte == b'0' || cur_byte == b'1' {
+						// just continue
+					} else {
+						tok.add_content_to_token(code, tok.mark_idx, tok.cur_idx, Some(NumberSegmentType::Binary as u8))?;
+						// delegate match
+						tok.jump_initial_match();
+						tok.process_handle(code)?;
+					}
+					Ok(())
+				}),
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					// octal number
+					if matches!(tok.cur_byte, b'0'..=b'7'){
+						// just continue
+					} else {
+						tok.add_content_to_token(code, tok.mark_idx, tok.cur_idx, Some(NumberSegmentType::Octal as u8))?;
+						// delegate match
+						tok.jump_initial_match();
+						tok.process_handle(code)?;
+					}
+					Ok(())
+				})
+			],
 			// identifier
 			vec![
 				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
@@ -256,11 +411,6 @@ lazy_static! {
 			vec![],
 		]
 	};
-}
-
-pub trait IToken: Debug {
-	fn set_end_idx(&mut self, end_idx: usize) {}
-	fn add_content(&mut self, content: &[Byte]) {}
 }
 
 #[derive(Default, Debug)]
@@ -281,11 +431,79 @@ pub struct IdentifierToken {
 /**
  * NumberToken
  */
-pub struct NumberToken {
-	pub int: ByteList,
-	pub negative: Option<Byte>,
+#[derive(Debug)]
+pub enum RadixNumber {
+	Binary,
+	Octal,
+	Hex,
+}
+
+#[derive(Debug, Default)]
+pub struct NormalNumber {
 	pub decimal: Option<ByteList>,
-	pub exponent: Option<(ByteList, Option<Byte>)>,
+	pub exponent: Option<(bool, ByteList)>,
+}
+
+#[derive(Default, Debug)]
+pub enum NumberTyped {
+	#[default]
+	Integer,
+	Normal(NormalNumber),
+	Radix(RadixNumber),
+}
+
+#[derive(Default, IntoPrimitive, TryFromPrimitive)]
+#[repr(u8)]
+pub enum NumberSegmentType {
+	#[default]
+	Integer = 1,
+	Float = 1 << 1,
+	ExponentSign = 1 << 2,
+	Exponent = 1 << 3,
+	Binary = 1 << 4,
+	Octal = 1 << 5,
+	Hex = 1 << 6,
+}
+
+#[derive(Debug, Default)]
+pub struct NumberToken {
+	pub start_idx: usize,
+	pub end_idx: usize,
+	pub negative: bool,
+	pub int: ByteList,
+	pub typed: NumberTyped,
+}
+
+impl IToken for NumberToken {
+	fn add_content(&mut self, content: &[Byte], content_type: Option<u8>) -> GenResult<()> {
+		let content_type = content_type.unwrap();
+		let seg_type = NumberSegmentType::try_from(content_type).expect("wrong content_type");
+		if content.is_empty() {
+			// wrong number
+		}
+		match seg_type {
+			NumberSegmentType::Integer => {
+				self.int.extend_from_slice(content);
+			}
+			NumberSegmentType::Float => {
+				self.typed = NumberTyped::Normal(NormalNumber {
+					decimal: Some(content.to_vec()),
+					exponent: None,
+				});
+			}
+			NumberSegmentType::ExponentSign => match &mut self.typed {
+				NumberTyped::Normal(number) => {
+					number.exponent = Some((content[0] == b'-', vec![]));
+				}
+				_ => unreachable!(),
+			},
+			NumberSegmentType::Exponent => match &mut self.typed {
+				NumberTyped::Normal(number) => {}
+				_ => unreachable!(),
+			},
+		};
+		Ok(())
+	}
 }
 
 /**
@@ -303,8 +521,9 @@ impl IToken for StringToken {
 	fn set_end_idx(&mut self, end_idx: usize) {
 		self.end_idx = end_idx;
 	}
-	fn add_content(&mut self, content: &[Byte]) {
+	fn add_content(&mut self, content: &[Byte], _: Option<u8>) -> GenResult<()> {
 		self.content.extend_from_slice(content);
+		Ok(())
 	}
 }
 /**
@@ -320,11 +539,12 @@ pub struct OpToken {
  */
 #[derive(Debug)]
 pub struct Tokenizer {
-	pub cur_idx: usize,
 	pub mark_idx: usize,
+	pub cur_idx: usize,
 	pub utf8_idx: Option<usize>,
-	pub cur_byte: Byte,
 	pub mark_byte: Byte,
+	pub cur_byte: Byte,
+	pub allow_bytes: ByteList,
 	pub stat_pos: Vec2Indexs,
 	pub cur_token: Token,
 	pub queue: Vec<Token>,
@@ -338,6 +558,7 @@ impl Default for Tokenizer {
 			utf8_idx: None,
 			cur_byte: b'\0',
 			mark_byte: b'\0',
+			allow_bytes: vec![],
 			stat_pos: INITIAL_RUNNER_POS,
 			cur_token: Box::<SpacesToken>::default(),
 			queue: vec![],
@@ -346,6 +567,10 @@ impl Default for Tokenizer {
 }
 
 impl Tokenizer {
+	#[inline]
+	fn jump_match(&mut self, type_idx: usize, inner_idx: usize) {
+		self.stat_pos = (type_idx, inner_idx);
+	}
 	// match initial
 	#[inline]
 	fn jump_initial_match(&mut self) {
@@ -396,11 +621,19 @@ impl Tokenizer {
 	}
 	// add content to token
 	#[inline]
-	fn add_content_to_token(&mut self, code: &[Byte], start_idx: usize, end_idx: usize) {
-		println!("{}:{}", start_idx, end_idx);
-		if start_idx != end_idx {
-			self.cur_token.add_content(&code[start_idx..end_idx]);
-		}
+	fn add_content_to_token(
+		&mut self,
+		code: &[Byte],
+		start_idx: usize,
+		end_idx: usize,
+		content_type: Option<u8>,
+	) -> GenResult<()> {
+		let content = if start_idx != end_idx {
+			&code[start_idx..end_idx]
+		} else {
+			&[]
+		};
+		self.cur_token.add_content(content, content_type)
 	}
 	// set token end index
 	#[inline]
