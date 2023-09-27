@@ -10,7 +10,7 @@ use crate::{
 use anyhow::Ok;
 use lazy_static::lazy_static;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
-use std::fmt::Debug;
+use std::{default, fmt::Debug};
 
 pub type StateRunnerHandle =
 	Box<dyn for<'a, 'b> Fn(&'a mut Tokenizer, &[Byte]) -> GenResult<()> + Send + Sync>;
@@ -22,114 +22,350 @@ pub trait IToken: Debug {
 	}
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Operator {
 	pub last: bool,
 	pub rtl: bool,
 	pub unary: bool,
+	pub assign: bool,
 	pub priority: u8,
+	pub otype: OperatorType,
 	pub symbols: ByteList,
 }
 
+#[derive(Default, Debug)]
+pub enum OperatorType {
+	#[default]
+	Sequence,
+	Addition,             // … + …
+	Subtraction,          // … - …
+	Multiplication,       // … * …
+	Division,             // … / …
+	Remainder,            // … % …
+	Group,                // ( …
+	ComputedMemberAccess, // [ …
+	MemberAccess,         // … . …
+	OptionalChaining,     // … ?. …
+	PostfixIncrement,     // … ++
+	PrefixIncrement,      // ++ …
+	PostfixDecrement,     // … --
+	PrefixDecrement,      // -- …
+	LogicalNOT,           // ! …
+	BitwiseNOT,           // ~ …
+	UnaryPlus,            // + …
+	UnaryNegation,        // - …
+	Exponentiation,       // … ** …
+	BitwiseLeftShift,     // … << …
+	BitwiseRightShift,    // … >> …
+	LessThan,             // … < …
+	LessThanOrEqual,      // … <= …
+	GreaterThan,          // … > …
+	GreaterThanOrEqual,   // … >= …
+	Equality,             // … == …
+	Inequality,           // … != …
+	StrictEquality,       //	… === …
+	StrictInequality,     // … !== …
+	BitwiseAND,           // … & …
+	BitwiseXOR,           // … ^ …
+	BitwiseOR,            //… | …
+	LogicalAND,           // … && …
+	LogicalOR,            // … || …
+	NullishCoalescing,    // … ?? …
+	Assign,               // … = …
+	Conditional,          // … ? … : …
+}
+
+fn find_operator_index(byte: Byte) -> Option<usize> {
+	for (idx, op) in OPERATORS.iter().enumerate() {
+		if byte == op.symbols[0] {
+			return Some(idx);
+		}
+	}
+	None
+}
+
 lazy_static! {
-	static ref OPERATORS: [Operator; 2] = {
-		[Operator {
-			last: false,
-			symbols: b"!".to_vec(),
-			unary: true,
-			priority: 14,
-			..Default::default()
-		},Operator {
-			last: true,
-			symbols: b"!=".to_vec(),
-			priority: 1,
-			..Default::default()
-		}]
+	static ref OPERATORS: [Operator; 37] = {
+		[
+			Operator {
+				last: true,
+				symbols: b",".to_vec(),
+				otype: OperatorType::Sequence,
+				priority: 1,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b".".to_vec(),
+				priority: 17,
+				otype: OperatorType::MemberAccess,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"(".to_vec(),
+				priority: 18,
+				otype: OperatorType::Group,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"[".to_vec(),
+				priority: 17,
+				otype: OperatorType::ComputedMemberAccess,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"+".to_vec(),
+				priority: 11,
+				otype: OperatorType::Addition,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				unary: true,
+				otype: OperatorType::UnaryPlus,
+				symbols: b"+".to_vec(),
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				assign: true,
+				unary: true,
+				symbols: b"++".to_vec(),
+				priority: 15,
+				otype: OperatorType::PostfixIncrement,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				assign: true,
+				unary: true,
+				symbols: b"++".to_vec(),
+				priority: 14,
+				otype: OperatorType::PrefixIncrement,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"-".to_vec(),
+				priority: 11,
+				otype: OperatorType::Subtraction,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				unary: true,
+				otype: OperatorType::UnaryNegation,
+				symbols: b"-".to_vec(),
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				symbols: b"--".to_vec(),
+				priority: 15,
+				otype: OperatorType::PostfixDecrement,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				symbols: b"--".to_vec(),
+				priority: 14,
+				otype: OperatorType::PrefixDecrement,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"*".to_vec(),
+				priority: 12,
+				otype: OperatorType::Multiplication,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"**".to_vec(),
+				priority: 13,
+				otype: OperatorType::Exponentiation,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"/".to_vec(),
+				priority: 12,
+				otype: OperatorType::Division,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"%".to_vec(),
+				priority: 12,
+				otype: OperatorType::Remainder,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"!".to_vec(),
+				unary: true,
+				otype: OperatorType::LogicalNOT,
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"!=".to_vec(),
+				priority: 8,
+				otype: OperatorType::Inequality,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"!==".to_vec(),
+				priority: 8,
+				otype: OperatorType::StrictInequality,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"=".to_vec(),
+				otype: OperatorType::Assign,
+				priority: 2,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"==".to_vec(),
+				priority: 8,
+				otype: OperatorType::Equality,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"===".to_vec(),
+				priority: 8,
+				otype: OperatorType::StrictEquality,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b">".to_vec(),
+				otype: OperatorType::GreaterThan,
+				priority: 9,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b">>".to_vec(),
+				priority: 10,
+				otype: OperatorType::BitwiseRightShift,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b">=".to_vec(),
+				priority: 9,
+				otype: OperatorType::GreaterThanOrEqual,
+				..Default::default()
+			},
+			// less than
+			Operator {
+				last: false,
+				symbols: b"<".to_vec(),
+				otype: OperatorType::LessThan,
+				priority: 9,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"<<".to_vec(),
+				priority: 10,
+				otype: OperatorType::BitwiseLeftShift,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"<=".to_vec(),
+				priority: 9,
+				otype: OperatorType::LessThanOrEqual,
+				..Default::default()
+			},
+			// bitwise not
+			Operator {
+				last: true,
+				unary: true,
+				symbols: b"~".to_vec(),
+				otype: OperatorType::BitwiseNOT,
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"^".to_vec(),
+				otype: OperatorType::BitwiseXOR,
+				priority: 6,
+				..Default::default()
+			},
+			// bitwise/logical or
+			Operator {
+				last: false,
+				symbols: b"|".to_vec(),
+				otype: OperatorType::BitwiseOR,
+				priority: 5,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"||".to_vec(),
+				otype: OperatorType::LogicalOR,
+				priority: 3,
+				..Default::default()
+			},
+			// bitwise/logical and
+			Operator {
+				last: false,
+				symbols: b"&".to_vec(),
+				otype: OperatorType::BitwiseAND,
+				priority: 7,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"&&".to_vec(),
+				otype: OperatorType::LogicalAND,
+				priority: 4,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				rtl: true,
+				symbols: b"?".to_vec(),
+				otype: OperatorType::Conditional,
+				priority: 2,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"?.".to_vec(),
+				otype: OperatorType::OptionalChaining,
+				priority: 17,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"??".to_vec(),
+				otype: OperatorType::NullishCoalescing,
+				priority:3,
+				..Default::default()
+			},
+		]
 	};
-	/** + ++ */
-	static ref ADD_OP: Operator = {
-		Operator {
-			last: false,
-			priority: 11,
-			symbols: b"+".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref UNARY_PLUS_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 14,
-			symbols: b"+".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref PREFIX_INC_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 14,
-			symbols: b"++".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref POSTFIX_INC_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 15,
-			symbols: b"++".to_vec(),
-			..Default::default()
-		}
-	};
-	/** - -- */
-	static ref SUB_OP: Operator = {
-		Operator {
-			last: false,
-			priority: 11,
-			symbols: b"-".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref UNARY_NEGA_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 14,
-			symbols: b"-".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref PREFIX_DEC_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 14,
-			symbols: b"--".to_vec(),
-			..Default::default()
-		}
-	};
-	static ref POSTFIX_DEC_OP: Operator = {
-		Operator {
-			last: true,
-			priority: 15,
-			symbols: b"--".to_vec(),
-			..Default::default()
-		}
-	};
-	/** nullish */
-	static ref NULLISH_OP: Operator = {
-		Operator{
-			last: true,
-			priority: 2,
-			symbols: b"??".to_vec(),
-			..Default::default()
-		}
-	};
-	/** optional chaining */
-	static ref OPT_CHAIN_OP: Operator = {
-		Operator{
-			last: true,
-			priority: 17,
-			symbols: b"?.".to_vec(),
-			..Default::default()
-		}
-	};
+	/** state machine */
 	static ref STATE_MACHINE_HANDLES: [Vec<StateRunnerHandle>; 6] = {
 		// !!keep the orders
 		[
@@ -217,6 +453,26 @@ lazy_static! {
 						tok.process_handle(code)
 					}
 				}),
+				// -- judge if is operator
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]| {
+					// operators
+					let cur_byte = tok.cur_byte;
+					let maybe_op_idx = find_operator_index(cur_byte);
+					if maybe_op_idx.is_some() {
+						tok.mark_idx = tok.cur_idx;
+						tok.cache_idx = maybe_op_idx;
+						tok.jump_operator_match();
+						Ok(())
+					} else if cur_byte == b')'{
+						tok.close_group_op()
+					} else if cur_byte == b']'{
+						tok.close_computed_member_access_op()
+					} else {
+						// try next handle
+						tok.move_next_match();
+						tok.process_handle(code)
+					}
+				}),
 			],
 			// -- process string --
 			vec![
@@ -240,32 +496,32 @@ lazy_static! {
 						tok.add_content_to_token(code, mark_idx, cur_idx, None)?;
 						tok.move_next_match();
 						// set utf8 detect
-						tok.utf8_idx = None;
+						tok.cache_idx = None;
 						tok.mark_idx = cur_idx + 1;
 					}
 					Ok(())
 				}),
 				Box::new(|tok: &mut Tokenizer, _: &[Byte]|{
-					match tok.utf8_idx{
+					match tok.cache_idx{
 						Some(idx) => {
 							if idx == 1{
 								// utf8 character end
 								tok.jump_string_match();
 							} else {
 								// utf8 byte queue
-								tok.utf8_idx = Some(idx - 1);
+								tok.cache_idx = Some(idx - 1);
 							}
 						}
 						None => {
 							if (tok.cur_byte >> 3) == 0b11110{
 								// 4 bytes
-								tok.utf8_idx = Some(3);
+								tok.cache_idx = Some(3);
 							} else if (tok.cur_byte >> 4) == 0b1110 {
 								// 3 bytes
-								tok.utf8_idx = Some(2);
+								tok.cache_idx = Some(2);
 							} else if (tok.cur_byte >> 5) == 0b110{
 								// 2 bytes
-								tok.utf8_idx = Some(1);
+								tok.cache_idx = Some(1);
 							} else if tok.cur_byte >> 7 == 0{
 								// ascii
 								tok.jump_string_match();
@@ -423,7 +679,16 @@ lazy_static! {
 				})
 			],
 			// operators
-			vec![],
+			vec![
+				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
+					let op_idx = tok.cache_idx.expect("operator index must exist");
+					let cur_op = &OPERATORS[op_idx];
+					if cur_op.last{
+						// find the only operator
+					}
+					Ok(())
+				})
+			],
 		]
 	};
 }
@@ -619,13 +884,14 @@ pub struct OpToken {
 pub struct Tokenizer {
 	pub mark_idx: usize,
 	pub cur_idx: usize,
-	pub utf8_idx: Option<usize>,
+	pub cache_idx: Option<usize>,
 	pub mark_byte: Byte,
 	pub cur_byte: Byte,
 	pub allow_bytes: ByteList,
 	pub stat_pos: Vec2Indexs,
 	pub cur_token: Token,
 	pub queue: Vec<Token>,
+	pub op_queue: Vec<&'static Operator>,
 }
 
 impl Default for Tokenizer {
@@ -633,13 +899,14 @@ impl Default for Tokenizer {
 		Tokenizer {
 			cur_idx: 0,
 			mark_idx: 0,
-			utf8_idx: None,
+			cache_idx: None,
 			cur_byte: b'\0',
 			mark_byte: b'\0',
 			allow_bytes: vec![],
 			stat_pos: INITIAL_RUNNER_POS,
 			cur_token: Box::<SpacesToken>::default(),
 			queue: vec![],
+			op_queue: vec![],
 		}
 	}
 }
@@ -728,7 +995,7 @@ impl Tokenizer {
 	fn set_token_end_idx(&mut self, end_idx: usize) {
 		self.cur_token.set_end_idx(end_idx);
 	}
-	//
+	// process current byte
 	#[inline]
 	fn process_handle(&mut self, code: &[Byte]) -> GenResult<()> {
 		let (type_idx, inner_idx) = self.stat_pos;
@@ -736,8 +1003,19 @@ impl Tokenizer {
 		handle(self, code)?;
 		Ok(())
 	}
+
+	#[inline]
+	fn close_computed_member_access_op(&mut self) -> GenResult<()> {
+		Ok(())
+	}
+
+	#[inline]
+	fn close_group_op(&mut self) -> GenResult<()> {
+		Ok(())
+	}
+
 	/**
-	 *
+	 * new tokenizer instance
 	 */
 	pub fn new() -> Self {
 		Tokenizer::default()
