@@ -28,6 +28,7 @@ pub struct Operator {
 	pub rtl: bool,
 	pub unary: bool,
 	pub assign: bool,
+	pub amiguity: bool,
 	pub priority: u8,
 	pub otype: OperatorType,
 	pub symbols: ByteList,
@@ -119,6 +120,7 @@ lazy_static! {
 				last: false,
 				symbols: b"+".to_vec(),
 				priority: 11,
+				amiguity: true,
 				otype: OperatorType::Addition,
 				..Default::default()
 			},
@@ -131,16 +133,17 @@ lazy_static! {
 				..Default::default()
 			},
 			Operator {
-				last: false,
+				last: true,
 				assign: true,
 				unary: true,
+				amiguity: true,
 				symbols: b"++".to_vec(),
 				priority: 15,
 				otype: OperatorType::PostfixIncrement,
 				..Default::default()
 			},
 			Operator {
-				last: false,
+				last: true,
 				assign: true,
 				unary: true,
 				symbols: b"++".to_vec(),
@@ -152,6 +155,7 @@ lazy_static! {
 				last: false,
 				symbols: b"-".to_vec(),
 				priority: 11,
+				amiguity: true,
 				otype: OperatorType::Subtraction,
 				..Default::default()
 			},
@@ -167,6 +171,7 @@ lazy_static! {
 				last: true,
 				assign: true,
 				unary: true,
+				amiguity: true,
 				symbols: b"--".to_vec(),
 				priority: 15,
 				otype: OperatorType::PostfixDecrement,
@@ -882,6 +887,7 @@ pub struct OpToken {
  */
 #[derive(Debug)]
 pub struct Tokenizer {
+	pub binary_op: bool,
 	pub mark_idx: usize,
 	pub cur_idx: usize,
 	pub cache_idx: Option<usize>,
@@ -897,6 +903,7 @@ pub struct Tokenizer {
 impl Default for Tokenizer {
 	fn default() -> Self {
 		Tokenizer {
+			binary_op: false,
 			cur_idx: 0,
 			mark_idx: 0,
 			cache_idx: None,
