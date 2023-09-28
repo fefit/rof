@@ -6,4 +6,10 @@ pub enum ParseExpError {
 	WrontUtf8Character,
 	#[error("{0}")]
 	InvalidNumberDigits(String),
+	#[error("{0}")]
+	UnrecognizedToken(String),
+	#[error("{0}")]
+	UnmatchedOperator(String),
+	#[error("{0}")]
+	UnexpectedOperator(String),
 }

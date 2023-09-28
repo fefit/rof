@@ -10,7 +10,7 @@ use crate::{
 use anyhow::Ok;
 use lazy_static::lazy_static;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
-use std::{default, fmt::Debug};
+use std::fmt::Debug;
 
 pub type StateRunnerHandle =
 	Box<dyn for<'a, 'b> Fn(&'a mut Tokenizer, &[Byte]) -> GenResult<()> + Send + Sync>;
@@ -118,63 +118,63 @@ lazy_static! {
 			},
 			Operator {
 				last: false,
-				symbols: b"+".to_vec(),
-				priority: 11,
-				amiguity: true,
-				otype: OperatorType::Addition,
-				..Default::default()
-			},
-			Operator {
-				last: false,
 				unary: true,
+				amiguity: true,
 				otype: OperatorType::UnaryPlus,
 				symbols: b"+".to_vec(),
 				priority: 14,
 				..Default::default()
 			},
 			Operator {
-				last: true,
-				assign: true,
-				unary: true,
-				amiguity: true,
-				symbols: b"++".to_vec(),
-				priority: 15,
-				otype: OperatorType::PostfixIncrement,
+				last: false,
+				symbols: b"+".to_vec(),
+				priority: 11,
+				otype: OperatorType::Addition,
 				..Default::default()
 			},
 			Operator {
 				last: true,
 				assign: true,
 				unary: true,
+				amiguity: true,
 				symbols: b"++".to_vec(),
 				priority: 14,
 				otype: OperatorType::PrefixIncrement,
 				..Default::default()
 			},
 			Operator {
-				last: false,
-				symbols: b"-".to_vec(),
-				priority: 11,
-				amiguity: true,
-				otype: OperatorType::Subtraction,
+				last: true,
+				assign: true,
+				unary: true,
+				symbols: b"++".to_vec(),
+				priority: 15,
+				otype: OperatorType::PostfixIncrement,
 				..Default::default()
 			},
 			Operator {
 				last: false,
 				unary: true,
+				amiguity: true,
 				otype: OperatorType::UnaryNegation,
 				symbols: b"-".to_vec(),
 				priority: 14,
 				..Default::default()
 			},
 			Operator {
+				last: false,
+				symbols: b"-".to_vec(),
+				priority: 11,
+				otype: OperatorType::Subtraction,
+				..Default::default()
+			},
+			Operator {
 				last: true,
 				assign: true,
 				unary: true,
 				amiguity: true,
 				symbols: b"--".to_vec(),
-				priority: 15,
-				otype: OperatorType::PostfixDecrement,
+				priority: 14,
+				otype: OperatorType::PrefixDecrement,
 				..Default::default()
 			},
 			Operator {
@@ -182,8 +182,8 @@ lazy_static! {
 				assign: true,
 				unary: true,
 				symbols: b"--".to_vec(),
-				priority: 14,
-				otype: OperatorType::PrefixDecrement,
+				priority: 15,
+				otype: OperatorType::PostfixDecrement,
 				..Default::default()
 			},
 			Operator {
@@ -195,6 +195,7 @@ lazy_static! {
 			},
 			Operator {
 				last: true,
+				rtl: true,
 				symbols: b"**".to_vec(),
 				priority: 13,
 				otype: OperatorType::Exponentiation,
@@ -468,22 +469,28 @@ lazy_static! {
 						tok.cache_idx = maybe_op_idx;
 						tok.jump_operator_match();
 						Ok(())
-					} else if cur_byte == b')'{
+					} else if cur_byte == b')' {
 						tok.close_group_op()
-					} else if cur_byte == b']'{
+					} else if cur_byte == b']' {
 						tok.close_computed_member_access_op()
+					} else if cur_byte == b':' {
+						tok.end_conditional_true_feature()
 					} else {
 						// try next handle
 						tok.move_next_match();
 						tok.process_handle(code)
 					}
 				}),
+				// no token can be matched
+				Box::new(|tok: &mut Tokenizer, _: &[Byte]| {
+					Err(ParseExpError::UnrecognizedToken(String::from("")).into())
+				})
 			],
 			// -- process string --
 			vec![
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
 					if tok.cur_byte == tok.mark_byte{
-						// the string is end
+						// @ end of the string
 						let mark_idx = tok.mark_idx;
 						let cur_idx = tok.cur_idx;
 						// set token end index
@@ -492,6 +499,8 @@ lazy_static! {
 						tok.add_content_to_token(code, mark_idx, cur_idx, None)?;
 						// reset mark byte
 						tok.mark_byte = b'\0';
+						// set after oprand
+						tok.after_operand = true;
 						// initial match
 						tok.jump_initial_match();
 					} else if tok.cur_byte == b'\\'{
@@ -595,6 +604,8 @@ lazy_static! {
 						// reset mark byte and allow bytes
 						tok.mark_byte = b'\0';
 						tok.allow_bytes = vec![];
+						// set after operand
+						tok.after_operand = true;
 						// jump to initial match
 						tok.jump_initial_match();
 						tok.process_handle(code)?;
@@ -688,10 +699,45 @@ lazy_static! {
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]|{
 					let op_idx = tok.cache_idx.expect("operator index must exist");
 					let cur_op = &OPERATORS[op_idx];
-					if cur_op.last{
-						// find the only operator
+					if !cur_op.last {
+						let cur_byte = tok.cur_byte;
+						let mark_idx = tok.mark_idx;
+						let cur_idx = tok.cur_idx;
+						let len = cur_idx - mark_idx;
+						let cur_op_symbols = &cur_op.symbols;
+						let first_byte = cur_op_symbols[0];
+						let has_same_prefix: Box<dyn Fn(&'static Operator) -> bool> = if len == 1 {
+							Box::new(|_: &'_ Operator| true)
+						} else {
+							Box::new(|op: &'_ Operator| {
+								cur_op_symbols[1..len] == op.symbols[1..len]
+							})
+						};
+						for (idx, op) in OPERATORS[op_idx..].iter().enumerate(){
+							let symbols = &op.symbols;
+							// first byte must equal, if not, break the loop
+							if symbols[0] != first_byte {
+								break;
+							}
+							// symbols
+							if symbols.len() > len && symbols[len] == cur_byte && (idx == 0 || has_same_prefix(op)){
+								// if match the next operators
+								if idx != 0 {
+									tok.cache_idx = Some(op_idx + idx);
+								}
+								// just return
+								return Ok(());
+							}
+						}
+						// not found an operator match current byte
+						if cur_op_symbols.len() != len {
+							// the operator is not ended
+							return Err(ParseExpError::UnmatchedOperator(String::from("")).into());
+						}
 					}
-					Ok(())
+					tok.push_operator(cur_op)?;
+					tok.jump_initial_match();
+					tok.process_handle(code)
 				})
 			],
 		]
@@ -887,7 +933,7 @@ pub struct OpToken {
  */
 #[derive(Debug)]
 pub struct Tokenizer {
-	pub binary_op: bool,
+	pub after_operand: bool,
 	pub mark_idx: usize,
 	pub cur_idx: usize,
 	pub cache_idx: Option<usize>,
@@ -897,13 +943,13 @@ pub struct Tokenizer {
 	pub stat_pos: Vec2Indexs,
 	pub cur_token: Token,
 	pub queue: Vec<Token>,
-	pub op_queue: Vec<&'static Operator>,
+	pub op_stack: Vec<&'static Operator>,
 }
 
 impl Default for Tokenizer {
 	fn default() -> Self {
 		Tokenizer {
-			binary_op: false,
+			after_operand: false,
 			cur_idx: 0,
 			mark_idx: 0,
 			cache_idx: None,
@@ -913,7 +959,7 @@ impl Default for Tokenizer {
 			stat_pos: INITIAL_RUNNER_POS,
 			cur_token: Box::<SpacesToken>::default(),
 			queue: vec![],
-			op_queue: vec![],
+			op_stack: vec![],
 		}
 	}
 }
@@ -993,6 +1039,8 @@ impl Tokenizer {
 		let cur_idx = self.cur_idx;
 		self.add_content_to_token(code, self.mark_idx, cur_idx, radix)?;
 		self.set_token_end_idx(cur_idx);
+		// set after operand
+		self.after_operand = true;
 		// start initial match
 		self.jump_initial_match();
 		self.process_handle(code)
@@ -1013,14 +1061,74 @@ impl Tokenizer {
 
 	#[inline]
 	fn close_computed_member_access_op(&mut self) -> GenResult<()> {
+		self.after_operand = true;
 		Ok(())
 	}
 
 	#[inline]
 	fn close_group_op(&mut self) -> GenResult<()> {
+		self.after_operand = true;
 		Ok(())
 	}
 
+	#[inline]
+	fn end_conditional_true_feature(&mut self) -> GenResult<()> {
+		self.after_operand = false;
+		Ok(())
+	}
+
+	#[inline]
+	fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
+		let op_idx = self.cache_idx.expect("");
+		let op_stack = &mut self.op_stack;
+		if self.after_operand {
+			// fix amibiguous operator
+			// ** unary plus -> addition
+			// ** prefix increment -> postfix increment
+			// ** the same for '-' & '--'
+			if op.amiguity {
+				op = &OPERATORS[op_idx + 1];
+			}
+			// after operand should binary operator
+			if op.unary {
+				if matches!(
+					op.otype,
+					OperatorType::PostfixIncrement | OperatorType::PostfixDecrement
+				) {
+					// only ++ and -- are allowed
+					// but continuous mixed ++/-- are not allowed
+					if let Some(last_op) = op_stack.last() {
+						if matches!(
+							last_op.otype,
+							OperatorType::PostfixIncrement
+								| OperatorType::PostfixDecrement
+								| OperatorType::PrefixIncrement
+								| OperatorType::PrefixDecrement
+						) {
+							return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
+						}
+					}
+				} else {
+					// wrong unary operators
+					return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
+				}
+			} else {
+				// binary operator
+				self.after_operand = false;
+			}
+		} else {
+			// after binary operator, only allow unary operators
+			if !op.unary {
+				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
+			}
+		}
+		Ok(())
+	}
+
+	#[inline]
+	fn add_op_to_output(op: &Operator) -> GenResult<()> {
+		Ok(())
+	}
 	/**
 	 * new tokenizer instance
 	 */
