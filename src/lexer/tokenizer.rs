@@ -14,6 +14,7 @@ use std::fmt::Debug;
 
 pub type StateRunnerHandle =
 	Box<dyn for<'a, 'b> Fn(&'a mut Tokenizer, &[Byte]) -> GenResult<()> + Send + Sync>;
+pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> bool + Send + Sync>;
 pub type Token = Box<dyn IToken + Send + Sync>;
 pub trait IToken: Debug {
 	fn set_end_idx(&mut self, end_idx: usize) {}
@@ -371,6 +372,30 @@ lazy_static! {
 			},
 		]
 	};
+	// sequence operator ,
+	static ref SEQUENCE_OP_POP_HANDLE: OpStackPopHandle = {
+		Box::new(|op: &Operator|{
+			op.priority >= 1 && !matches!(op.otype, OperatorType::Group)
+		})
+	};
+	// group operator )
+	static ref GROUP_OP_POP_HANDLE: OpStackPopHandle = {
+		Box::new(|op: &Operator|{
+			!matches!(op.otype, OperatorType::Group)
+		})
+	};
+	// computed member access operator ]
+	static ref COMPUTED_OP_POP_HANDLE: OpStackPopHandle = {
+		Box::new(|op: &Operator|{
+			!matches!(op.otype, OperatorType::ComputedMemberAccess)
+		})
+	};
+	// conditional operator :
+	static ref CONDITIONAL_OP_POP_HANDLE: OpStackPopHandle = {
+		Box::new(|op: &Operator|{
+			!matches!(op.otype, OperatorType::Conditional)
+		})
+	};
 	/** state machine */
 	static ref STATE_MACHINE_HANDLES: [Vec<StateRunnerHandle>; 6] = {
 		// !!keep the orders
@@ -463,10 +488,11 @@ lazy_static! {
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]| {
 					// operators
 					let cur_byte = tok.cur_byte;
-					let maybe_op_idx = find_operator_index(cur_byte);
-					if maybe_op_idx.is_some() {
+					if cur_byte == b','{
+						tok.add_sequence()
+					} else if let Some(op_idx) = find_operator_index(cur_byte) {
 						tok.mark_idx = tok.cur_idx;
-						tok.cache_idx = maybe_op_idx;
+						tok.cache_idx = Some(op_idx);
 						tok.jump_operator_match();
 						Ok(())
 					} else if cur_byte == b')' {
@@ -1060,13 +1086,22 @@ impl Tokenizer {
 	}
 
 	#[inline]
+	fn add_sequence(&mut self) -> GenResult<()> {
+		let found = self.pop_op_stack_eles(&SEQUENCE_OP_POP_HANDLE, false)?;
+		self.after_operand = true;
+		Ok(())
+	}
+
+	#[inline]
 	fn close_computed_member_access_op(&mut self) -> GenResult<()> {
+		let found = self.pop_op_stack_eles(&COMPUTED_OP_POP_HANDLE, true)?;
 		self.after_operand = true;
 		Ok(())
 	}
 
 	#[inline]
 	fn close_group_op(&mut self) -> GenResult<()> {
+		let found = self.pop_op_stack_eles(&GROUP_OP_POP_HANDLE, true)?;
 		self.after_operand = true;
 		Ok(())
 	}
@@ -1075,6 +1110,34 @@ impl Tokenizer {
 	fn end_conditional_true_feature(&mut self) -> GenResult<()> {
 		self.after_operand = false;
 		Ok(())
+	}
+
+	#[inline]
+	fn pop_op_stack_eles(
+		&mut self,
+		pop_handle: &OpStackPopHandle,
+		pop_stop: bool,
+	) -> GenResult<bool> {
+		let total = self.op_stack.len();
+		let mut last_index = total;
+		let mut found = false;
+		while last_index != 0 {
+			last_index -= 1;
+			let last_op = self.op_stack[last_index];
+			let need_pop = pop_handle(last_op);
+			if need_pop {
+				self.add_op_to_output(last_op)?;
+				self.op_stack.pop();
+			} else {
+				found = true;
+				if pop_stop {
+					self.add_op_to_output(last_op)?;
+					self.op_stack.pop();
+				}
+				break;
+			}
+		}
+		Ok(found)
 	}
 
 	#[inline]
@@ -1126,7 +1189,7 @@ impl Tokenizer {
 	}
 
 	#[inline]
-	fn add_op_to_output(op: &Operator) -> GenResult<()> {
+	fn add_op_to_output(&mut self, op: &Operator) -> GenResult<()> {
 		Ok(())
 	}
 	/**
