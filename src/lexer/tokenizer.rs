@@ -14,7 +14,7 @@ use std::fmt::Debug;
 
 pub type StateRunnerHandle =
 	Box<dyn for<'a, 'b> Fn(&'a mut Tokenizer, &[Byte]) -> GenResult<()> + Send + Sync>;
-pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> bool + Send + Sync>;
+pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> GenResult<bool> + Send + Sync>;
 pub type Token = Box<dyn IToken + Send + Sync>;
 pub trait IToken: Debug {
 	fn set_end_idx(&mut self, end_idx: usize) {}
@@ -375,25 +375,31 @@ lazy_static! {
 	// sequence operator ,
 	static ref SEQUENCE_OP_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
-			op.priority >= 1 && !matches!(op.otype, OperatorType::Group)
+			Ok(op.priority >= 1 && !matches!(op.otype, OperatorType::Group))
 		})
 	};
 	// group operator )
 	static ref GROUP_OP_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
-			!matches!(op.otype, OperatorType::Group)
+			Ok(!matches!(op.otype, OperatorType::Group))
 		})
 	};
 	// computed member access operator ]
 	static ref COMPUTED_OP_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
-			!matches!(op.otype, OperatorType::ComputedMemberAccess)
+			if matches!(op.otype, OperatorType::Group){
+				return Err(ParseExpError::UnexpectedOperator(String::from("(")).into());
+			}
+			Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
 		})
 	};
 	// conditional operator :
 	static ref CONDITIONAL_OP_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
-			!matches!(op.otype, OperatorType::Conditional)
+			if matches!(op.otype, OperatorType::Group){
+				return Err(ParseExpError::UnexpectedOperator(String::from("(")).into());
+			}
+			Ok(!matches!(op.otype, OperatorType::Conditional))
 		})
 	};
 	/** state machine */
@@ -1131,7 +1137,7 @@ impl Tokenizer {
 		while last_index != 0 {
 			last_index -= 1;
 			let last_op = self.op_stack[last_index];
-			let need_pop = pop_handle(last_op);
+			let need_pop = pop_handle(last_op)?;
 			if need_pop {
 				self.add_op_to_output(last_op)?;
 				self.op_stack.pop();
@@ -1194,9 +1200,9 @@ impl Tokenizer {
 		}
 		let cur_priority = op.priority;
 		let pop_handle: OpStackPopHandle = if op.rtl {
-			Box::new(move |op| op.priority > cur_priority)
+			Box::new(move |op| Ok(op.priority > cur_priority))
 		} else {
-			Box::new(move |op| op.priority >= cur_priority)
+			Box::new(move |op| Ok(op.priority >= cur_priority))
 		};
 		// pop operators
 		let _ = self.pop_op_stack_eles(&pop_handle, false)?;
