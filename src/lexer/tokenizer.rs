@@ -1087,27 +1087,34 @@ impl Tokenizer {
 
 	#[inline]
 	fn add_sequence(&mut self) -> GenResult<()> {
-		let found = self.pop_op_stack_eles(&SEQUENCE_OP_POP_HANDLE, false)?;
+		let _ = self.pop_op_stack_eles(&SEQUENCE_OP_POP_HANDLE, false)?;
 		self.after_operand = true;
 		Ok(())
 	}
 
 	#[inline]
 	fn close_computed_member_access_op(&mut self) -> GenResult<()> {
-		let found = self.pop_op_stack_eles(&COMPUTED_OP_POP_HANDLE, true)?;
+		if !self.pop_op_stack_eles(&COMPUTED_OP_POP_HANDLE, true)? {
+			return Err(ParseExpError::UnmatchedOperator(String::from("]")).into());
+		}
 		self.after_operand = true;
 		Ok(())
 	}
 
 	#[inline]
 	fn close_group_op(&mut self) -> GenResult<()> {
-		let found = self.pop_op_stack_eles(&GROUP_OP_POP_HANDLE, true)?;
+		if !self.pop_op_stack_eles(&GROUP_OP_POP_HANDLE, true)? {
+			return Err(ParseExpError::UnmatchedOperator(String::from(")")).into());
+		}
 		self.after_operand = true;
 		Ok(())
 	}
 
 	#[inline]
 	fn end_conditional_true_feature(&mut self) -> GenResult<()> {
+		if !self.pop_op_stack_eles(&CONDITIONAL_OP_POP_HANDLE, true)? {
+			return Err(ParseExpError::UnmatchedOperator(String::from("?")).into());
+		}
 		self.after_operand = false;
 		Ok(())
 	}
