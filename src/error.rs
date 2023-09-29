@@ -2,14 +2,14 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum ParseExpError {
-	#[error("")]
+	#[error("wrong utf8 charcter")]
 	WrontUtf8Character,
-	#[error("{0}")]
+	#[error("invalid number {0}")]
 	InvalidNumberDigits(String),
-	#[error("{0}")]
+	#[error("unrecognized {0}")]
 	UnrecognizedToken(String),
-	#[error("{0}")]
+	#[error("unmatched operator {0}")]
 	UnmatchedOperator(String),
-	#[error("{0}")]
+	#[error("unexpected operator {0}")]
 	UnexpectedOperator(String),
 }

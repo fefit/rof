@@ -1192,6 +1192,17 @@ impl Tokenizer {
 				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
 			}
 		}
+		let cur_priority = op.priority;
+		let pop_handle: OpStackPopHandle = if op.rtl {
+			Box::new(move |op| op.priority > cur_priority)
+		} else {
+			Box::new(move |op| op.priority >= cur_priority)
+		};
+		// pop operators
+		let _ = self.pop_op_stack_eles(&pop_handle, false)?;
+		// add current operator
+		self.op_stack.push(op);
+		// return
 		Ok(())
 	}
 
