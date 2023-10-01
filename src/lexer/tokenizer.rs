@@ -87,7 +87,16 @@ fn find_operator_index(byte: Byte) -> Option<usize> {
 }
 
 lazy_static! {
-	static ref OPERATORS: [Operator; 37] = {
+	static ref OP_PAREN: Operator = {
+		Operator {
+			last: true,
+			symbols: b"(".to_vec(),
+			priority: 18,
+			otype: OperatorType::Group,
+			..Default::default()
+		}
+	};
+	static ref OPERATORS: [Operator; 36] = {
 		[
 			Operator {
 				last: true,
@@ -103,13 +112,7 @@ lazy_static! {
 				otype: OperatorType::MemberAccess,
 				..Default::default()
 			},
-			Operator {
-				last: true,
-				symbols: b"(".to_vec(),
-				priority: 18,
-				otype: OperatorType::Group,
-				..Default::default()
-			},
+
 			Operator {
 				last: true,
 				symbols: b"[".to_vec(),
@@ -496,6 +499,8 @@ lazy_static! {
 					let cur_byte = tok.cur_byte;
 					if cur_byte == b','{
 						tok.add_sequence()
+					} else if cur_byte == b'('{
+						tok.open_group_op()
 					} else if let Some(op_idx) = find_operator_index(cur_byte) {
 						tok.mark_idx = tok.cur_idx;
 						tok.cache_idx = Some(op_idx);
@@ -1094,7 +1099,14 @@ impl Tokenizer {
 	#[inline]
 	fn add_sequence(&mut self) -> GenResult<()> {
 		let _ = self.pop_op_stack_eles(&SEQUENCE_OP_POP_HANDLE, false)?;
-		self.after_operand = true;
+		self.after_operand = false;
+		Ok(())
+	}
+
+	#[inline]
+	fn open_group_op(&mut self) -> GenResult<()> {
+		self.op_stack.push(&OP_PAREN);
+		self.after_operand = false;
 		Ok(())
 	}
 

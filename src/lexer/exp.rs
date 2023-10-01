@@ -23,6 +23,8 @@ pub struct Boolean {
 pub enum Keyword {
 	Null,
 	Undefined,
+	Break,
+	Continue,
 }
 
 /**
