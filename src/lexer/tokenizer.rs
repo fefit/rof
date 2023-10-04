@@ -425,6 +425,7 @@ lazy_static! {
 						});
 						tok.mark_byte = byte;
 						tok.mark_idx = cur_idx + 1;
+						tok.after_operand = true;
 						tok.set_new_token(token)?;
 						tok.jump_string_match();
 						// return ok
@@ -458,6 +459,8 @@ lazy_static! {
 						tok.mark_idx = cur_idx;
 						tok.mark_byte = NumberSegmentType::Integer as u8;
 						tok.allow_bytes = b".eE".to_vec();
+						// set after oprand
+						tok.after_operand = true;
 						tok.set_new_token(Box::new(NumberToken{
 							start_idx: cur_idx,
 							..Default::default()
@@ -468,6 +471,7 @@ lazy_static! {
 							start_idx: tok.cur_idx,
 							..Default::default()
 						}))?;
+						tok.after_operand = true;
 						tok.jump_match(STAT_NUMBER_IDX, 1);
 					} else {
 						// try next handle
@@ -480,6 +484,7 @@ lazy_static! {
 				Box::new(|tok: &mut Tokenizer, code: &[Byte]| {
 					// match the identifier beginning
 					if is_identifier_beginning(tok.cur_byte) {
+						tok.after_operand = true;
 						// jump to identifier match
 						tok.set_new_token(Box::new(IdentifierToken{
 							start_idx: tok.cur_idx,
@@ -520,7 +525,7 @@ lazy_static! {
 				}),
 				// no token can be matched
 				Box::new(|tok: &mut Tokenizer, _: &[Byte]| {
-					Err(ParseExpError::UnrecognizedToken(String::from("")).into())
+					Err(ParseExpError::UnrecognizedToken(format!("{}", tok.cur_byte)).into())
 				})
 			],
 			// -- process string --
@@ -536,8 +541,7 @@ lazy_static! {
 						tok.add_content_to_token(code, mark_idx, cur_idx, None)?;
 						// reset mark byte
 						tok.mark_byte = b'\0';
-						// set after oprand
-						tok.after_operand = true;
+
 						// initial match
 						tok.jump_initial_match();
 					} else if tok.cur_byte == b'\\'{
@@ -641,8 +645,7 @@ lazy_static! {
 						// reset mark byte and allow bytes
 						tok.mark_byte = b'\0';
 						tok.allow_bytes = vec![];
-						// set after operand
-						tok.after_operand = true;
+
 						// jump to initial match
 						tok.jump_initial_match();
 						tok.process_handle(code)?;
@@ -1076,8 +1079,6 @@ impl Tokenizer {
 		let cur_idx = self.cur_idx;
 		self.add_content_to_token(code, self.mark_idx, cur_idx, radix)?;
 		self.set_token_end_idx(cur_idx);
-		// set after operand
-		self.after_operand = true;
 		// start initial match
 		self.jump_initial_match();
 		self.process_handle(code)
