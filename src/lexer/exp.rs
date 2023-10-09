@@ -1,25 +1,42 @@
+use super::tokenizer::Operator;
+
 /**
  * Identifier
  */
+#[derive(Debug)]
 pub struct Identifier {
-	pub name: String,
+	pub value: String,
 }
 
 /**
- *
+ * String literal
  */
-pub struct Number {}
+#[derive(Debug)]
+pub struct StringLiteral {
+	pub value: String,
+}
 
 /**
- * Boolean
+ * Number literal
  */
-pub struct Boolean {
+#[derive(Debug)]
+pub struct NumberLiteral {
+	pub is_int: bool,
+	pub value: f64,
+}
+
+/**
+ * Boolean literal
+ */
+#[derive(Debug)]
+pub struct BooleanLiteral {
 	pub value: bool,
 }
 
 /**
  * Keyword
  */
+#[derive(Debug)]
 pub enum Keyword {
 	Null,
 	Undefined,
@@ -30,6 +47,7 @@ pub enum Keyword {
 /**
  * Array or object visitor
  */
+#[derive(Debug)]
 pub struct MemberVisitor {
 	pub object: Exp,
 	pub key: Exp,
@@ -38,6 +56,7 @@ pub struct MemberVisitor {
 /**
  * Object visitor
  */
+#[derive(Debug)]
 pub struct ObjectVisitor {
 	pub object: Exp,
 	pub key: String,
@@ -46,17 +65,29 @@ pub struct ObjectVisitor {
 /**
  * FunctionCall
  */
+#[derive(Debug)]
 pub struct FunctionCall {
-	pub name: String,
+	pub name: Exp,
 	pub args: Vec<Exp>,
 }
 
-pub enum ExpTypedData {
-	Function(FunctionCall),
-	Object(ObjectVisitor),
-	Member(MemberVisitor),
+/**
+ *
+ */
+#[derive(Debug)]
+pub enum TypedExp {
 	Ident(Identifier),
-	Bool(Boolean),
+	String(StringLiteral),
+	Number(NumberLiteral),
+	Bool(BooleanLiteral),
 	Keyword(Keyword),
+	Exp(Exp),
 }
-pub enum Exp {}
+
+#[derive(Debug)]
+pub struct Exp {
+	pub op: &'static Operator,
+	pub left: Box<TypedExp>,
+	pub right: Option<Box<TypedExp>>,
+	pub cond: Option<Box<TypedExp>>,
+}
