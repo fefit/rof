@@ -49,8 +49,8 @@ pub enum Keyword {
  */
 #[derive(Debug)]
 pub struct MemberVisitor {
-	pub object: Exp,
-	pub key: Exp,
+	pub object: TypedExp,
+	pub key: TypedExp,
 }
 
 /**
@@ -58,7 +58,7 @@ pub struct MemberVisitor {
  */
 #[derive(Debug)]
 pub struct ObjectVisitor {
-	pub object: Exp,
+	pub object: TypedExp,
 	pub key: String,
 }
 
@@ -67,8 +67,13 @@ pub struct ObjectVisitor {
  */
 #[derive(Debug)]
 pub struct FunctionCall {
-	pub name: Exp,
-	pub args: Vec<Exp>,
+	pub name: Expression,
+	pub args: Vec<TypedExp>,
+}
+
+#[derive(Debug)]
+pub struct ExpressionGroups {
+	pub groups: Vec<TypedExp>,
 }
 
 /**
@@ -81,13 +86,34 @@ pub enum TypedExp {
 	Number(NumberLiteral),
 	Bool(BooleanLiteral),
 	Keyword(Keyword),
-	Exp(Exp),
+	Exp(Expression),
+	Groups(ExpressionGroups),
 }
 
 #[derive(Debug)]
-pub struct Exp {
+pub enum Expression {
+	Binary(BinaryExpression),
+	Unary(UnaryExpression),
+	Cond(ConditionalExpression),
+}
+
+#[derive(Debug)]
+pub struct BinaryExpression {
 	pub op: &'static Operator,
 	pub left: Box<TypedExp>,
-	pub right: Option<Box<TypedExp>>,
-	pub cond: Option<Box<TypedExp>>,
+	pub right: Box<TypedExp>,
+}
+
+#[derive(Debug)]
+pub struct UnaryExpression {
+	pub op: &'static Operator,
+	pub right: Box<TypedExp>,
+}
+
+#[derive(Debug)]
+pub struct ConditionalExpression {
+	pub op: &'static Operator,
+	pub left: Box<TypedExp>,
+	pub right: Box<TypedExp>,
+	pub cond: Box<TypedExp>,
 }
