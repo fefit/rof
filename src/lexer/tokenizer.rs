@@ -19,11 +19,11 @@ pub type StateRunnerHandle =
 pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> GenResult<bool> + Send + Sync>;
 pub type Token<'s> = Box<dyn IToken<'s>>;
 pub trait IToken<'s>: Debug + 's {
-	fn set_end_idx(&mut self, end_idx: usize) {}
+	fn set_end_idx(&mut self, _end_idx: usize) {}
 	fn is_space(&self) -> bool {
 		false
 	}
-	fn add_content(&mut self, content: &'s [Byte], content_type: Option<u8>) -> GenResult<()> {
+	fn add_content(&mut self, _content: &'s [Byte], _content_type: Option<u8>) -> GenResult<()> {
 		Ok(())
 	}
 	fn typed(&self) -> TypedExp;
@@ -36,6 +36,7 @@ pub struct Operator {
 	pub unary: bool,
 	pub assign: bool,
 	pub amiguity: bool,
+	pub pair: bool,
 	pub priority: u8,
 	pub otype: OperatorType,
 	pub symbols: ByteList,
@@ -51,6 +52,7 @@ pub enum OperatorType {
 	Division,             // … / …
 	Remainder,            // … % …
 	Group,                // ( …
+	FunctionCall,         // (…
 	ComputedMemberAccess, // [ …
 	MemberAccess,         // … . …
 	OptionalChaining,     // … ?. …
@@ -80,7 +82,8 @@ pub enum OperatorType {
 	LogicalOR,            // … || …
 	NullishCoalescing,    // … ?? …
 	Assign,               // … = …
-	Conditional,          // … ? … : …
+	Conditional,          // … ? …
+	Colon,                // … ? … : …
 }
 
 fn find_operator_index(byte: Byte) -> Option<usize> {
@@ -96,12 +99,33 @@ lazy_static! {
 	static ref GLOBAL_EMPTY_BYTES: ByteList = {
 		vec![]
 	};
-	static ref OP_PAREN: Operator = {
+	static ref OP_PAREN_FNCALL: Operator = {
 		Operator {
 			last: true,
+			pair: true,
 			symbols: b"(".to_vec(),
 			priority: 18,
 			otype: OperatorType::Group,
+			..Default::default()
+		}
+	};
+	static ref OP_PAREN_GROUP: Operator = {
+		Operator {
+			last: true,
+			pair: true,
+			symbols: b"(".to_vec(),
+			priority: 17,
+			otype: OperatorType::FunctionCall,
+			..Default::default()
+		}
+	};
+	static ref OP_COLON: Operator = {
+		Operator {
+			last: true,
+			rtl: true,
+			symbols: b":".to_vec(),
+			otype: OperatorType::Colon,
+			priority: 2,
 			..Default::default()
 		}
 	};
@@ -123,6 +147,7 @@ lazy_static! {
 			},
 			Operator {
 				last: true,
+				pair: true,
 				symbols: b"[".to_vec(),
 				priority: 17,
 				otype: OperatorType::ComputedMemberAccess,
@@ -368,35 +393,33 @@ lazy_static! {
 				..Default::default()
 			},
 			Operator {
-				last: false,
+				last: true,
 				symbols: b"?.".to_vec(),
 				otype: OperatorType::OptionalChaining,
 				priority: 17,
 				..Default::default()
 			},
 			Operator {
-				last: false,
+				last: true,
 				symbols: b"??".to_vec(),
 				otype: OperatorType::NullishCoalescing,
 				priority:3,
 				..Default::default()
 			},
+
 		]
 	};
-	// sequence operator ,
-	static ref SEQUENCE_OP_POP_HANDLE: OpStackPopHandle = {
+	// ')' group operator
+	static ref OP_RIGHT_PAREN_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
-			Ok(op.priority >= 1 && !matches!(op.otype, OperatorType::Group))
-		})
-	};
-	// group operator )
-	static ref GROUP_OP_POP_HANDLE: OpStackPopHandle = {
-		Box::new(|op: &Operator|{
+			if op.symbols[0] == b'('{
+
+			}
 			Ok(!matches!(op.otype, OperatorType::Group))
 		})
 	};
-	// computed member access operator ]
-	static ref COMPUTED_OP_POP_HANDLE: OpStackPopHandle = {
+	// ']' computed member access operator
+	static ref OP_RIGHT_SQUARE_BRACKET_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
 			if matches!(op.otype, OperatorType::Group){
 				return Err(ParseExpError::UnexpectedOperator(String::from("(")).into());
@@ -404,7 +427,7 @@ lazy_static! {
 			Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
 		})
 	};
-	// conditional operator :
+	// ':' conditional operator
 	static ref CONDITIONAL_OP_POP_HANDLE: OpStackPopHandle = {
 		Box::new(|op: &Operator|{
 			if matches!(op.otype, OperatorType::Group){
@@ -512,9 +535,7 @@ lazy_static! {
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token| {
 					// operators
 					let cur_byte = tok.cur_byte;
-					if cur_byte == b','{
-						tok.add_op_comma()
-					} else if cur_byte == b'('{
+					if cur_byte == b'('{
 						tok.add_op_left_round_bracket()
 					} else if let Some(op_idx) = find_operator_index(cur_byte) {
 						tok.mark_idx = tok.cur_idx;
@@ -793,6 +814,27 @@ lazy_static! {
 	};
 }
 
+#[derive(Debug)]
+pub struct OperatorToken {
+	pub start_idx: usize,
+	pub op: &'static Operator,
+}
+
+impl OperatorToken {
+	fn new(op: &'static Operator, end_idx: usize) -> Self {
+		OperatorToken {
+			start_idx: end_idx - op.symbols.len(),
+			op,
+		}
+	}
+}
+
+impl<'s> IToken<'s> for OperatorToken {
+	fn typed(&self) -> TypedExp {
+		unreachable!("space token should not appear in expression")
+	}
+}
+
 #[derive(Default, Debug)]
 pub struct SpacesToken<'s> {
 	pub start_idx: usize,
@@ -971,7 +1013,6 @@ impl<'s> IToken<'s> for NumberToken<'s> {
 		Ok(())
 	}
 	fn typed(&self) -> TypedExp {
-		println!("{:?}|{:?}", self.r#type, self.int);
 		let (is_int, value) = match &self.r#type {
 			NumberEnum::Radix(radix) => {
 				let value = digits_to_number(&self.int, radix.radix());
@@ -1056,7 +1097,7 @@ pub struct Tokenizer {
 	pub allow_bytes: ByteList,
 	pub stat_pos: Vec2Indexs,
 	pub queue: Vec<TypedExp>,
-	pub op_stack: Vec<&'static Operator>,
+	pub op_token_stack: Vec<OperatorToken>,
 }
 
 impl Default for Tokenizer {
@@ -1071,7 +1112,7 @@ impl Default for Tokenizer {
 			allow_bytes: vec![],
 			stat_pos: INITIAL_RUNNER_POS,
 			queue: vec![],
-			op_stack: vec![],
+			op_token_stack: vec![],
 		}
 	}
 }
@@ -1177,22 +1218,23 @@ impl Tokenizer {
 	}
 
 	#[inline]
-	fn add_op_comma(&mut self) -> GenResult<()> {
-		let _ = self.pop_op_stack_eles(&SEQUENCE_OP_POP_HANDLE, false)?;
-		self.after_operand = false;
-		Ok(())
-	}
-
-	#[inline]
 	fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
-		self.op_stack.push(&OP_PAREN);
+		let op: &'static Operator = if self.after_operand {
+			// should be function call
+			&OP_PAREN_FNCALL
+		} else {
+			&OP_PAREN_GROUP
+		};
+		self
+			.op_token_stack
+			.push(OperatorToken::new(op, self.cur_idx));
 		self.after_operand = false;
 		Ok(())
 	}
 
 	#[inline]
 	fn add_op_right_square_bracket(&mut self) -> GenResult<()> {
-		if !self.pop_op_stack_eles(&COMPUTED_OP_POP_HANDLE, true)? {
+		if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
 			return Err(ParseExpError::UnmatchedOperator(String::from("]")).into());
 		}
 		self.after_operand = true;
@@ -1201,7 +1243,7 @@ impl Tokenizer {
 
 	#[inline]
 	fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
-		if !self.pop_op_stack_eles(&GROUP_OP_POP_HANDLE, true)? {
+		if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
 			return Err(ParseExpError::UnmatchedOperator(String::from(")")).into());
 		}
 		self.after_operand = true;
@@ -1223,21 +1265,21 @@ impl Tokenizer {
 		pop_handle: &OpStackPopHandle,
 		pop_stop: bool,
 	) -> GenResult<bool> {
-		let total = self.op_stack.len();
+		let total = self.op_token_stack.len();
 		let mut last_index = total;
 		let mut found = false;
 		while last_index != 0 {
 			last_index -= 1;
-			let last_op = self.op_stack[last_index];
+			let last_op = self.op_token_stack[last_index].op;
 			let need_pop = pop_handle(last_op)?;
 			if need_pop {
 				self.add_op_to_output(last_op)?;
-				self.op_stack.pop();
+				self.op_token_stack.pop();
 			} else {
 				found = true;
 				if pop_stop {
 					self.add_op_to_output(last_op)?;
-					self.op_stack.pop();
+					self.op_token_stack.pop();
 				}
 				break;
 			}
@@ -1247,8 +1289,8 @@ impl Tokenizer {
 
 	#[inline]
 	fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
-		let op_idx = self.cache_idx.expect("");
-		let op_stack = &mut self.op_stack;
+		let op_idx = self.cache_idx.expect("operator index must set");
+		let op_token_stack = &mut self.op_token_stack;
 		if self.after_operand {
 			// fix amibiguous operator
 			// ** unary plus -> addition
@@ -1265,9 +1307,9 @@ impl Tokenizer {
 				) {
 					// only ++ and -- are allowed
 					// but continuous mixed ++/-- are not allowed
-					if let Some(last_op) = op_stack.last() {
+					if let Some(last_op) = op_token_stack.last() {
 						if matches!(
-							last_op.otype,
+							last_op.op.otype,
 							OperatorType::PostfixIncrement
 								| OperatorType::PostfixDecrement
 								| OperatorType::PrefixIncrement
@@ -1298,8 +1340,12 @@ impl Tokenizer {
 		};
 		// pop operators
 		let _ = self.pop_op_stack_eles(&pop_handle, false)?;
+		let cur_idx = self.cur_idx;
 		// add current operator
-		self.op_stack.push(op);
+		self.op_token_stack.push(OperatorToken::new(
+			op,
+			if op.last { cur_idx + 1 } else { cur_idx },
+		));
 		// return
 		Ok(())
 	}
