@@ -666,14 +666,9 @@ lazy_static! {
 						// match byte
 						match cur_byte {
 							b'.' => {
-								if tok.mark_byte == NumberSegmentType::Integer as u8{
-									// float numbers
-									tok.add_content_to_token(code, token, mark_idx, cur_idx, Some(tok.mark_byte))?;
-									tok.mark_byte = NumberSegmentType::Float as u8;
-								} else {
-									// wrong .
-									
-								}
+								// float numbers
+								tok.add_content_to_token(code, token, mark_idx, cur_idx, Some(tok.mark_byte))?;
+								tok.mark_byte = NumberSegmentType::Float as u8;
 							}
 							b'e' | b'E' => {
 								// exponent
@@ -710,22 +705,27 @@ lazy_static! {
 							tok.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberSegmentType::Integer as u8))?;
 							tok.mark_idx = cur_idx + 1;
 							tok.mark_byte = NumberSegmentType::Float as u8;
-							tok.jump_number_match();
+							tok.jump_match(STAT_NUMBER_IDX, 2);
 						}
 						b'x' | b'X' => {
 							// hex number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 2);
+							tok.jump_match(STAT_NUMBER_IDX, 3);
 						}
 						b'b' | b'B' => {
 							// binary number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 3);
+							tok.jump_match(STAT_NUMBER_IDX, 4);
 						}
 						b'o' | b'O' => {
 							// octal number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 4);
+							tok.jump_match(STAT_NUMBER_IDX, 5);
+						}
+						b'e' | b'E' => {
+							// exponent
+							tok.mark_idx = cur_idx+1;
+							tok.mark_byte = NumberSegmentType::Exponent as u8;
 						}
 						_ => {
 							// only number zero 0
@@ -738,6 +738,18 @@ lazy_static! {
 					};
 					Ok(())
 				}),
+				// must number
+				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
+					// hex number
+					if matches!(tok.cur_byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'){
+						tok.jump_number_match();
+						// just continue
+						Ok(())
+					} else {
+						return Err(ParseExpError::UnrecognizedToken(String::from("")).into());
+					}
+				}),
+				// hex number
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
 					// hex number
 					if matches!(tok.cur_byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'){
