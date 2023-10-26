@@ -1,7 +1,7 @@
 use crate::{
 	constants::{
-		INITIAL_RUNNER_POS, STAT_IDENTIFIER_IDX, STAT_NUMBER_IDX, STAT_OPERATOR_IDX, STAT_SPACE_IDX,
-		STAT_STRING_IDX,
+		INITIAL_RUNNER_POS, NUM_EXIST_DOT, NUM_EXIST_EXP, STAT_IDENTIFIER_IDX, STAT_NUMBER_IDX,
+		STAT_OPERATOR_IDX, STAT_SPACE_IDX, STAT_STRING_IDX,
 	},
 	error::ParseExpError,
 	types::{Byte, ByteList, CowByteList, GenResult, Vec2Indexs},
@@ -656,36 +656,45 @@ lazy_static! {
 			vec![
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
 					let cur_byte = tok.cur_byte;
+					let cur_stat = tok.stat;
 					if cur_byte.is_ascii_digit() {
-						// just continue
+						// continue when byte is digit
 					} else {
 						let mark_idx = tok.mark_idx;
 						let cur_idx = tok.cur_idx;
-						// set mark index
-						tok.mark_idx = cur_idx + 1;
 						// match byte
 						match cur_byte {
-							b'.' => {
+							b'_' => {
+								// jump to must digit
+								tok.jump_match(STAT_NUMBER_IDX, 2);
+							}
+							b'.' if (cur_stat & NUM_EXIST_DOT) == 0   => {
 								// float numbers
 								tok.add_content_to_token(code, token, mark_idx, cur_idx, Some(tok.mark_byte))?;
 								tok.mark_byte = NumberSegmentType::Float as u8;
+								// set mark index
+								tok.mark_idx = cur_idx + 1;
+								// set can not be dot again
+								tok.stat = cur_stat | NUM_EXIST_DOT;
+								// jump to must digit
+								tok.jump_match(STAT_NUMBER_IDX, 2);
 							}
-							b'e' | b'E' => {
+							b'e' | b'E' if (cur_stat & NUM_EXIST_EXP) == 0 => {
 								// exponent
 								tok.add_content_to_token(code, token, mark_idx, cur_idx, Some(tok.mark_byte))?;
 								tok.mark_byte = NumberSegmentType::Exponent as u8;
-							}
-							b'-' | b'+' => {
-								// negative sign
-								tok.add_content_to_token(code, token, cur_idx, cur_idx+1, Some(NumberSegmentType::ExponentSign as u8))?;
+								// set mark index
+								tok.mark_idx = cur_idx + 1;
+								// set can not be exponent again
+								tok.stat = cur_stat | NUM_EXIST_EXP;
+								// jump to exponent match
+								tok.jump_match(STAT_NUMBER_IDX, 3);
 							}
 							_ => {
-								// end of number digit
-								let cur_idx = tok.cur_idx;
 								// set token end index
 								token.set_end_idx(cur_idx);
 								// add content to token
-								tok.add_content_to_token(code, token, tok.mark_idx, cur_idx, Some(tok.mark_byte))?;
+								tok.add_content_to_token(code, token, mark_idx, cur_idx, Some(tok.mark_byte))?;
 								// reset mark byte and allow bytes
 								tok.mark_byte = b'\0';
 								// jump to initial match
@@ -705,27 +714,37 @@ lazy_static! {
 							tok.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberSegmentType::Integer as u8))?;
 							tok.mark_idx = cur_idx + 1;
 							tok.mark_byte = NumberSegmentType::Float as u8;
+							// set can not be dot again
+							tok.stat |= NUM_EXIST_DOT;
+							// must digit number
 							tok.jump_match(STAT_NUMBER_IDX, 2);
 						}
 						b'x' | b'X' => {
 							// hex number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 3);
+							tok.stat = 1;
+							tok.jump_match(STAT_NUMBER_IDX, 4);
 						}
 						b'b' | b'B' => {
 							// binary number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 4);
+							tok.stat = 1;
+							tok.jump_match(STAT_NUMBER_IDX, 5);
 						}
 						b'o' | b'O' => {
 							// octal number
 							tok.mark_idx = cur_idx+1;
-							tok.jump_match(STAT_NUMBER_IDX, 5);
+							tok.stat = 1;
+							tok.jump_match(STAT_NUMBER_IDX, 6);
 						}
 						b'e' | b'E' => {
 							// exponent
 							tok.mark_idx = cur_idx+1;
 							tok.mark_byte = NumberSegmentType::Exponent as u8;
+							// set can not be exponent/dot again
+							tok.stat |= NUM_EXIST_DOT | NUM_EXIST_EXP;
+							// jump to exponent match
+							tok.jump_match(STAT_NUMBER_IDX, 3);
 						}
 						_ => {
 							// only number zero 0
@@ -738,44 +757,96 @@ lazy_static! {
 					};
 					Ok(())
 				}),
-				// must number
+				// must digit number
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
-					// hex number
-					if matches!(tok.cur_byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'){
+					// digit
+					if tok.cur_byte.is_ascii_digit() {
+						// continue number match
 						tok.jump_number_match();
-						// just continue
+						// return
 						Ok(())
 					} else {
+						// return error when not digit
 						return Err(ParseExpError::UnrecognizedToken(String::from("")).into());
 					}
 				}),
-				// hex number
+				// exponent sign
+				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
+					// digit
+					if tok.cur_byte.is_ascii_digit() {
+						// continue number match
+						tok.jump_number_match();
+						// return
+						Ok(())
+					} else {
+						// sign
+						if matches!(tok.cur_byte, b'-' | b'+') {
+							let cur_idx = tok.cur_idx;
+							let next_idx = cur_idx + 1;
+							// exponent sign
+							tok.add_content_to_token(code, token, cur_idx, next_idx, Some(NumberSegmentType::ExponentSign as u8))?;
+							// update mark index
+							tok.mark_idx = next_idx;
+							// jump to must digit
+							tok.jump_match(STAT_NUMBER_IDX, 2);
+							// return
+							return Ok(());
+						}
+						return Err(ParseExpError::UnrecognizedToken(String::from("")).into());
+					}
+				}),
+				// hex number parsing
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
 					// hex number
 					if matches!(tok.cur_byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'){
-						// just continue
+						// set tok.stat
+						tok.stat = 0;
 						Ok(())
+					} else if tok.stat == 0 {
+						if tok.cur_byte == b'_'{
+							tok.stat = 1;
+							Ok(())
+						} else {
+							tok.add_radix_number(code, token, Some(NumberSegmentType::Hex as u8))
+						}
 					} else {
-						tok.add_radix_number(code, token, Some(NumberSegmentType::Hex as u8))
+						Err(ParseExpError::UnrecognizedToken(String::from("_")).into())
 					}
 				}),
+				// binary number parsing
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
 					// binary number
 					let cur_byte = tok.cur_byte;
 					if cur_byte == b'0' || cur_byte == b'1' {
+						tok.stat = 0;
 						// just continue
 						Ok(())
+					} else if tok.stat == 0 {
+						if tok.cur_byte == b'_'{
+							tok.stat = 1;
+							Ok(())
+						} else {
+							tok.add_radix_number(code, token, Some(NumberSegmentType::Binary as u8))
+						}
 					} else {
-						tok.add_radix_number(code, token, Some(NumberSegmentType::Binary as u8))
+						Err(ParseExpError::UnrecognizedToken(String::from("_")).into())
 					}
 				}),
 				Box::new(|tok: &mut Tokenizer, code: &[Byte], token: &mut Token|{
 					// octal number
 					if matches!(tok.cur_byte, b'0'..=b'7'){
+						tok.stat = 0;
 						// just continue
 						Ok(())
+					} else if tok.stat == 0 {
+						if tok.cur_byte == b'_'{
+							tok.stat = 1;
+							Ok(())
+						} else {
+							tok.add_radix_number(code, token, Some(NumberSegmentType::Binary as u8))
+						}
 					} else {
-						tok.add_radix_number(code, token, Some(NumberSegmentType::Octal as u8))
+						Err(ParseExpError::UnrecognizedToken(String::from("_")).into())
 					}
 				})
 			],
@@ -1045,24 +1116,25 @@ impl<'s> IToken<'s> for NumberToken<'s> {
 	fn typed(&self) -> TypedExp {
 		let (is_int, value) = match &self.r#type {
 			NumberEnum::Radix(radix) => {
-				let value = digits_to_number(&self.int, radix.radix());
-				(true, value as f64)
+				let value = digits_to_number(&self.int, radix.radix()).0 as f64;
+				(true, value)
 			}
 			NumberEnum::Integer => {
-				let value = digits_to_number(&self.int, 10);
-				(true, value as f64)
+				let value = digits_to_number(&self.int, 10).0 as f64;
+				(true, value)
 			}
 			NumberEnum::Normal(num) => {
-				let mut value = digits_to_number(&self.int, 10) as f64;
+				let mut value = digits_to_number(&self.int, 10).0 as f64;
 				let mut is_int = true;
 				// decimal
 				if let Some(dc) = &num.decimal {
 					is_int = false;
-					value += digits_to_number(dc, 10) as f64 / (10 * (dc.len() + 1)) as f64;
+					let (decimal, exp) = digits_to_number(dc, 10);
+					value += decimal as f64 / u64::pow(10, exp) as f64;
 				}
 				// exponent
 				if let Some((negative, ep)) = &num.exponent {
-					let exponent = digits_to_number(ep, 10) as u32;
+					let exponent = digits_to_number(ep, 10).0 as u32;
 					let negative = *negative;
 					if negative && is_int {
 						is_int = false;
