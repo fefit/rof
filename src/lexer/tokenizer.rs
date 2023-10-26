@@ -1119,12 +1119,13 @@ pub struct OpToken {
 #[derive(Debug)]
 pub struct Tokenizer {
 	pub after_operand: bool,
+	pub stat: u8,
 	pub mark_idx: usize,
 	pub cur_idx: usize,
 	pub cache_idx: Option<usize>,
 	pub mark_byte: Byte,
 	pub cur_byte: Byte,
-	pub stat_pos: Vec2Indexs,
+	pub proc_pos: Vec2Indexs,
 	pub queue: Vec<TypedExp>,
 	pub op_token_stack: Vec<OperatorToken>,
 }
@@ -1133,12 +1134,13 @@ impl Default for Tokenizer {
 	fn default() -> Self {
 		Tokenizer {
 			after_operand: false,
+			stat: 0,
 			cur_idx: 0,
 			mark_idx: 0,
 			cache_idx: None,
 			cur_byte: b'\0',
 			mark_byte: b'\0',
-			stat_pos: INITIAL_RUNNER_POS,
+			proc_pos: INITIAL_RUNNER_POS,
 			queue: vec![],
 			op_token_stack: vec![],
 		}
@@ -1148,49 +1150,49 @@ impl Default for Tokenizer {
 impl Tokenizer {
 	#[inline]
 	fn jump_match(&mut self, type_idx: usize, inner_idx: usize) {
-		self.stat_pos = (type_idx, inner_idx);
+		self.proc_pos = (type_idx, inner_idx);
 	}
 
 	// match initial
 	#[inline]
 	fn jump_initial_match(&mut self) {
-		self.stat_pos = INITIAL_RUNNER_POS;
+		self.proc_pos = INITIAL_RUNNER_POS;
 	}
 
 	// match identifier
 	#[inline]
 	fn jump_identifier_match(&mut self) {
-		self.stat_pos = (STAT_IDENTIFIER_IDX, 0);
+		self.proc_pos = (STAT_IDENTIFIER_IDX, 0);
 	}
 
 	// match number
 	#[inline]
 	fn jump_number_match(&mut self) {
-		self.stat_pos = (STAT_NUMBER_IDX, 0);
+		self.proc_pos = (STAT_NUMBER_IDX, 0);
 	}
 
 	// match string
 	#[inline]
 	fn jump_string_match(&mut self) {
-		self.stat_pos = (STAT_STRING_IDX, 0);
+		self.proc_pos = (STAT_STRING_IDX, 0);
 	}
 
 	// match operators
 	#[inline]
 	fn jump_operator_match(&mut self) {
-		self.stat_pos = (STAT_OPERATOR_IDX, 0);
+		self.proc_pos = (STAT_OPERATOR_IDX, 0);
 	}
 
 	// match spaces
 	#[inline]
 	fn jump_space_match(&mut self) {
-		self.stat_pos = (STAT_SPACE_IDX, 0);
+		self.proc_pos = (STAT_SPACE_IDX, 0);
 	}
 
 	// match next handle
 	#[inline]
 	fn move_next_match(&mut self) {
-		self.stat_pos.1 += 1;
+		self.proc_pos.1 += 1;
 	}
 
 	// set new token
@@ -1252,7 +1254,7 @@ impl Tokenizer {
 	// process current byte
 	#[inline]
 	fn process_handle<'s>(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
-		let (type_idx, inner_idx) = self.stat_pos;
+		let (type_idx, inner_idx) = self.proc_pos;
 		let handle = &STATE_MACHINE_HANDLES[type_idx][inner_idx];
 		handle(self, code, token)?;
 		Ok(())

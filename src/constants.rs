@@ -7,3 +7,7 @@ pub const STAT_NUMBER_IDX: usize = 3;
 pub const STAT_IDENTIFIER_IDX: usize = 4;
 pub const STAT_OPERATOR_IDX: usize = 5;
 pub const INITIAL_RUNNER_POS: Vec2Indexs = (STAT_INITIAL_IDX, 0);
+/** state for number parsing */
+pub const NUM_CANBE_UNDER: u8 = 0b1;
+pub const NUM_CANBE_DOT: u8 = 0b1 << 1;
+pub const NUM_CANBE_EXP: u8 = 0b1 << 2;
