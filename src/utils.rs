@@ -18,12 +18,13 @@ fn byte_to_number(byte: Byte) -> u8 {
 	}
 }
 
-pub fn digits_to_number(digits: &[Byte], radix: u64) -> (u64, u32) {
-	let mut value = 0_u64;
-	let mut exp: u32 = 0;
+pub fn digits_to_number(digits: &[Byte], radix: u32) -> (f64, i32) {
+	let mut value: f64 = 0.0;
+	let mut exp: i32 = 0;
+	let radix = radix as f64;
 	for &digit_byte in digits.iter().rev() {
 		if digit_byte != b'_' {
-			value += (byte_to_number(digit_byte) as u64) * u64::pow(radix, exp);
+			value += (byte_to_number(digit_byte) as f64) * f64::powi(radix, exp);
 			exp += 1;
 		}
 	}

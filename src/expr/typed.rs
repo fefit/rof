@@ -1,4 +1,4 @@
-use super::tokenizer::Operator;
+use super::op::Operator;
 
 /**
  * Identifier
@@ -49,8 +49,8 @@ pub enum Keyword {
  */
 #[derive(Debug)]
 pub struct MemberVisitor {
-	pub object: TypedExp,
-	pub key: TypedExp,
+	pub object: TypedExpr,
+	pub key: TypedExpr,
 }
 
 /**
@@ -58,7 +58,7 @@ pub struct MemberVisitor {
  */
 #[derive(Debug)]
 pub struct ObjectVisitor {
-	pub object: TypedExp,
+	pub object: TypedExpr,
 	pub key: String,
 }
 
@@ -68,19 +68,19 @@ pub struct ObjectVisitor {
 #[derive(Debug)]
 pub struct FunctionCall {
 	pub name: Expression,
-	pub args: Vec<TypedExp>,
+	pub args: Vec<TypedExpr>,
 }
 
 #[derive(Debug)]
 pub struct ExpressionGroups {
-	pub groups: Vec<TypedExp>,
+	pub groups: Vec<TypedExpr>,
 }
 
 /**
  *
  */
 #[derive(Debug)]
-pub enum TypedExp {
+pub enum TypedExpr {
 	Ident(Identifier),
 	String(StringLiteral),
 	Number(NumberLiteral),
@@ -100,20 +100,20 @@ pub enum Expression {
 #[derive(Debug)]
 pub struct BinaryExpression {
 	pub op: &'static Operator,
-	pub left: Box<TypedExp>,
-	pub right: Box<TypedExp>,
+	pub left: Box<TypedExpr>,
+	pub right: Box<TypedExpr>,
 }
 
 #[derive(Debug)]
 pub struct UnaryExpression {
 	pub op: &'static Operator,
-	pub right: Box<TypedExp>,
+	pub right: Box<TypedExpr>,
 }
 
 #[derive(Debug)]
 pub struct ConditionalExpression {
 	pub op: &'static Operator,
-	pub left: Box<TypedExp>,
-	pub right: Box<TypedExp>,
-	pub cond: Box<TypedExp>,
+	pub left: Box<TypedExpr>,
+	pub right: Box<TypedExpr>,
+	pub cond: Box<TypedExpr>,
 }

@@ -1,0 +1,383 @@
+use lazy_static::lazy_static;
+
+use crate::types::{Byte, ByteList};
+
+pub const OP_COLON_PRIORITY: u8 = 2;
+
+#[derive(Default, Debug)]
+pub struct Operator {
+	pub last: bool,
+	pub rtl: bool,
+	pub unary: bool,
+	pub assign: bool,
+	pub amiguity: bool,
+	pub pair: bool,
+	pub priority: u8,
+	pub otype: OperatorType,
+	pub symbols: ByteList,
+}
+
+#[derive(Default, Debug)]
+pub enum OperatorType {
+	#[default]
+	Sequence,
+	Addition,             // … + …
+	Subtraction,          // … - …
+	Multiplication,       // … * …
+	Division,             // … / …
+	Remainder,            // … % …
+	Group,                // ( …
+	FunctionCall,         // (…
+	ComputedMemberAccess, // [ …
+	MemberAccess,         // … . …
+	OptionalChaining,     // … ?. …
+	PostfixIncrement,     // … ++
+	PrefixIncrement,      // ++ …
+	PostfixDecrement,     // … --
+	PrefixDecrement,      // -- …
+	LogicalNOT,           // ! …
+	BitwiseNOT,           // ~ …
+	UnaryPlus,            // + …
+	UnaryNegation,        // - …
+	Exponentiation,       // … ** …
+	BitwiseLeftShift,     // … << …
+	BitwiseRightShift,    // … >> …
+	LessThan,             // … < …
+	LessThanOrEqual,      // … <= …
+	GreaterThan,          // … > …
+	GreaterThanOrEqual,   // … >= …
+	Equality,             // … == …
+	Inequality,           // … != …
+	StrictEquality,       //	… === …
+	StrictInequality,     // … !== …
+	BitwiseAND,           // … & …
+	BitwiseXOR,           // … ^ …
+	BitwiseOR,            //… | …
+	LogicalAND,           // … && …
+	LogicalOR,            // … || …
+	NullishCoalescing,    // … ?? …
+	Assign,               // … = …
+	Conditional,          // … ? …
+	Colon,                // … ? … : …
+}
+
+lazy_static! {
+	pub static ref OP_PAREN_FNCALL: Operator = {
+		Operator {
+			last: true,
+			pair: true,
+			symbols: b"(".to_vec(),
+			priority: 18,
+			otype: OperatorType::Group,
+			..Default::default()
+		}
+	};
+	pub static ref OP_PAREN_GROUP: Operator = {
+		Operator {
+			last: true,
+			pair: true,
+			symbols: b"(".to_vec(),
+			priority: 17,
+			otype: OperatorType::FunctionCall,
+			..Default::default()
+		}
+	};
+	pub static ref OP_COLON: Operator = {
+		Operator {
+			last: true,
+			rtl: true,
+			symbols: b":".to_vec(),
+			otype: OperatorType::Colon,
+			priority: OP_COLON_PRIORITY,
+			..Default::default()
+		}
+	};
+	pub static ref OPERATORS: [Operator; 36] = {
+		[
+			Operator {
+				last: true,
+				symbols: b",".to_vec(),
+				otype: OperatorType::Sequence,
+				priority: 1,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b".".to_vec(),
+				priority: 17,
+				otype: OperatorType::MemberAccess,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				pair: true,
+				symbols: b"[".to_vec(),
+				priority: 17,
+				otype: OperatorType::ComputedMemberAccess,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				unary: true,
+				amiguity: true,
+				otype: OperatorType::UnaryPlus,
+				symbols: b"+".to_vec(),
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"+".to_vec(),
+				priority: 11,
+				otype: OperatorType::Addition,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				amiguity: true,
+				symbols: b"++".to_vec(),
+				priority: 14,
+				otype: OperatorType::PrefixIncrement,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				symbols: b"++".to_vec(),
+				priority: 15,
+				otype: OperatorType::PostfixIncrement,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				unary: true,
+				amiguity: true,
+				otype: OperatorType::UnaryNegation,
+				symbols: b"-".to_vec(),
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"-".to_vec(),
+				priority: 11,
+				otype: OperatorType::Subtraction,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				amiguity: true,
+				symbols: b"--".to_vec(),
+				priority: 14,
+				otype: OperatorType::PrefixDecrement,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				assign: true,
+				unary: true,
+				symbols: b"--".to_vec(),
+				priority: 15,
+				otype: OperatorType::PostfixDecrement,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"*".to_vec(),
+				priority: 12,
+				otype: OperatorType::Multiplication,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				rtl: true,
+				symbols: b"**".to_vec(),
+				priority: 13,
+				otype: OperatorType::Exponentiation,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"/".to_vec(),
+				priority: 12,
+				otype: OperatorType::Division,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"%".to_vec(),
+				priority: 12,
+				otype: OperatorType::Remainder,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"!".to_vec(),
+				unary: true,
+				otype: OperatorType::LogicalNOT,
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"!=".to_vec(),
+				priority: 8,
+				otype: OperatorType::Inequality,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"!==".to_vec(),
+				priority: 8,
+				otype: OperatorType::StrictInequality,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"=".to_vec(),
+				otype: OperatorType::Assign,
+				priority: 2,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b"==".to_vec(),
+				priority: 8,
+				otype: OperatorType::Equality,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"===".to_vec(),
+				priority: 8,
+				otype: OperatorType::StrictEquality,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				symbols: b">".to_vec(),
+				otype: OperatorType::GreaterThan,
+				priority: 9,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b">>".to_vec(),
+				priority: 10,
+				otype: OperatorType::BitwiseRightShift,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b">=".to_vec(),
+				priority: 9,
+				otype: OperatorType::GreaterThanOrEqual,
+				..Default::default()
+			},
+			// less than
+			Operator {
+				last: false,
+				symbols: b"<".to_vec(),
+				otype: OperatorType::LessThan,
+				priority: 9,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"<<".to_vec(),
+				priority: 10,
+				otype: OperatorType::BitwiseLeftShift,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"<=".to_vec(),
+				priority: 9,
+				otype: OperatorType::LessThanOrEqual,
+				..Default::default()
+			},
+			// bitwise not
+			Operator {
+				last: true,
+				unary: true,
+				symbols: b"~".to_vec(),
+				otype: OperatorType::BitwiseNOT,
+				priority: 14,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"^".to_vec(),
+				otype: OperatorType::BitwiseXOR,
+				priority: 6,
+				..Default::default()
+			},
+			// bitwise/logical or
+			Operator {
+				last: false,
+				symbols: b"|".to_vec(),
+				otype: OperatorType::BitwiseOR,
+				priority: 5,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"||".to_vec(),
+				otype: OperatorType::LogicalOR,
+				priority: 3,
+				..Default::default()
+			},
+			// bitwise/logical and
+			Operator {
+				last: false,
+				symbols: b"&".to_vec(),
+				otype: OperatorType::BitwiseAND,
+				priority: 7,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"&&".to_vec(),
+				otype: OperatorType::LogicalAND,
+				priority: 4,
+				..Default::default()
+			},
+			Operator {
+				last: false,
+				rtl: true,
+				symbols: b"?".to_vec(),
+				otype: OperatorType::Conditional,
+				priority: 2,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"?.".to_vec(),
+				otype: OperatorType::OptionalChaining,
+				priority: 17,
+				..Default::default()
+			},
+			Operator {
+				last: true,
+				symbols: b"??".to_vec(),
+				otype: OperatorType::NullishCoalescing,
+				priority:3,
+				..Default::default()
+			},
+		]
+	};
+}
+
+pub fn find_operator_index(byte: Byte) -> Option<usize> {
+	for (idx, op) in OPERATORS.iter().enumerate() {
+		if byte == op.symbols[0] {
+			return Some(idx);
+		}
+	}
+	None
+}
