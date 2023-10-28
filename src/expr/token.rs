@@ -1,72 +1,77 @@
 use super::{
-	op::Operator,
-	typed::{Identifier, NumberLiteral, StringLiteral, TypedExpr},
+  op::Operator,
+  typed::{Identifier, NumberLiteral, StringLiteral, TypedExpr},
 };
 use crate::{
-	constants::GLOBAL_EMPTY_BYTES,
-	error::ParseExpError,
-	types::{Byte, CowByteList, GenResult},
-	utils::digits_to_number,
+  constants::GLOBAL_EMPTY_BYTES,
+  error::ExprParseError,
+  types::{Byte, CowByteList, GenResult},
+  utils::digits_to_number,
 };
 use anyhow::Ok;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use std::{borrow::Cow, fmt::Debug};
 
 pub enum TokenType {
-	String,
-	Number,
-	Ident,
-	Spaces,
-	Op,
+  String,
+  Number,
+  Ident,
+  Spaces,
+  Op,
 }
 
 pub type Token<'s> = Box<dyn IToken<'s>>;
 pub trait IToken<'s>: Debug + 's {
-	fn set_end_idx(&mut self, _end_idx: usize) {}
-	fn r#type(&self) -> TokenType;
-	fn add_content(&mut self, _content: &'s [Byte], _content_type: Option<u8>) -> GenResult<()> {
-		Ok(())
-	}
-	fn to_typed(&self) -> TypedExpr;
+  fn set_end_idx(&mut self, _end_idx: usize) {}
+  fn r#type(&self) -> TokenType;
+  fn add_content(&mut self, _content: &'s [Byte], _content_type: Option<u8>) -> GenResult<()> {
+    Ok(())
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s>;
+}
+
+#[inline]
+pub fn is_space_token(token: &Token) -> bool {
+  matches!(token.r#type(), TokenType::Spaces)
 }
 
 #[derive(Debug)]
 pub struct OperatorToken {
-	pub start_idx: usize,
-	pub op: &'static Operator,
+  pub start_idx: usize,
+  pub op: &'static Operator,
 }
 
 impl OperatorToken {
-	pub fn new(op: &'static Operator, end_idx: usize) -> Self {
-		OperatorToken {
-			start_idx: end_idx - op.symbols.len(),
-			op,
-		}
-	}
+  pub fn new(op: &'static Operator, end_idx: usize) -> Self {
+    OperatorToken {
+      start_idx: end_idx - op.symbols.len(),
+      op,
+    }
+  }
 }
 
 impl<'s> IToken<'s> for OperatorToken {
-	fn to_typed(&self) -> TypedExpr {
-		unreachable!("space token should not appear in expression")
-	}
-	fn r#type(&self) -> TokenType {
-		TokenType::Op
-	}
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    unreachable!("space token should not appear in expression")
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::Op
+  }
 }
 
 #[derive(Default, Debug)]
 pub struct SpacesToken<'s> {
-	pub start_idx: usize,
-	pub content: CowByteList<'s>,
+  pub start_idx: usize,
+  pub content: CowByteList<'s>,
 }
 
 impl<'s> IToken<'s> for SpacesToken<'s> {
-	fn to_typed(&self) -> TypedExpr {
-		unreachable!("space token should not appear in expression")
-	}
-	fn r#type(&self) -> TokenType {
-		TokenType::Spaces
-	}
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    unreachable!("space token should not appear in expression")
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::Spaces
+  }
 }
 
 /**
@@ -74,23 +79,25 @@ impl<'s> IToken<'s> for SpacesToken<'s> {
  */
 #[derive(Default, Debug)]
 pub struct IdentifierToken<'s> {
-	pub start_idx: usize,
-	pub content: CowByteList<'s>,
+  pub start_idx: usize,
+  pub content: CowByteList<'s>,
 }
 
 impl<'s> IToken<'s> for IdentifierToken<'s> {
-	fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
-		self.content = Cow::Borrowed(content);
-		Ok(())
-	}
-	fn r#type(&self) -> TokenType {
-		TokenType::Ident
-	}
-	fn to_typed(&self) -> TypedExpr {
-		TypedExpr::Ident(Identifier {
-			value: std::str::from_utf8(&self.content).unwrap().to_string(),
-		})
-	}
+  fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
+    self.content = Cow::Borrowed(content);
+    Ok(())
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::Ident
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    TypedExpr::Ident(Identifier {
+      start_idx: self.start_idx,
+      end_idx: self.start_idx + self.content.len(),
+      value: self.content,
+    })
+  }
 }
 
 /**
@@ -98,148 +105,157 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
  */
 #[derive(Debug, Default)]
 pub enum NumberRadix {
-	#[default]
-	Decimal,
-	Binary,
-	Octal,
-	Hex,
+  #[default]
+  Decimal,
+  Binary,
+  Octal,
+  Hex,
 }
 
 impl NumberRadix {
-	pub fn radix(&self) -> u32 {
-		match self {
-			NumberRadix::Decimal => 10,
-			NumberRadix::Hex => 16,
-			NumberRadix::Binary => 2,
-			NumberRadix::Octal => 8,
-		}
-	}
+  pub fn radix(&self) -> u32 {
+    match self {
+      NumberRadix::Decimal => 10,
+      NumberRadix::Hex => 16,
+      NumberRadix::Binary => 2,
+      NumberRadix::Octal => 8,
+    }
+  }
 }
 
 #[derive(Debug, Default)]
 pub struct NumberToken<'s> {
-	pub start_idx: usize,
-	pub end_idx: usize,
-	pub radix: NumberRadix,
-	pub int: CowByteList<'s>,
-	pub decimal: Option<CowByteList<'s>>,
-	pub exponent: Option<(bool, CowByteList<'s>)>,
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub radix: NumberRadix,
+  pub int: CowByteList<'s>,
+  pub decimal: Option<CowByteList<'s>>,
+  pub exponent: Option<(bool, CowByteList<'s>)>,
 }
 
 #[derive(Clone, Copy, IntoPrimitive, TryFromPrimitive)]
 #[repr(u8)]
 pub enum NumberContentType {
-	Int = 1,
-	Decimal = 2,
-	Sign = 3,
-	Exponent = 4,
-	BinaryRadix = 5,
-	OctalRadix = 6,
-	HexRadix = 7,
+  Int = 1,
+  Decimal = 2,
+  Sign = 3,
+  Exponent = 4,
+  BinaryRadix = 5,
+  OctalRadix = 6,
+  HexRadix = 7,
 }
 impl NumberContentType {
-	pub fn validate(&self, is_empty: bool) -> GenResult<()> {
-		use NumberContentType::*;
-		if is_empty {
-			match self {
-				Int => Err(
-					ParseExpError::InvalidNumberDigits(String::from(
-						"no valid digits found for number integer",
-					))
-					.into(),
-				),
-				Decimal => Err(
-					ParseExpError::InvalidNumberDigits(String::from(
-						"no valid digits found for number decimal",
-					))
-					.into(),
-				),
-				Exponent => Err(
-					ParseExpError::InvalidNumberDigits(String::from(
-						"no valid digits found for number exponent",
-					))
-					.into(),
-				),
-				_ => Ok(()),
-			}
-		} else {
-			Ok(())
-		}
-	}
+  pub fn validate(&self, is_empty: bool) -> GenResult<()> {
+    use NumberContentType::*;
+    if is_empty {
+      match self {
+        Int => Err(
+          ExprParseError::InvalidNumberDigits(String::from(
+            "no valid digits found for number integer",
+          ))
+          .into(),
+        ),
+        Decimal => Err(
+          ExprParseError::InvalidNumberDigits(String::from(
+            "no valid digits found for number decimal",
+          ))
+          .into(),
+        ),
+        Exponent => Err(
+          ExprParseError::InvalidNumberDigits(String::from(
+            "no valid digits found for number exponent",
+          ))
+          .into(),
+        ),
+        _ => Ok(()),
+      }
+    } else {
+      Ok(())
+    }
+  }
 }
 
 impl<'s> IToken<'s> for NumberToken<'s> {
-	fn add_content(&mut self, content: &'s [Byte], content_type: Option<u8>) -> GenResult<()> {
-		let content_type =
-			content_type.expect("number token call the `add_content` must pass a content type parameter");
-		let content_type = NumberContentType::try_from(content_type).expect("wrong content_type");
-		content_type.validate(content.is_empty())?;
-		match content_type {
-			NumberContentType::Int => {
-				self.int = Cow::Borrowed(content);
-			}
-			NumberContentType::Decimal => {
-				self.decimal = Some(Cow::Borrowed(content));
-			}
-			NumberContentType::Sign => {
-				self.exponent = Some((content[0] == b'-', Cow::Borrowed(&GLOBAL_EMPTY_BYTES)));
-			}
-			NumberContentType::Exponent => {
-				if let Some(exp) = &mut self.exponent {
-					exp.1 = Cow::Borrowed(content);
-				}
-			}
-			// hex radix
-			NumberContentType::HexRadix => {
-				self.radix = NumberRadix::Hex;
-			}
-			// binary radix
-			NumberContentType::BinaryRadix => {
-				self.radix = NumberRadix::Binary;
-			}
-			// octal radix
-			NumberContentType::OctalRadix => {
-				self.radix = NumberRadix::Octal;
-			}
-		};
-		Ok(())
-	}
-	// type
-	fn r#type(&self) -> TokenType {
-		TokenType::Number
-	}
-	// to expr
-	fn to_typed(&self) -> TypedExpr {
-		let (is_int, value) = match &self.radix {
-			NumberRadix::Decimal => {
-				// integer part
-				let mut value = digits_to_number(&self.int, 10).0;
-				let mut is_int = true;
-				// decimal part
-				if let Some(dc) = &self.decimal {
-					let (decimal, exp) = digits_to_number(dc, 10);
-					value += decimal / f64::powi(10.0, exp);
-					is_int = false;
-				}
-				// exponent
-				if let Some((negative, exp_digits)) = &self.exponent {
-					let mut exp = digits_to_number(exp_digits, 10).0 as i32;
-					let negative = *negative;
-					if negative {
-						is_int = false;
-						exp *= -1;
-					}
-					value *= f64::powi(10.0, exp);
-				}
-				(is_int, value)
-			}
-			number_radix => {
-				let value = digits_to_number(&self.int, number_radix.radix()).0;
-				(true, value)
-			}
-		};
-		TypedExpr::Number(NumberLiteral { is_int, value })
-	}
+  fn add_content(&mut self, content: &'s [Byte], content_type: Option<u8>) -> GenResult<()> {
+    let content_type =
+      content_type.expect("number token call the `add_content` must pass a content type parameter");
+    let content_type = NumberContentType::try_from(content_type).expect("wrong content_type");
+    content_type.validate(content.is_empty())?;
+    match content_type {
+      NumberContentType::Int => {
+        self.int = Cow::Borrowed(content);
+      }
+      NumberContentType::Decimal => {
+        self.decimal = Some(Cow::Borrowed(content));
+      }
+      NumberContentType::Sign => {
+        self.exponent = Some((content[0] == b'-', Cow::Borrowed(&GLOBAL_EMPTY_BYTES)));
+      }
+      NumberContentType::Exponent => {
+        if let Some(exp) = &mut self.exponent {
+          exp.1 = Cow::Borrowed(content);
+        }
+      }
+      // hex radix
+      NumberContentType::HexRadix => {
+        self.radix = NumberRadix::Hex;
+      }
+      // binary radix
+      NumberContentType::BinaryRadix => {
+        self.radix = NumberRadix::Binary;
+      }
+      // octal radix
+      NumberContentType::OctalRadix => {
+        self.radix = NumberRadix::Octal;
+      }
+    };
+    Ok(())
+  }
+  // type
+  fn r#type(&self) -> TokenType {
+    TokenType::Number
+  }
+  // into expr
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    let (is_int, value) = match &self.radix {
+      NumberRadix::Decimal => {
+        // integer part
+        let mut value = digits_to_number(&self.int, 10).0;
+        let mut is_int = true;
+        // decimal part
+        if let Some(dc) = &self.decimal {
+          let (decimal, exp) = digits_to_number(dc, 10);
+          value += decimal / f64::powi(10.0, exp);
+          is_int = false;
+        }
+        // exponent
+        if let Some((negative, exp_digits)) = &self.exponent {
+          let mut exp = digits_to_number(exp_digits, 10).0 as i32;
+          let negative = *negative;
+          if negative {
+            is_int = false;
+            exp *= -1;
+          }
+          value *= f64::powi(10.0, exp);
+        }
+        (is_int, value)
+      }
+      number_radix => {
+        let value = digits_to_number(&self.int, number_radix.radix()).0;
+        (true, value)
+      }
+    };
+    TypedExpr::Number(NumberLiteral {
+      is_int,
+      value,
+      start_idx: self.start_idx,
+      end_idx: self.end_idx,
+    })
+  }
+  // set end index
+  fn set_end_idx(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
+  }
 }
 
 /**
@@ -247,33 +263,36 @@ impl<'s> IToken<'s> for NumberToken<'s> {
  */
 #[derive(Default, Debug)]
 pub struct StringToken<'s> {
-	pub start_idx: usize,
-	pub end_idx: usize,
-	pub quote: Byte,
-	pub content: CowByteList<'s>,
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub quote: Byte,
+  pub segments: Vec<CowByteList<'s>>,
 }
 
 impl<'s> IToken<'s> for StringToken<'s> {
-	fn set_end_idx(&mut self, end_idx: usize) {
-		self.end_idx = end_idx;
-	}
-	fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
-		self.content = Cow::Borrowed(content);
-		Ok(())
-	}
-	fn r#type(&self) -> TokenType {
-		TokenType::String
-	}
-	fn to_typed(&self) -> TypedExpr {
-		let value = std::str::from_utf8(&self.content).unwrap().to_string();
-		TypedExpr::String(StringLiteral { value })
-	}
+  fn set_end_idx(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
+  }
+  fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
+    self.segments.push(Cow::Borrowed(content));
+    Ok(())
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::String
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    TypedExpr::String(StringLiteral {
+      segments: self.segments,
+      start_idx: self.start_idx,
+      end_idx: self.end_idx,
+    })
+  }
 }
 
 /**
  * OpToken
  */
 pub struct OpToken {
-	pub op: &'static Operator,
-	pub unary: bool,
+  pub op: &'static Operator,
+  pub unary: bool,
 }

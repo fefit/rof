@@ -1,19 +1,25 @@
+use crate::types::CowByteList;
+
 use super::op::Operator;
 
 /**
  * Identifier
  */
 #[derive(Debug)]
-pub struct Identifier {
-	pub value: String,
+pub struct Identifier<'s> {
+  pub value: CowByteList<'s>,
+  pub start_idx: usize,
+  pub end_idx: usize,
 }
 
 /**
  * String literal
  */
 #[derive(Debug)]
-pub struct StringLiteral {
-	pub value: String,
+pub struct StringLiteral<'s> {
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub segments: Vec<CowByteList<'s>>,
 }
 
 /**
@@ -21,8 +27,10 @@ pub struct StringLiteral {
  */
 #[derive(Debug)]
 pub struct NumberLiteral {
-	pub is_int: bool,
-	pub value: f64,
+  pub is_int: bool,
+  pub value: f64,
+  pub start_idx: usize,
+  pub end_idx: usize,
 }
 
 /**
@@ -30,90 +38,98 @@ pub struct NumberLiteral {
  */
 #[derive(Debug)]
 pub struct BooleanLiteral {
-	pub value: bool,
+  pub value: bool,
+  pub start_idx: usize,
 }
 
 /**
  * Keyword
  */
 #[derive(Debug)]
-pub enum Keyword {
-	Null,
-	Undefined,
-	Break,
-	Continue,
+pub enum KeywordType {
+  Null,
+  Undefined,
+  Break,
+  Continue,
+}
+
+#[derive(Debug)]
+pub struct Keyword {
+  pub r#type: KeywordType,
+  pub start_idx: usize,
+  pub end_idx: usize,
 }
 
 /**
  * Array or object visitor
  */
 #[derive(Debug)]
-pub struct MemberVisitor {
-	pub object: TypedExpr,
-	pub key: TypedExpr,
+pub struct MemberVisitor<'s> {
+  pub object: TypedExpr<'s>,
+  pub key: TypedExpr<'s>,
 }
 
 /**
  * Object visitor
  */
 #[derive(Debug)]
-pub struct ObjectVisitor {
-	pub object: TypedExpr,
-	pub key: String,
+pub struct ObjectVisitor<'s> {
+  pub object: TypedExpr<'s>,
+  pub key: CowByteList<'s>,
 }
 
 /**
  * FunctionCall
  */
 #[derive(Debug)]
-pub struct FunctionCall {
-	pub name: Expression,
-	pub args: Vec<TypedExpr>,
+pub struct FunctionCall<'s> {
+  pub name: Expression<'s>,
+  pub args: Vec<TypedExpr<'s>>,
 }
 
 #[derive(Debug)]
-pub struct ExpressionGroups {
-	pub groups: Vec<TypedExpr>,
+pub struct ExpressionGroups<'s> {
+  pub groups: Vec<TypedExpr<'s>>,
 }
 
 /**
  *
  */
 #[derive(Debug)]
-pub enum TypedExpr {
-	Ident(Identifier),
-	String(StringLiteral),
-	Number(NumberLiteral),
-	Bool(BooleanLiteral),
-	Keyword(Keyword),
-	Exp(Expression),
-	Groups(ExpressionGroups),
+pub enum TypedExpr<'s> {
+  Ident(Identifier<'s>),
+  String(StringLiteral<'s>),
+  Number(NumberLiteral),
+  Bool(BooleanLiteral),
+  Keyword(Keyword),
+  Exp(Expression<'s>),
+  Groups(ExpressionGroups<'s>),
 }
 
 #[derive(Debug)]
-pub enum Expression {
-	Binary(BinaryExpression),
-	Unary(UnaryExpression),
-	Cond(ConditionalExpression),
+pub enum Expression<'s> {
+  Binary(BinaryExpression<'s>),
+  Unary(UnaryExpression<'s>),
+  Cond(ConditionalExpression<'s>),
 }
 
 #[derive(Debug)]
-pub struct BinaryExpression {
-	pub op: &'static Operator,
-	pub left: Box<TypedExpr>,
-	pub right: Box<TypedExpr>,
+pub struct BinaryExpression<'s> {
+  pub op: &'static Operator,
+  pub left: Box<TypedExpr<'s>>,
+  pub right: Box<TypedExpr<'s>>,
 }
 
 #[derive(Debug)]
-pub struct UnaryExpression {
-	pub op: &'static Operator,
-	pub right: Box<TypedExpr>,
+pub struct UnaryExpression<'s> {
+  pub op: &'static Operator,
+  pub right: Box<TypedExpr<'s>>,
 }
 
 #[derive(Debug)]
-pub struct ConditionalExpression {
-	pub op: &'static Operator,
-	pub left: Box<TypedExpr>,
-	pub right: Box<TypedExpr>,
-	pub cond: Box<TypedExpr>,
+pub struct ConditionalExpression<'s> {
+  pub op: &'static Operator,
+  pub left: Box<TypedExpr<'s>>,
+  pub right: Box<TypedExpr<'s>>,
+  pub cond: Box<TypedExpr<'s>>,
 }

@@ -1,14 +1,17 @@
+use std::borrow::Cow;
+
 use lazy_static::lazy_static;
 
 use self::{
-	lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
-	op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
-	token::{OperatorToken, SpacesToken, Token, TokenType},
-	typed::TypedExpr,
+  lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
+  op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
+  token::{is_space_token, OperatorToken, SpacesToken, Token, TokenType},
+  typed::TypedExpr,
 };
 use crate::{
-	error::ParseExpError,
-	types::{Byte, GenResult},
+  constants::GLOBAL_EMPTY_BYTES,
+  error::ExprParseError,
+  types::{Byte, GenResult},
 };
 // pub
 pub mod lexer;
@@ -19,323 +22,342 @@ pub mod typed;
 pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> GenResult<bool> + Send + Sync>;
 
 lazy_static! {
-	// ')' group operator
-	static ref OP_RIGHT_PAREN_POP_HANDLE: OpStackPopHandle = {
-		Box::new(|op: &Operator|{
-			// find matched operator
-			if op.symbols[0] == b'('{
-				return Ok(false);
-			}
-			// unmatched pair
-			if op.pair {
-				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-			}
-			// pop all operators
-			Ok(true)
-		})
-	};
-	// ']' computed member access operator
-	static ref OP_RIGHT_SQUARE_BRACKET_POP_HANDLE: OpStackPopHandle = {
-		Box::new(|op: &Operator|{
-			// find matched operator
-			if matches!(op.otype, OperatorType::ComputedMemberAccess){
-				return Ok(false);
-			}
-			// unmatched pair
-			if op.pair {
-				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-			}
-			// pop all operators
-			Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
-		})
-	};
-	// ':' conditional operator
-	static ref OP_COLON_POP_HANDLE: OpStackPopHandle = {
-		Box::new(|op: &Operator|{
-			// find the match operator
-			if matches!(op.otype, OperatorType::Conditional){
-				return Ok(false);
-			}
-			// unmatched pair
-			if op.pair {
-				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-			}
-			// until operator's priority less than or equal
-			Ok(op.priority > OP_COLON_PRIORITY)
-		})
-	};
+  // ')' group operator
+  static ref OP_RIGHT_PAREN_POP_HANDLE: OpStackPopHandle = {
+    Box::new(|op: &Operator|{
+      // find matched operator
+      if op.symbols[0] == b'('{
+        return Ok(false);
+      }
+      // unmatched pair
+      if op.pair {
+        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      }
+      // pop all operators
+      Ok(true)
+    })
+  };
+  // ']' computed member access operator
+  static ref OP_RIGHT_SQUARE_BRACKET_POP_HANDLE: OpStackPopHandle = {
+    Box::new(|op: &Operator|{
+      // find matched operator
+      if matches!(op.otype, OperatorType::ComputedMemberAccess){
+        return Ok(false);
+      }
+      // unmatched pair
+      if op.pair {
+        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      }
+      // pop all operators
+      Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
+    })
+  };
+  // ':' conditional operator
+  static ref OP_COLON_POP_HANDLE: OpStackPopHandle = {
+    Box::new(|op: &Operator|{
+      // find the match operator
+      if matches!(op.otype, OperatorType::Conditional){
+        return Ok(false);
+      }
+      // unmatched pair
+      if op.pair {
+        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      }
+      // until operator's priority less than or equal
+      Ok(op.priority > OP_COLON_PRIORITY)
+    })
+  };
 }
 /**
  * Expr
  */
 #[derive(Debug)]
-pub struct Expr {
-	pub after_operand: bool,
-	pub smr_idx: u8,
-	pub stat: u8,
-	pub mark_idx: usize,
-	pub cur_idx: usize,
-	pub cache_idx: Option<usize>,
-	pub mark_byte: Byte,
-	pub cur_byte: Byte,
-	pub queue: Vec<TypedExpr>,
-	pub op_token_stack: Vec<OperatorToken>,
+pub struct Expr<'s> {
+  pub after_operand: bool,
+  pub smr_idx: u8,
+  pub stat: u8,
+  pub mark_idx: usize,
+  pub cur_idx: usize,
+  pub cache_idx: Option<usize>,
+  pub mark_byte: Byte,
+  pub cur_byte: Byte,
+  pub queue: Vec<TypedExpr<'s>>,
+  pub op_token_stack: Vec<OperatorToken>,
 }
 
-impl Default for Expr {
-	fn default() -> Self {
-		Expr {
-			after_operand: false,
-			stat: 0,
-			cur_idx: 0,
-			mark_idx: 0,
-			cache_idx: None,
-			cur_byte: b'\0',
-			mark_byte: b'\0',
-			smr_idx: SMR_JUDGE_INITIAL,
-			queue: vec![],
-			op_token_stack: vec![],
-		}
-	}
+impl<'s> Default for Expr<'s> {
+  fn default() -> Self {
+    Expr {
+      after_operand: false,
+      stat: 0,
+      cur_idx: 0,
+      mark_idx: 0,
+      cache_idx: None,
+      cur_byte: b'\0',
+      mark_byte: b'\0',
+      smr_idx: SMR_JUDGE_INITIAL,
+      queue: vec![],
+      op_token_stack: vec![],
+    }
+  }
 }
 
-impl Expr {
-	#[inline]
-	fn jump_initial_match(&mut self) {
-		self.smr_idx = SMR_JUDGE_INITIAL;
-	}
-	// set new token
-	#[inline]
-	fn set_new_token<'s>(
-		&mut self,
-		prev_token: &mut Token<'s>,
-		new_token: Token<'s>,
-	) -> GenResult<()> {
-		// use new token replace previous token
-		let prev_token = std::mem::replace(prev_token, new_token);
-		// push previous token to queue
-		self.add_to_queue(prev_token)
-	}
+impl<'s> Expr<'s> {
+  // jump initial
+  #[inline]
+  fn jump_initial_match(&mut self) {
+    self.smr_idx = SMR_JUDGE_INITIAL;
+  }
 
-	// add token to queue
-	#[inline]
-	fn add_to_queue(&mut self, prev_token: Token) -> GenResult<()> {
-		if !matches!(prev_token.r#type(), TokenType::Spaces) {
-			self.queue.push(prev_token.to_typed());
-		}
-		Ok(())
-	}
+  //
+  #[inline]
+  fn end_token(&mut self, token: &mut Token<'s>) -> GenResult<()> {
+    if !is_space_token(token) {
+      self.set_new_token(
+        token,
+        Box::new(SpacesToken {
+          start_idx: self.cur_idx,
+          content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES),
+        }),
+      )?;
+    }
+    Ok(())
+  }
 
-	// add content to token
-	#[inline]
-	fn add_content_to_token<'s>(
-		&mut self,
-		code: &'s [Byte],
-		token: &mut Token<'s>,
-		start_idx: usize,
-		end_idx: usize,
-		content_type: Option<u8>,
-	) -> GenResult<()> {
-		let content = if start_idx != end_idx {
-			&code[start_idx..end_idx]
-		} else {
-			&[]
-		};
-		token.add_content(content, content_type)
-	}
+  // set new token
+  #[inline]
+  fn set_new_token(&mut self, prev_token: &mut Token<'s>, new_token: Token<'s>) -> GenResult<()> {
+    // use new token replace previous token
+    let prev_token = std::mem::replace(prev_token, new_token);
+    // push previous token to queue
+    self.add_to_queue(prev_token)
+  }
 
-	// process current byte
-	#[inline]
-	fn process_handle<'s>(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
-		let handle = LEXER_HANDLES.get(&self.smr_idx).expect("");
-		handle(self, code, token)?;
-		Ok(())
-	}
+  // add token to queue
+  #[inline]
+  fn add_to_queue(&mut self, prev_token: Token<'s>) -> GenResult<()> {
+    if !is_space_token(&prev_token) {
+      if self.after_operand {
+        return Err(ExprParseError::UnexpectedToken(format!("{:?}", prev_token)).into());
+      }
+      self.after_operand = true;
+      self.queue.push(prev_token.into_expr());
+    }
+    Ok(())
+  }
 
-	#[inline]
-	fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
-		let op: &'static Operator = if self.after_operand {
-			// should be function call
-			&OP_PAREN_FNCALL
-		} else {
-			&OP_PAREN_GROUP
-		};
-		self
-			.op_token_stack
-			.push(OperatorToken::new(op, self.cur_idx));
-		self.after_operand = false;
-		self.jump_initial_match();
-		Ok(())
-	}
+  // add content to token
+  #[inline]
+  fn add_content_to_token(
+    &mut self,
+    code: &'s [Byte],
+    token: &mut Token<'s>,
+    start_idx: usize,
+    end_idx: usize,
+    content_type: Option<u8>,
+  ) -> GenResult<()> {
+    let content = if start_idx != end_idx {
+      &code[start_idx..end_idx]
+    } else {
+      &[]
+    };
+    token.add_content(content, content_type)
+  }
 
-	#[inline]
-	fn add_op_right_square_bracket(&mut self) -> GenResult<()> {
-		if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
-			return Err(ParseExpError::UnmatchedOperator(String::from("]")).into());
-		}
-		self.after_operand = true;
-		self.jump_initial_match();
-		Ok(())
-	}
+  // process current byte
+  #[inline]
+  fn process_handle(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+    let handle = LEXER_HANDLES.get(&self.smr_idx).expect("");
+    handle(self, code, token)?;
+    Ok(())
+  }
 
-	#[inline]
-	fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
-		if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
-			return Err(ParseExpError::UnmatchedOperator(String::from(")")).into());
-		}
-		self.after_operand = true;
-		self.jump_initial_match();
-		Ok(())
-	}
+  #[inline]
+  fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
+    let op: &'static Operator = if self.after_operand {
+      // should be function call
+      &OP_PAREN_FNCALL
+    } else {
+      &OP_PAREN_GROUP
+    };
+    self
+      .op_token_stack
+      .push(OperatorToken::new(op, self.cur_idx));
+    self.after_operand = false;
+    self.jump_initial_match();
+    Ok(())
+  }
 
-	#[inline]
-	fn add_op_colon(&mut self) -> GenResult<()> {
-		if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false)? {
-			return Err(ParseExpError::UnmatchedOperator(String::from(":")).into());
-		}
-		self.after_operand = false;
-		self.jump_initial_match();
-		Ok(())
-	}
+  #[inline]
+  fn add_op_right_square_bracket(&mut self) -> GenResult<()> {
+    if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
+      return Err(ExprParseError::UnmatchedOperator(String::from("]")).into());
+    }
+    self.after_operand = true;
+    self.jump_initial_match();
+    Ok(())
+  }
 
-	#[inline]
-	fn pop_op_stack_eles(
-		&mut self,
-		pop_handle: &OpStackPopHandle,
-		pop_stop: bool,
-	) -> GenResult<bool> {
-		let mut found = false;
-		while let Some(op_token) = self.op_token_stack.last() {
-			let need_pop = pop_handle(op_token.op)?;
-			if need_pop {
-				let op_token = self.op_token_stack.pop().unwrap();
-				self.add_op_to_output(op_token)?;
-			} else {
-				if pop_stop {
-					let op_token = self.op_token_stack.pop().unwrap();
-					self.add_op_to_output(op_token)?;
-				}
-				found = true;
-				break;
-			}
-		}
-		Ok(found)
-	}
+  #[inline]
+  fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
+    if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
+      return Err(ExprParseError::UnmatchedOperator(String::from(")")).into());
+    }
+    self.after_operand = true;
+    self.jump_initial_match();
+    Ok(())
+  }
 
-	#[inline]
-	fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
-		let op_idx = self.cache_idx.expect("operator index must set");
-		let op_token_stack = &mut self.op_token_stack;
-		if self.after_operand {
-			// fix amibiguous operator
-			// ** unary plus -> addition
-			// ** prefix increment -> postfix increment
-			// ** the same for '-' & '--'
-			if op.amiguity {
-				op = &OPERATORS[op_idx + 1];
-			}
-			// after operand should binary operator
-			if op.unary {
-				if matches!(
-					op.otype,
-					OperatorType::PostfixIncrement | OperatorType::PostfixDecrement
-				) {
-					// only ++ and -- are allowed
-					// but continuous mixed ++/-- are not allowed
-					if let Some(last_op) = op_token_stack.last() {
-						if matches!(
-							last_op.op.otype,
-							OperatorType::PostfixIncrement
-								| OperatorType::PostfixDecrement
-								| OperatorType::PrefixIncrement
-								| OperatorType::PrefixDecrement
-						) {
-							return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-						}
-					}
-				} else {
-					// wrong unary operators
-					return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-				}
-			} else {
-				// binary operator
-				self.after_operand = false;
-			}
-		} else {
-			// after binary operator, only allow unary operators
-			if !op.unary {
-				return Err(ParseExpError::UnexpectedOperator(String::from("")).into());
-			}
-		}
-		let cur_priority = op.priority;
-		let pop_handle: OpStackPopHandle = if op.rtl {
-			Box::new(move |op| {
-				// stop when meet pair op
-				if op.pair {
-					return Ok(false);
-				}
-				// pop operator which's priority greater than
-				Ok(op.priority > cur_priority)
-			})
-		} else {
-			Box::new(move |op| {
-				// stop when meet pair op
-				if op.pair {
-					return Ok(false);
-				}
-				// pop operator which's priority greater than or equal
-				Ok(op.priority >= cur_priority)
-			})
-		};
-		// pop operators
-		let _ = self.pop_op_stack_eles(&pop_handle, false)?;
-		let cur_idx = self.cur_idx;
-		// add current operator
-		self.op_token_stack.push(OperatorToken::new(
-			op,
-			if op.last { cur_idx + 1 } else { cur_idx },
-		));
-		// return
-		Ok(())
-	}
+  #[inline]
+  fn add_op_colon(&mut self) -> GenResult<()> {
+    if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false)? {
+      return Err(ExprParseError::UnmatchedOperator(String::from(":")).into());
+    }
+    self.after_operand = false;
+    self.jump_initial_match();
+    Ok(())
+  }
 
-	#[inline]
-	fn add_op_to_output(&mut self, op_token: OperatorToken) -> GenResult<()> {
-		let op = op_token.op;
-		if op.unary {}
-		Ok(())
-	}
-	///
-	pub fn new() -> Self {
-		Expr::default()
-	}
-	/// parse
-	pub fn parse<C: AsRef<[Byte]>>(&mut self, code: C) -> GenResult<()> {
-		let ref_code = code.as_ref();
-		let mut token = Box::<SpacesToken<'_>>::default() as Token;
-		for (idx, &byte) in ref_code.iter().enumerate() {
-			self.cur_byte = byte;
-			self.cur_idx = idx;
-			self.process_handle(ref_code, &mut token)?;
-		}
-		// check if last token is space token
-		// if true, nothing need to do
-		// otherwise, add a space to make parsing end
-		match token.r#type() {
-			TokenType::Spaces => {
-				// do nothing
-			}
-			TokenType::String => {
-				// unclosed string
-			}
-			_ => {
-				self.cur_byte = b' ';
-				self.cur_idx += 1;
-				self.process_handle(ref_code, &mut token)?;
-			}
-		};
-		// pop all operators
-		while let Some(op_token) = self.op_token_stack.pop() {}
-		Ok(())
-	}
+  #[inline]
+  fn pop_op_stack_eles(
+    &mut self,
+    pop_handle: &OpStackPopHandle,
+    pop_stop: bool,
+  ) -> GenResult<bool> {
+    let mut found = false;
+    while let Some(op_token) = self.op_token_stack.last() {
+      let need_pop = pop_handle(op_token.op)?;
+      if need_pop {
+        let op_token = self.op_token_stack.pop().unwrap();
+        self.add_op_to_output(op_token)?;
+      } else {
+        if pop_stop {
+          let op_token = self.op_token_stack.pop().unwrap();
+          self.add_op_to_output(op_token)?;
+        }
+        found = true;
+        break;
+      }
+    }
+    Ok(found)
+  }
+
+  #[inline]
+  fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
+    let op_idx = self.cache_idx.expect("operator index must set");
+    let op_token_stack = &mut self.op_token_stack;
+    if self.after_operand {
+      // fix amibiguous operator
+      // ** unary plus -> addition
+      // ** prefix increment -> postfix increment
+      // ** the same for '-' & '--'
+      if op.amiguity {
+        op = &OPERATORS[op_idx + 1];
+      }
+      // after operand should binary operator
+      if op.unary {
+        if matches!(
+          op.otype,
+          OperatorType::PostfixIncrement | OperatorType::PostfixDecrement
+        ) {
+          // only ++ and -- are allowed
+          // but continuous mixed ++/-- are not allowed
+          if let Some(last_op) = op_token_stack.last() {
+            if matches!(
+              last_op.op.otype,
+              OperatorType::PostfixIncrement
+                | OperatorType::PostfixDecrement
+                | OperatorType::PrefixIncrement
+                | OperatorType::PrefixDecrement
+            ) {
+              return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+            }
+          }
+        } else {
+          // wrong unary operators
+          return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+        }
+      } else {
+        //
+        // binary operator/or conditional
+        self.after_operand = false;
+      }
+    } else {
+      // after binary operator, only allow unary operators
+      if !op.unary {
+        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      }
+    }
+    let cur_priority = op.priority;
+    let pop_handle: OpStackPopHandle = if op.rtl {
+      Box::new(move |op| {
+        // stop when meet pair op
+        if op.pair {
+          return Ok(false);
+        }
+        // pop operator which's priority greater than
+        Ok(op.priority > cur_priority)
+      })
+    } else {
+      Box::new(move |op| {
+        // stop when meet pair op
+        if op.pair {
+          return Ok(false);
+        }
+        // pop operator which's priority greater than or equal
+        Ok(op.priority >= cur_priority)
+      })
+    };
+    // pop operators
+    let _ = self.pop_op_stack_eles(&pop_handle, false)?;
+    let cur_idx = self.cur_idx;
+    // add current operator
+    self.op_token_stack.push(OperatorToken::new(
+      op,
+      if op.last { cur_idx + 1 } else { cur_idx },
+    ));
+    // return
+    Ok(())
+  }
+
+  #[inline]
+  fn add_op_to_output(&mut self, op_token: OperatorToken) -> GenResult<()> {
+    let op = op_token.op;
+    if op.unary {}
+    Ok(())
+  }
+  ///
+  pub fn new() -> Self {
+    Expr::default()
+  }
+  /// parse
+  pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
+    let ref_code = code.as_ref();
+    let mut token = Box::<SpacesToken<'s>>::default() as Token<'s>;
+    for (idx, &byte) in ref_code.iter().enumerate() {
+      self.cur_byte = byte;
+      self.cur_idx = idx;
+      self.process_handle(ref_code, &mut token)?;
+    }
+    // check if last token is space token
+    // if true, nothing need to do
+    // otherwise, add a space to make parsing end
+    match token.r#type() {
+      TokenType::Spaces => {
+        // do nothing
+      }
+      TokenType::String => {
+        // unclosed string
+        return Err(ExprParseError::UnexpectedToken(format!("{:?}", token)).into());
+      }
+      _ => {
+        self.cur_byte = b' ';
+        self.cur_idx += 1;
+        self.process_handle(ref_code, &mut token)?;
+      }
+    };
+    // pop all operators
+    while let Some(op_token) = self.op_token_stack.pop() {}
+    Ok(())
+  }
 }
