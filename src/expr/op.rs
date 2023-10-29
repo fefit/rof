@@ -67,8 +67,8 @@ lazy_static! {
       last: true,
       pair: true,
       symbols: b"(".to_vec(),
-      priority: 18,
-      otype: OperatorType::Group,
+      priority: 17,
+      otype: OperatorType::FunctionCall,
       ..Default::default()
     }
   };
@@ -77,8 +77,8 @@ lazy_static! {
       last: true,
       pair: true,
       symbols: b"(".to_vec(),
-      priority: 17,
-      otype: OperatorType::FunctionCall,
+      priority: 18,
+      otype: OperatorType::Group,
       ..Default::default()
     }
   };

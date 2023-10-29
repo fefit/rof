@@ -65,8 +65,8 @@ pub struct Keyword {
  */
 #[derive(Debug)]
 pub struct MemberVisitor<'s> {
-  pub object: TypedExpr<'s>,
-  pub key: TypedExpr<'s>,
+  pub object: Box<TypedExpr<'s>>,
+  pub key: Box<TypedExpr<'s>>,
 }
 
 /**
@@ -75,8 +75,8 @@ pub struct MemberVisitor<'s> {
 #[derive(Debug)]
 pub struct ObjectVisitor<'s> {
   pub optional: bool,
-  pub object: TypedExpr<'s>,
-  pub key: CowByteList<'s>,
+  pub object: Box<TypedExpr<'s>>,
+  pub key: Box<TypedExpr<'s>>,
 }
 
 /**
@@ -84,7 +84,7 @@ pub struct ObjectVisitor<'s> {
  */
 #[derive(Debug)]
 pub struct FunctionCall<'s> {
-  pub name: Expression<'s>,
+  pub name: Box<TypedExpr<'s>>,
   pub args: Vec<TypedExpr<'s>>,
 }
 
@@ -131,6 +131,9 @@ pub enum TypedExpr<'s> {
   Number(NumberLiteral),
   Bool(BooleanLiteral),
   Keyword(Keyword),
+  Fn(FunctionCall<'s>),
+  Object(ObjectVisitor<'s>),
+  Member(MemberVisitor<'s>),
   Expr(Expression<'s>),
   Groups(ExpressionGroups<'s>),
 }
@@ -144,6 +147,9 @@ impl<'s> TypedExpr<'s> {
       Number(num) => num.start_idx,
       Bool(boolean) => boolean.start_idx,
       Keyword(kw) => kw.start_idx,
+      Fn(fn_call) => fn_call.name.start_index(),
+      Object(obj) => obj.object.start_index(),
+      Member(member) => member.object.start_index(),
       Expr(expr) => match expr {
         Expression::Binary(bin) => bin.left.start_index(),
         Expression::Unary(unary) => unary.right.start_index(),

@@ -6,7 +6,10 @@ use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
   op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
   token::{is_space_token, OperatorToken, SpacesToken, Token, TokenType},
-  typed::{BinaryExpression, ConditionalExpression, Expression, TypedExpr, UnaryExpression},
+  typed::{
+    BinaryExpression, ConditionalExpression, Expression, MemberVisitor, ObjectVisitor, TypedExpr,
+    UnaryExpression,
+  },
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -31,7 +34,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+        return Err(ExprParseError::UnexpectedOperator(String::from("(")).into());
       }
       // pop all operators
       Ok(true)
@@ -214,7 +217,7 @@ impl<'s> Expr<'s> {
     };
     self
       .op_token_stack
-      .push(OperatorToken::new(op, self.cur_idx));
+      .push(OperatorToken::new(op, self.cur_idx + 1));
     self.after_operand = false;
     self.jump_initial_match();
     Ok(())
@@ -377,15 +380,15 @@ impl<'s> Expr<'s> {
       }
     } else {
       let is_optional = matches!(op.otype, OperatorType::Conditional);
-      let operand_count = if is_optional { 3 } else { 2 };
       let output_count = self.queue.len();
       let op_start_idx = op_token.start_idx;
-      if output_count >= operand_count {
-        let mut operands = self.queue.split_off(output_count - operand_count);
-        let right_expr = operands.pop().unwrap();
-        let left_expr = operands.pop().unwrap();
-        if is_optional {
-          // conditional expression
+      if is_optional {
+        // conditional expression
+        // must have 3 operands at least
+        if output_count >= 3 {
+          let mut operands = self.queue.split_off(output_count - 3);
+          let right_expr = operands.pop().unwrap();
+          let left_expr = operands.pop().unwrap();
           let cond_expr = operands.pop().unwrap();
           if cond_expr.start_index() < op_start_idx && left_expr.start_index() > op_start_idx {
             self
@@ -398,19 +401,50 @@ impl<'s> Expr<'s> {
               })));
             return Ok(());
           }
-        } else {
-          // binary expression
-          if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
-            self
-              .queue
-              .push(TypedExpr::Expr(Expression::Binary(BinaryExpression {
-                op,
-                left: Box::new(left_expr),
-                right: Box::new(right_expr),
-              })));
-            return Ok(());
-          }
         }
+      } else {
+        match op.otype {
+          OperatorType::FunctionCall => {
+            let mut args: Vec<TypedExpr<'_>> = vec![];
+          }
+          OperatorType::Group => {
+            // groups
+          }
+          OperatorType::ComputedMemberAccess => {
+            // computed member
+          }
+          op_type => {
+            if output_count >= 2 {
+              let mut operands = self.queue.split_off(output_count - 2);
+              let right_expr = operands.pop().unwrap();
+              let left_expr = operands.pop().unwrap();
+              // binary expression
+              if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
+                let typed_expr = if matches!(op_type, OperatorType::MemberAccess) {
+                  TypedExpr::Object(ObjectVisitor {
+                    object: Box::new(left_expr),
+                    key: Box::new(right_expr),
+                    optional: false,
+                  })
+                } else if matches!(op_type, OperatorType::OptionalChaining) {
+                  TypedExpr::Object(ObjectVisitor {
+                    object: Box::new(left_expr),
+                    key: Box::new(right_expr),
+                    optional: true,
+                  })
+                } else {
+                  TypedExpr::Expr(Expression::Binary(BinaryExpression {
+                    op,
+                    left: Box::new(left_expr),
+                    right: Box::new(right_expr),
+                  }))
+                };
+                self.queue.push(typed_expr);
+                return Ok(());
+              }
+            }
+          }
+        };
       }
     }
     // unexpected operator
