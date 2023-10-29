@@ -23,6 +23,9 @@ pub enum TokenType {
 pub type Token<'s> = Box<dyn IToken<'s>>;
 pub trait IToken<'s>: Debug + 's {
   fn set_end_idx(&mut self, _end_idx: usize) {}
+  fn is_end(&self) -> bool {
+    true
+  }
   fn r#type(&self) -> TokenType;
   fn add_content(&mut self, _content: &'s [Byte], _content_type: Option<u8>) -> GenResult<()> {
     Ok(())
@@ -279,6 +282,9 @@ impl<'s> IToken<'s> for StringToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::String
+  }
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(StringLiteral {

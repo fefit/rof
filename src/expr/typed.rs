@@ -74,6 +74,7 @@ pub struct MemberVisitor<'s> {
  */
 #[derive(Debug)]
 pub struct ObjectVisitor<'s> {
+  pub optional: bool,
   pub object: TypedExpr<'s>,
   pub key: CowByteList<'s>,
 }
@@ -90,27 +91,6 @@ pub struct FunctionCall<'s> {
 #[derive(Debug)]
 pub struct ExpressionGroups<'s> {
   pub groups: Vec<TypedExpr<'s>>,
-}
-
-/**
- *
- */
-#[derive(Debug)]
-pub enum TypedExpr<'s> {
-  Ident(Identifier<'s>),
-  String(StringLiteral<'s>),
-  Number(NumberLiteral),
-  Bool(BooleanLiteral),
-  Keyword(Keyword),
-  Exp(Expression<'s>),
-  Groups(ExpressionGroups<'s>),
-}
-
-#[derive(Debug)]
-pub enum Expression<'s> {
-  Binary(BinaryExpression<'s>),
-  Unary(UnaryExpression<'s>),
-  Cond(ConditionalExpression<'s>),
 }
 
 #[derive(Debug)]
@@ -132,4 +112,44 @@ pub struct ConditionalExpression<'s> {
   pub left: Box<TypedExpr<'s>>,
   pub right: Box<TypedExpr<'s>>,
   pub cond: Box<TypedExpr<'s>>,
+}
+
+#[derive(Debug)]
+pub enum Expression<'s> {
+  Binary(BinaryExpression<'s>),
+  Unary(UnaryExpression<'s>),
+  Cond(ConditionalExpression<'s>),
+}
+
+/**
+ *
+ */
+#[derive(Debug)]
+pub enum TypedExpr<'s> {
+  Ident(Identifier<'s>),
+  String(StringLiteral<'s>),
+  Number(NumberLiteral),
+  Bool(BooleanLiteral),
+  Keyword(Keyword),
+  Expr(Expression<'s>),
+  Groups(ExpressionGroups<'s>),
+}
+
+impl<'s> TypedExpr<'s> {
+  pub fn start_index(&self) -> usize {
+    use TypedExpr::*;
+    match self {
+      Ident(ident) => ident.start_idx,
+      String(str) => str.start_idx,
+      Number(num) => num.start_idx,
+      Bool(boolean) => boolean.start_idx,
+      Keyword(kw) => kw.start_idx,
+      Expr(expr) => match expr {
+        Expression::Binary(bin) => bin.left.start_index(),
+        Expression::Unary(unary) => unary.right.start_index(),
+        Expression::Cond(cond) => cond.left.start_index(),
+      },
+      Groups(gs) => gs.groups[0].start_index(),
+    }
+  }
 }

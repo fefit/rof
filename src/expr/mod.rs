@@ -6,7 +6,7 @@ use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
   op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
   token::{is_space_token, OperatorToken, SpacesToken, Token, TokenType},
-  typed::TypedExpr,
+  typed::{BinaryExpression, ConditionalExpression, Expression, TypedExpr, UnaryExpression},
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -32,6 +32,17 @@ lazy_static! {
       // unmatched pair
       if op.pair {
         return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      }
+      // pop all operators
+      Ok(true)
+    })
+  };
+  // ',' sequence operator
+  static ref OP_COMMA_POP_HANDLE: OpStackPopHandle = {
+    Box::new(|op: &Operator|{
+      // find matched operator
+      if op.pair {
+        return Ok(false);
       }
       // pop all operators
       Ok(true)
@@ -109,7 +120,28 @@ impl<'s> Expr<'s> {
     self.smr_idx = SMR_JUDGE_INITIAL;
   }
 
-  //
+  #[inline]
+  fn validate_pair_operator(&mut self) -> GenResult<()> {
+    if !self.after_operand {
+      if let Some(op_token) = self.op_token_stack.last() {
+        if op_token.op.pair {
+          return Ok(());
+        }
+      }
+      return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+    }
+    Ok(())
+  }
+
+  #[inline]
+  fn validate_operator(&mut self) -> GenResult<()> {
+    if !self.after_operand {
+      return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+    }
+    Ok(())
+  }
+
+  // end the previous token
   #[inline]
   fn end_token(&mut self, token: &mut Token<'s>) -> GenResult<()> {
     if !is_space_token(token) {
@@ -212,6 +244,16 @@ impl<'s> Expr<'s> {
   fn add_op_colon(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false)? {
       return Err(ExprParseError::UnmatchedOperator(String::from(":")).into());
+    }
+    self.after_operand = false;
+    self.jump_initial_match();
+    Ok(())
+  }
+
+  #[inline]
+  fn add_op_comma(&mut self) -> GenResult<()> {
+    if !self.pop_op_stack_eles(&OP_COMMA_POP_HANDLE, false)? {
+      return Err(ExprParseError::UnmatchedOperator(String::from(",")).into());
     }
     self.after_operand = false;
     self.jump_initial_match();
@@ -323,10 +365,58 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_to_output(&mut self, op_token: OperatorToken) -> GenResult<()> {
     let op = op_token.op;
-    if op.unary {}
-    Ok(())
+    if op.unary {
+      if let Some(cur_expr) = self.queue.pop() {
+        self
+          .queue
+          .push(TypedExpr::Expr(Expression::Unary(UnaryExpression {
+            op,
+            right: Box::new(cur_expr),
+          })));
+        return Ok(());
+      }
+    } else {
+      let is_optional = matches!(op.otype, OperatorType::Conditional);
+      let operand_count = if is_optional { 3 } else { 2 };
+      let output_count = self.queue.len();
+      let op_start_idx = op_token.start_idx;
+      if output_count >= operand_count {
+        let mut operands = self.queue.split_off(output_count - operand_count);
+        let right_expr = operands.pop().unwrap();
+        let left_expr = operands.pop().unwrap();
+        if is_optional {
+          // conditional expression
+          let cond_expr = operands.pop().unwrap();
+          if cond_expr.start_index() < op_start_idx && left_expr.start_index() > op_start_idx {
+            self
+              .queue
+              .push(TypedExpr::Expr(Expression::Cond(ConditionalExpression {
+                op,
+                left: Box::new(left_expr),
+                right: Box::new(right_expr),
+                cond: Box::new(cond_expr),
+              })));
+            return Ok(());
+          }
+        } else {
+          // binary expression
+          if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
+            self
+              .queue
+              .push(TypedExpr::Expr(Expression::Binary(BinaryExpression {
+                op,
+                left: Box::new(left_expr),
+                right: Box::new(right_expr),
+              })));
+            return Ok(());
+          }
+        }
+      }
+    }
+    // unexpected operator
+    return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
   }
-  ///
+  /// new
   pub fn new() -> Self {
     Expr::default()
   }
@@ -346,18 +436,20 @@ impl<'s> Expr<'s> {
       TokenType::Spaces => {
         // do nothing
       }
-      TokenType::String => {
-        // unclosed string
-        return Err(ExprParseError::UnexpectedToken(format!("{:?}", token)).into());
-      }
-      _ => {
+      token_type => {
+        // string token should check if is ended
+        if matches!(token_type, TokenType::String) && !token.is_end() {
+          return Err(ExprParseError::UnexpectedToken(format!("{:?}", token)).into());
+        }
         self.cur_byte = b' ';
         self.cur_idx += 1;
         self.process_handle(ref_code, &mut token)?;
       }
     };
     // pop all operators
-    while let Some(op_token) = self.op_token_stack.pop() {}
+    while let Some(op_token) = self.op_token_stack.pop() {
+      self.add_op_to_output(op_token)?;
+    }
     Ok(())
   }
 }

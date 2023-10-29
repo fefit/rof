@@ -170,37 +170,53 @@ lazy_static! {
     // judge if is operator
     handles.insert(SMR_OP_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
       // operators
-      let cur_byte = expr.cur_byte;
-      if cur_byte == b'('{
-        // add '('
-        expr.end_token(token)?;
-        expr.add_op_left_round_bracket()
-      } else if let Some(op_idx) = find_operator_index(cur_byte) {
-        // add other operators
-        // mark the index
-        expr.mark_idx = expr.cur_idx;
-        // cache the operator index
-        expr.cache_idx = Some(op_idx);
-        // jump to operator
-        expr.smr_idx = SMR_OP_PROCESS;
-        // return
-        Ok(())
-      } else if cur_byte == b')' {
-        // add ')'
-        expr.end_token(token)?;
-        expr.add_op_right_round_bracket()
-      } else if cur_byte == b']' {
-        // add ']'
-        expr.end_token(token)?;
-        expr.add_op_right_square_bracket()
-      } else if cur_byte == b':' {
-        // add ':'
-        expr.end_token(token)?;
-        expr.add_op_colon()
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
+      match expr.cur_byte {
+        b'(' => {
+          // add '('
+          expr.end_token(token)?;
+          expr.add_op_left_round_bracket()
+        }
+        b',' => {
+          // add ','
+          expr.end_token(token)?;
+          expr.validate_operator()?;
+          expr.add_op_comma()
+        }
+        b')' => {
+          // add ')'
+          expr.end_token(token)?;
+          expr.validate_pair_operator()?;
+          expr.add_op_right_round_bracket()
+        }
+        b']' => {
+          // add ']'
+          expr.end_token(token)?;
+          expr.validate_pair_operator()?;
+          expr.add_op_right_square_bracket()
+        }
+        b':' => {
+          // add ':'
+          expr.end_token(token)?;
+          expr.validate_operator()?;
+          expr.add_op_colon()
+        }
+        cur_byte => {
+          // add other operators
+          if let Some(op_idx) = find_operator_index(cur_byte) {
+            // mark the index
+            expr.mark_idx = expr.cur_idx;
+            // cache the operator index
+            expr.cache_idx = Some(op_idx);
+            // jump to operator
+            expr.smr_idx = SMR_OP_PROCESS;
+            // return
+            Ok(())
+          } else {
+            // try next handle
+            expr.smr_idx += 1;
+            expr.process_handle(code, token)
+          }
+        }
       }
     }));
     // error
