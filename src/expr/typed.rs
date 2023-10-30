@@ -1,4 +1,4 @@
-use crate::types::CowByteList;
+use crate::types::{Byte, CowByteList};
 
 use super::op::Operator;
 
@@ -40,6 +40,7 @@ pub struct NumberLiteral {
 pub struct BooleanLiteral {
   pub value: bool,
   pub start_idx: usize,
+  pub end_idx: usize,
 }
 
 /**
@@ -51,6 +52,7 @@ pub enum KeywordType {
   Undefined,
   Break,
   Continue,
+  Other(&'static Vec<Byte>),
 }
 
 #[derive(Debug)]

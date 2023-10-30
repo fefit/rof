@@ -1,6 +1,7 @@
 use super::{
+  keyword::match_js_keyword,
   op::Operator,
-  typed::{Identifier, NumberLiteral, StringLiteral, TypedExpr},
+  typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, StringLiteral, TypedExpr},
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -92,11 +93,55 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
     TokenType::Ident
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::Ident(Identifier {
-      start_idx: self.start_idx,
-      end_idx: self.start_idx + self.content.len(),
-      value: self.content,
-    })
+    let start_idx = self.start_idx;
+    let end_idx = start_idx + self.content.len();
+    match &self.content[..] {
+      b"true" => TypedExpr::Bool(BooleanLiteral {
+        start_idx,
+        end_idx,
+        value: true,
+      }),
+      b"false" => TypedExpr::Bool(BooleanLiteral {
+        start_idx,
+        end_idx,
+        value: false,
+      }),
+      b"null" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Null,
+      }),
+      b"undefined" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Undefined,
+      }),
+      b"break" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Break,
+      }),
+      b"continue" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Continue,
+      }),
+      bytes => {
+        if let Some(kw) = match_js_keyword(bytes) {
+          TypedExpr::Keyword(Keyword {
+            start_idx,
+            end_idx,
+            r#type: super::typed::KeywordType::Other(kw),
+          })
+        } else {
+          TypedExpr::Ident(Identifier {
+            start_idx,
+            end_idx,
+            value: self.content,
+          })
+        }
+      }
+    }
   }
 }
 
