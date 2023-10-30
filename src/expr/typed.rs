@@ -101,6 +101,13 @@ pub struct BinaryExpression<'s> {
 }
 
 #[derive(Debug)]
+pub struct Assignment<'s> {
+  pub op: &'static Operator,
+  pub left: Box<TypedExpr<'s>>,
+  pub right: Box<TypedExpr<'s>>,
+}
+
+#[derive(Debug)]
 pub struct UnaryExpression<'s> {
   pub op: &'static Operator,
   pub right: Box<TypedExpr<'s>>,
@@ -131,6 +138,7 @@ pub enum TypedExpr<'s> {
   Number(NumberLiteral),
   Bool(BooleanLiteral),
   Keyword(Keyword),
+  Assign(Assignment<'s>),
   Fn(FunctionCall<'s>),
   Object(ObjectVisitor<'s>),
   Member(MemberVisitor<'s>),
@@ -147,6 +155,7 @@ impl<'s> TypedExpr<'s> {
       Number(num) => num.start_idx,
       Bool(boolean) => boolean.start_idx,
       Keyword(kw) => kw.start_idx,
+      Assign(assign) => assign.left.start_index(),
       Fn(fn_call) => fn_call.name.start_index(),
       Object(obj) => obj.object.start_index(),
       Member(member) => member.object.start_index(),

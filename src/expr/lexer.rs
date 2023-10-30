@@ -60,14 +60,6 @@ lazy_static! {
     // return
     handles
   };
-  pub static ref RADIX_LEXER_DATAS: HashMap<Byte, (u8, NumberContentType)> = {
-    let mut datas: HashMap<u8, (u8, NumberContentType)> = HashMap::with_capacity(3);
-    datas.insert(b'x', (16, NumberContentType::HexRadix));
-    datas.insert(b'b', (2, NumberContentType::BinaryRadix));
-    datas.insert(b'o', (8, NumberContentType::OctalRadix));
-    // return
-    datas
-  };
   pub static ref LEXER_HANDLES: HashMap<u8, StateMachineRunner> = {
     let mut handles: HashMap<u8, StateMachineRunner> = HashMap::with_capacity(30);
     // @judge if string literal
@@ -348,15 +340,32 @@ lazy_static! {
           // must digit number
           expr.smr_idx = SMR_NUM_MUST_DIGIT;
         }
-        b'x' | b'X' | b'b' | b'B' | b'o' | b'O' => {
-          // hex/binary/octal number
-          let lower_byte = cur_byte | 0b100000;
-          let &(radix, content_type) = RADIX_LEXER_DATAS.get(&lower_byte).expect("radix number data must exist");
+        b'x' | b'X' => {
           // mark the radix
-          expr.mark_byte = radix;
+          expr.mark_byte = 16;
           expr.mark_idx = cur_idx+1;
           // add content
-          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(content_type as u8))?;
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::HexRadix as u8))?;
+          // set stat and jump to radix number
+          expr.stat = 1;
+          expr.smr_idx = SMR_NUM_RADIX;
+        }
+        b'b' | b'B' => {
+          // mark the radix
+          expr.mark_byte = 2;
+          expr.mark_idx = cur_idx+1;
+          // add content
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::BinaryRadix as u8))?;
+          // set stat and jump to radix number
+          expr.stat = 1;
+          expr.smr_idx = SMR_NUM_RADIX;
+        }
+        b'o' | b'O' => {
+          // mark the radix
+          expr.mark_byte = 8;
+          expr.mark_idx = cur_idx+1;
+          // add content
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::OctalRadix as u8))?;
           // set stat and jump to radix number
           expr.stat = 1;
           expr.smr_idx = SMR_NUM_RADIX;

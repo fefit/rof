@@ -45,11 +45,8 @@ pub struct OperatorToken {
 }
 
 impl OperatorToken {
-  pub fn new(op: &'static Operator, end_idx: usize) -> Self {
-    OperatorToken {
-      start_idx: end_idx - op.symbols.len(),
-      op,
-    }
+  pub fn new(op: &'static Operator, start_idx: usize) -> Self {
+    OperatorToken { start_idx, op }
   }
 }
 

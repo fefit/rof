@@ -7,8 +7,8 @@ use self::{
   op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
   token::{is_space_token, OperatorToken, SpacesToken, Token, TokenType},
   typed::{
-    BinaryExpression, ConditionalExpression, Expression, MemberVisitor, ObjectVisitor, TypedExpr,
-    UnaryExpression,
+    Assignment, BinaryExpression, ConditionalExpression, Expression, ExpressionGroups,
+    FunctionCall, MemberVisitor, ObjectVisitor, TypedExpr, UnaryExpression,
   },
 };
 use crate::{
@@ -16,7 +16,8 @@ use crate::{
   error::ExprParseError,
   types::{Byte, GenResult},
 };
-// pub
+// mod
+pub mod keyword;
 pub mod lexer;
 pub mod op;
 pub mod token;
@@ -217,7 +218,7 @@ impl<'s> Expr<'s> {
     };
     self
       .op_token_stack
-      .push(OperatorToken::new(op, self.cur_idx + 1));
+      .push(OperatorToken::new(op, self.cur_idx));
     self.after_operand = false;
     self.jump_initial_match();
     Ok(())
@@ -355,12 +356,10 @@ impl<'s> Expr<'s> {
     };
     // pop operators
     let _ = self.pop_op_stack_eles(&pop_handle, false)?;
-    let cur_idx = self.cur_idx;
     // add current operator
-    self.op_token_stack.push(OperatorToken::new(
-      op,
-      if op.last { cur_idx + 1 } else { cur_idx },
-    ));
+    self
+      .op_token_stack
+      .push(OperatorToken::new(op, self.mark_idx));
     // return
     Ok(())
   }
@@ -370,6 +369,15 @@ impl<'s> Expr<'s> {
     let op = op_token.op;
     if op.unary {
       if let Some(cur_expr) = self.queue.pop() {
+        if op.assign
+          && !matches!(
+            &cur_expr,
+            TypedExpr::Ident(_) | TypedExpr::Object(_) | TypedExpr::Member(_)
+          )
+        {
+          // wrong unary
+          return Err(ExprParseError::UnexpectedOperator(format!("{:?}", op)).into());
+        }
         self
           .queue
           .push(TypedExpr::Expr(Expression::Unary(UnaryExpression {
@@ -403,15 +411,72 @@ impl<'s> Expr<'s> {
           }
         }
       } else {
-        match op.otype {
+        match &op.otype {
           OperatorType::FunctionCall => {
             let mut args: Vec<TypedExpr<'_>> = vec![];
+            while let Some(typed_expr) = self.queue.pop() {
+              if typed_expr.start_index() < op_start_idx {
+                args.reverse();
+                self.queue.push(TypedExpr::Fn(FunctionCall {
+                  name: Box::new(typed_expr),
+                  args,
+                }));
+                return Ok(());
+              } else {
+                args.push(typed_expr);
+              }
+            }
+            return Err(ExprParseError::UnmatchedOperator(String::from("function call")).into());
           }
           OperatorType::Group => {
             // groups
+            let mut groups: Vec<TypedExpr<'_>> = vec![];
+            while let Some(typed_expr) = self.queue.pop() {
+              if typed_expr.start_index() > op_start_idx {
+                groups.push(typed_expr);
+              } else {
+                break;
+              }
+            }
+            if !groups.is_empty() {
+              groups.reverse();
+              self
+                .queue
+                .push(TypedExpr::Groups(ExpressionGroups { groups }));
+              return Ok(());
+            }
+            return Err(ExprParseError::UnexpectedOperator(String::from(")")).into());
           }
           OperatorType::ComputedMemberAccess => {
             // computed member
+            let mut groups: Vec<TypedExpr<'_>> = vec![];
+            while let Some(typed_expr) = self.queue.pop() {
+              if typed_expr.start_index() > op_start_idx {
+                groups.push(typed_expr);
+              } else {
+                match groups.len() {
+                  0 => {
+                    // wrong
+                  }
+                  1 => {
+                    self.queue.push(TypedExpr::Member(MemberVisitor {
+                      object: Box::new(typed_expr),
+                      key: Box::new(groups.pop().unwrap()),
+                    }));
+                    return Ok(());
+                  }
+                  _ => {
+                    groups.reverse();
+                    self.queue.push(TypedExpr::Member(MemberVisitor {
+                      object: Box::new(typed_expr),
+                      key: Box::new(TypedExpr::Groups(ExpressionGroups { groups })),
+                    }));
+                    return Ok(());
+                  }
+                };
+              }
+            }
+            return Err(ExprParseError::UnexpectedOperator(String::from("]")).into());
           }
           op_type => {
             if output_count >= 2 {
@@ -420,19 +485,29 @@ impl<'s> Expr<'s> {
               let left_expr = operands.pop().unwrap();
               // binary expression
               if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
-                let typed_expr = if matches!(op_type, OperatorType::MemberAccess) {
+                let typed_expr = if op.assign {
+                  // = assign
+                  TypedExpr::Assign(Assignment {
+                    op,
+                    left: Box::new(left_expr),
+                    right: Box::new(right_expr),
+                  })
+                } else if matches!(op_type, OperatorType::MemberAccess) {
+                  // . member
                   TypedExpr::Object(ObjectVisitor {
                     object: Box::new(left_expr),
                     key: Box::new(right_expr),
                     optional: false,
                   })
                 } else if matches!(op_type, OperatorType::OptionalChaining) {
+                  // ?. chaining
                   TypedExpr::Object(ObjectVisitor {
                     object: Box::new(left_expr),
                     key: Box::new(right_expr),
                     optional: true,
                   })
                 } else {
+                  // others
                   TypedExpr::Expr(Expression::Binary(BinaryExpression {
                     op,
                     left: Box::new(left_expr),
