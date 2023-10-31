@@ -241,6 +241,7 @@ lazy_static! {
       },
       Operator {
         last: false,
+        assign: true,
         symbols: b"=".to_vec(),
         otype: OperatorType::Assign,
         priority: 2,

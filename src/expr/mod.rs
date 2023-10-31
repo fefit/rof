@@ -83,6 +83,13 @@ lazy_static! {
     })
   };
 }
+
+#[derive(Debug, Default)]
+pub struct ExprOptions {
+  pub no_assign: bool,
+  pub strict_equal: bool,
+}
+
 /**
  * Expr
  */
@@ -96,12 +103,20 @@ pub struct Expr<'s> {
   pub cache_idx: Option<usize>,
   pub mark_byte: Byte,
   pub cur_byte: Byte,
+  pub options: ExprOptions,
   pub queue: Vec<TypedExpr<'s>>,
   pub op_token_stack: Vec<OperatorToken>,
 }
 
 impl<'s> Default for Expr<'s> {
   fn default() -> Self {
+    Expr::new(ExprOptions::default())
+  }
+}
+
+impl<'s> Expr<'s> {
+  /** */
+  pub fn new(options: ExprOptions) -> Self {
     Expr {
       after_operand: false,
       stat: 0,
@@ -113,11 +128,9 @@ impl<'s> Default for Expr<'s> {
       smr_idx: SMR_JUDGE_INITIAL,
       queue: vec![],
       op_token_stack: vec![],
+      options,
     }
   }
-}
-
-impl<'s> Expr<'s> {
   // jump initial
   #[inline]
   fn jump_initial_match(&mut self) {
@@ -290,6 +303,17 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
+    // judge operator
+    // not allowed assign
+    if op.assign && self.options.no_assign {
+      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+    }
+    // must use strict equal
+    if self.options.strict_equal
+      && matches!(op.otype, OperatorType::Equality | OperatorType::Inequality)
+    {
+      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+    }
     let op_idx = self.cache_idx.expect("operator index must set");
     let op_token_stack = &mut self.op_token_stack;
     if self.after_operand {
@@ -486,33 +510,61 @@ impl<'s> Expr<'s> {
               // binary expression
               if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
                 let typed_expr = if op.assign {
+                  match &left_expr {
+                    TypedExpr::Ident(_) | TypedExpr::Member(_) => {
+                      // ident and member access
+                    }
+                    TypedExpr::Object(obj) => {
+                      // object
+                      if obj.optional {
+                        return Err(
+                          ExprParseError::UnexpectedToken(String::from(
+                            "invalid left side assignment",
+                          ))
+                          .into(),
+                        );
+                      }
+                    }
+                    _ => {
+                      return Err(
+                        ExprParseError::UnexpectedToken(String::from(
+                          "invalid left side assignment",
+                        ))
+                        .into(),
+                      )
+                    }
+                  };
                   // = assign
                   TypedExpr::Assign(Assignment {
                     op,
                     left: Box::new(left_expr),
                     right: Box::new(right_expr),
                   })
-                } else if matches!(op_type, OperatorType::MemberAccess) {
-                  // . member
-                  TypedExpr::Object(ObjectVisitor {
-                    object: Box::new(left_expr),
-                    key: Box::new(right_expr),
-                    optional: false,
-                  })
-                } else if matches!(op_type, OperatorType::OptionalChaining) {
-                  // ?. chaining
-                  TypedExpr::Object(ObjectVisitor {
-                    object: Box::new(left_expr),
-                    key: Box::new(right_expr),
-                    optional: true,
-                  })
                 } else {
-                  // others
-                  TypedExpr::Expr(Expression::Binary(BinaryExpression {
-                    op,
-                    left: Box::new(left_expr),
-                    right: Box::new(right_expr),
-                  }))
+                  let is_optional_chaining = matches!(op_type, OperatorType::OptionalChaining);
+                  if is_optional_chaining || matches!(op_type, OperatorType::MemberAccess) {
+                    // ?. or ., keywords are allowed to used for object field
+                    if !matches!(
+                      right_expr,
+                      TypedExpr::Ident(_) | TypedExpr::Keyword(_) | TypedExpr::Bool(_)
+                    ) {
+                      return Err(
+                        ExprParseError::UnexpectedToken(String::from("must ident")).into(),
+                      );
+                    }
+                    TypedExpr::Object(ObjectVisitor {
+                      object: Box::new(left_expr),
+                      key: Box::new(right_expr),
+                      optional: is_optional_chaining,
+                    })
+                  } else {
+                    // others
+                    TypedExpr::Expr(Expression::Binary(BinaryExpression {
+                      op,
+                      left: Box::new(left_expr),
+                      right: Box::new(right_expr),
+                    }))
+                  }
                 };
                 self.queue.push(typed_expr);
                 return Ok(());
@@ -524,10 +576,6 @@ impl<'s> Expr<'s> {
     }
     // unexpected operator
     return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
-  }
-  /// new
-  pub fn new() -> Self {
-    Expr::default()
   }
   /// parse
   pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
