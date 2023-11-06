@@ -1,5 +1,10 @@
+use std::path::PathBuf;
+
 use crate::{expr::Expr, types::CowByteList};
 
+pub struct Root<'s> {
+  pub next: Box<Segment<'s>>,
+}
 pub struct Html<'s> {
   pub code: CowByteList<'s>,
   pub start_idx: usize,
@@ -73,13 +78,20 @@ pub enum Statement<'s> {
   ForIn(ForInStatement<'s>),
 }
 
+/**
+ * Code segment
+ */
 pub enum Segment<'s> {
   Html(Html<'s>),
   Statement(Statement<'s>),
   Assign(Assignment<'s>),
   Output(Output<'s>),
+  Tmpl(Template<'s>),
 }
 
+/**
+ * Assignment
+ */
 pub struct Assignment<'s> {
   pub ld_idx: usize,
   pub rd_idx: usize,
@@ -88,10 +100,21 @@ pub struct Assignment<'s> {
   pub next: Box<Segment<'s>>,
 }
 
+/**
+ * Output
+ */
 pub struct Output<'s> {
   pub ld_idx: usize,
   pub rd_idx: usize,
   pub expr_idx: usize,
   pub expr: Expr<'s>,
   pub next: Box<Segment<'s>>,
+}
+
+/**
+ * template
+ */
+pub struct Template<'s> {
+  pub path: PathBuf,
+  pub root_node: Root<'s>,
 }
