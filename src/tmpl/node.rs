@@ -2,9 +2,8 @@ use std::path::PathBuf;
 
 use crate::{expr::Expr, types::CowByteList};
 
-pub struct Root<'s> {
-  pub next: Box<Segment<'s>>,
-}
+use super::scope::Scope;
+
 pub struct Html<'s> {
   pub code: CowByteList<'s>,
   pub start_idx: usize,
@@ -87,6 +86,7 @@ pub enum Segment<'s> {
   Assign(Assignment<'s>),
   Output(Output<'s>),
   Tmpl(Template<'s>),
+  Null,
 }
 
 /**
@@ -116,5 +116,6 @@ pub struct Output<'s> {
  */
 pub struct Template<'s> {
   pub path: PathBuf,
-  pub root_node: Root<'s>,
+  pub root_node: Box<Segment<'s>>,
+  pub scope: Scope<'s>,
 }
