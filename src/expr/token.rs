@@ -2,6 +2,7 @@ use super::{
   keyword::match_js_keyword,
   op::Operator,
   typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, StringLiteral, TypedExpr},
+  Expr,
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -11,7 +12,7 @@ use crate::{
 };
 use anyhow::Ok;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
-use std::{borrow::Cow, fmt::Debug};
+use std::{borrow::Cow, collections::HashMap, fmt::Debug};
 
 pub enum TokenType {
   String,
@@ -22,13 +23,21 @@ pub enum TokenType {
 }
 
 pub type Token<'s> = Box<dyn IToken<'s>>;
+pub enum LexicalContent<'s> {
+  Bytes(&'s [Byte]),
+  Expression(Expr<'s>),
+}
 pub trait IToken<'s>: Debug + 's {
   fn set_end_idx(&mut self, _end_idx: usize) {}
-  fn is_end(&self) -> bool {
-    true
+  fn has_end_symbol(&self) -> bool {
+    false
   }
   fn r#type(&self) -> TokenType;
-  fn add_content(&mut self, _content: &'s [Byte], _content_type: Option<u8>) -> GenResult<()> {
+  fn add_content(
+    &mut self,
+    _content: LexicalContent<'s>,
+    _content_type: Option<u8>,
+  ) -> GenResult<()> {
     Ok(())
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s>;
@@ -85,8 +94,11 @@ pub struct IdentifierToken<'s> {
 }
 
 impl<'s> IToken<'s> for IdentifierToken<'s> {
-  fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
-    self.content = Cow::Borrowed(content);
+  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+    self.content = match content {
+      LexicalContent::Bytes(bytes) => Cow::Borrowed(bytes),
+      _ => unreachable!(""),
+    };
     Ok(())
   }
   fn r#type(&self) -> TokenType {
@@ -221,10 +233,18 @@ impl NumberContentType {
 }
 
 impl<'s> IToken<'s> for NumberToken<'s> {
-  fn add_content(&mut self, content: &'s [Byte], content_type: Option<u8>) -> GenResult<()> {
+  fn add_content(
+    &mut self,
+    content: LexicalContent<'s>,
+    content_type: Option<u8>,
+  ) -> GenResult<()> {
     let content_type =
       content_type.expect("number token call the `add_content` must pass a content type parameter");
     let content_type = NumberContentType::try_from(content_type).expect("wrong content_type");
+    let content = match content {
+      LexicalContent::Bytes(bytes) => bytes,
+      _ => unreachable!(""),
+    };
     content_type.validate(content.is_empty())?;
     match content_type {
       NumberContentType::Int => {
@@ -318,22 +338,53 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn set_end_idx(&mut self, end_idx: usize) {
     self.end_idx = end_idx;
   }
-  fn add_content(&mut self, content: &'s [Byte], _: Option<u8>) -> GenResult<()> {
-    self.segments.push(Cow::Borrowed(content));
+  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+    if let LexicalContent::Bytes(bytes) = content {
+      self.segments.push(Cow::Borrowed(bytes));
+    }
     Ok(())
   }
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
+  fn has_end_symbol(&self) -> bool {
+    true
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::String(StringLiteral {
-      segments: self.segments,
-      start_idx: self.start_idx,
-      end_idx: self.end_idx,
-    })
+    TypedExpr::String(*self)
+  }
+}
+
+/**
+ * TemplateStringToken
+ */
+#[derive(Default, Debug)]
+pub struct TemplateStringToken<'s> {
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub segments: Vec<CowByteList<'s>>,
+  pub exprs: Vec<(usize, Expr<'s>)>,
+}
+
+impl<'s> IToken<'s> for TemplateStringToken<'s> {
+  fn set_end_idx(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
+  }
+  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+    match content {
+      LexicalContent::Bytes(bytes) => self.segments.push(Cow::Borrowed(bytes)),
+      LexicalContent::Expression(expr) => self.exprs.push((self.segments.len(), expr)),
+    };
+    Ok(())
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::String
+  }
+  fn set_end(&self) -> GenResult<bool> {
+    if self.end_idx > self.start_idx {}
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    TypedExpr::TemplateString(*self)
   }
 }
 

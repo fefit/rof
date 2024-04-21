@@ -6,10 +6,12 @@ use crate::{
   constants::GLOBAL_EMPTY_BYTES,
   error::ExprParseError,
   expr::op::{find_operator_index, Operator, OPERATORS},
-  expr::token::NumberContentType,
+  expr::token::{LexicalContent, NumberContentType, TemplateStringToken},
+  expr::ExprOptions,
   types::{Byte, GenResult},
   utils::{is_identifier, is_identifier_beginning},
 };
+use anyhow::Ok;
 use lazy_static::lazy_static;
 use std::{borrow::Cow, collections::HashMap};
 
@@ -25,11 +27,13 @@ const SMR_NUM_JUDGE: u8 = 2;
 const SMR_SPACE_JUDGE: u8 = 3;
 const SMR_IDENT_JUDGE: u8 = 4;
 const SMR_OP_JUDGE: u8 = 5;
-const SMR_JUDGE_ERR: u8 = 9;
+const SMR_JUDGE_ERR: u8 = 6;
 pub const SMR_JUDGE_INITIAL: u8 = SMR_STR_JUDGE;
 // string token
 const SMR_STR_PROCESS: u8 = 11;
 const SMR_STR_TRANSLATE: u8 = 12;
+const SMR_TEM_STR_PROCESS: u8 = 13;
+const SMR_TEM_STR_EXPR: u8 = 14;
 // number token
 const SMR_NUM_PROCESS: u8 = 21;
 const SMR_NUM_ZERO_BEGIN: u8 = 22;
@@ -49,7 +53,7 @@ lazy_static! {
     let mut handles: HashMap<u8, RadixByteJudgeHandle> = HashMap::with_capacity(3);
     // hex number
     handles.insert(16, Box::new(|byte: &Byte|{
-      matches!(byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F')
+      byte.is_ascii_hexdigit()
     }));
     handles.insert(2, Box::new(|byte: &Byte|{
       *byte == b'0' || *byte == b'1'
@@ -82,6 +86,22 @@ lazy_static! {
         expr.smr_idx = SMR_STR_PROCESS;
         // return ok
         Ok(())
+      } else if byte == b'`'{
+        // mark the index
+        expr.mark_idx = cur_idx + 1;
+        // mark the quote byte
+        expr.mark_byte = byte;
+        // set new token
+        expr.set_new_token(token, Box::new(TemplateStringToken{
+          start_idx: cur_idx,
+          end_idx: 0,
+          segments: vec![],
+          exprs: vec![]
+        }))?;
+        // jump to string match
+        expr.smr_idx = SMR_TEM_STR_PROCESS;
+        // return ok
+        Ok(())
       } else {
         // try next handle
         expr.smr_idx += 1;
@@ -104,6 +124,7 @@ lazy_static! {
         }))?;
         // jump to number process
         expr.smr_idx = SMR_NUM_PROCESS;
+        println!("跳转NUMPROCESS");
       } else if byte == b'0'{
         // set new token
         expr.set_new_token(token, Box::new(NumberToken{
@@ -114,6 +135,7 @@ lazy_static! {
         expr.smr_idx = SMR_NUM_ZERO_BEGIN;
       } else {
         // try next handle
+        println!("@@@尝试后面的逻辑");
         expr.smr_idx += 1;
         expr.process_handle(code, token)?;
       }
@@ -121,7 +143,9 @@ lazy_static! {
     }));
     // judge if is whitespaces
     handles.insert(SMR_SPACE_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+
       if expr.cur_byte.is_ascii_whitespace(){
+        println!("解析到whitespace====>");
         // set new token
         expr.set_new_token(token, Box::new(SpacesToken{
           start_idx: expr.cur_idx,
@@ -237,6 +261,7 @@ lazy_static! {
         expr.mark_idx = cur_idx + 1;
         // jump to translate
         expr.smr_idx = SMR_STR_TRANSLATE;
+        expr.smr_cache_idx = SMR_STR_PROCESS;
       }
       Ok(())
     }));
@@ -245,7 +270,7 @@ lazy_static! {
         Some(idx) => {
           if idx == 1{
             // utf8 character end
-            expr.smr_idx = SMR_STR_PROCESS;
+            expr.smr_idx = expr.smr_cache_idx;
           } else {
             // utf8 byte queue
             expr.cache_idx = Some(idx - 1);
@@ -263,7 +288,7 @@ lazy_static! {
             expr.cache_idx = Some(1);
           } else if expr.cur_byte >> 7 == 0{
             // ascii character
-            expr.smr_idx = SMR_STR_PROCESS;
+            expr.smr_idx = expr.smr_cache_idx;
           } else {
             // wrong utf8
             return Err(ExprParseError::WrontUtf8Character.into());
@@ -271,6 +296,73 @@ lazy_static! {
         }
       };
       Ok(())
+    }));
+    /* template string */
+    handles.insert(SMR_TEM_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      if expr.cur_byte == expr.mark_byte{
+        // @ end of the string
+        let cur_idx = expr.cur_idx;
+        // set token end index
+        token.set_end_idx(cur_idx+1);
+        // add token content
+        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        // jump to initial
+        expr.smr_idx = SMR_JUDGE_INITIAL;
+      } else if expr.cur_byte == b'\\'{
+        // translate character
+        let mark_idx = expr.mark_idx;
+        let cur_idx = expr.cur_idx;
+        // add content
+        expr.add_content_to_token(code, token, mark_idx, cur_idx, None)?;
+        // set utf8 detect
+        expr.cache_idx = None;
+        expr.mark_idx = cur_idx + 1;
+        // jump to translate
+        expr.smr_idx = SMR_STR_TRANSLATE;
+        expr.smr_cache_idx = SMR_TEM_STR_PROCESS;
+      } else if expr.cur_byte == b'$'{
+        // save the expr beginning $
+        expr.cache_idx = Some(expr.cur_idx);
+      } else if expr.cur_byte == b'{'{
+        // check if the '{' followed by '$'
+        if let Some(cache_idx) = expr.cache_idx{
+          if expr.cur_idx == cache_idx + 1{
+            println!("发现内嵌变量");
+            // add content
+            expr.add_content_to_token(code, token, expr.mark_idx, cache_idx, None)?;
+            // set nest expr
+            let nest_expr = Expr::new(ExprOptions::default());
+            expr.nest_expr = Some((Box::new(nest_expr), Box::<SpacesToken<'_>>::default() as Token<'_>));
+            expr.smr_idx = SMR_TEM_STR_EXPR;
+          }
+          expr.cache_idx = None;
+        }
+      }
+      Ok(())
+    }));
+    // template string expression
+    handles.insert(SMR_TEM_STR_EXPR, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      if let Some((nest_expr, nest_token)) = &mut expr.nest_expr{
+        println!("解析内部变量{}", expr.cur_byte);
+        nest_expr.cur_idx = expr.cur_idx;
+        nest_expr.cur_byte = expr.cur_byte;
+        if let Err(err) = nest_expr.process_handle(code, nest_token){
+          println!("解析到错误====>{}", expr.cur_byte);
+          if expr.cur_byte != b'}' {
+            return Err(err);
+          }
+          println!("尝试结束nest_expr:{:?}", nest_token);
+          // check if the end of the template string literal
+          nest_expr.end(code, nest_token)?;
+          println!("nest_expr结束成功");
+          // set the expr in template string
+          let cur_expr = std::mem::take(&mut expr.nest_expr).unwrap().0;
+          token.add_content(LexicalContent::Expression(*cur_expr), None)?;
+        }
+        // return
+        return Ok(());
+      }
+      Err(ExprParseError::UnexpectedToken(String::from("")).into())
     }));
     /* number */
     handles.insert(SMR_NUM_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -398,7 +490,7 @@ lazy_static! {
         Ok(())
       } else {
         // return error when not digit
-        return Err(ExprParseError::UnrecognizedToken(String::from("")).into());
+        Err(ExprParseError::UnrecognizedToken(String::from("")).into())
       }
     }));
     handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -425,7 +517,7 @@ lazy_static! {
           // return
           return Ok(());
         }
-        return Err(ExprParseError::UnrecognizedToken(String::from("")).into());
+        Err(ExprParseError::UnrecognizedToken(String::from("")).into())
       }
     }));
     handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{

@@ -27,14 +27,18 @@ pub struct Config {
 }
 
 impl<'s> Rof<'s> {
-  fn new(config: Config) -> Self {
+  /// Create a new Rof Template Engine
+  pub fn new(config: Config) -> Self {
     Rof {
       config,
       ..Default::default()
     }
   }
   /// Render a template
-  fn render<P: Into<PathBuf>, D: Into<Value<'s>>>(tmpl_path: P, data: D) -> GenResult<ByteList> {
+  pub async fn render<P: Into<PathBuf>, D: Into<Value<'s>>>(
+    tmpl_path: P,
+    data: D,
+  ) -> GenResult<ByteList> {
     Ok(b"".to_vec())
   }
 }

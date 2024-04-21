@@ -1,6 +1,9 @@
 use crate::types::{Byte, CowByteList};
 
-use super::op::Operator;
+use super::{
+  op::Operator,
+  token::{StringToken, TemplateStringToken},
+};
 
 /**
  * Identifier
@@ -15,12 +18,12 @@ pub struct Identifier<'s> {
 /**
  * String literal
  */
-#[derive(Debug)]
-pub struct StringLiteral<'s> {
-  pub start_idx: usize,
-  pub end_idx: usize,
-  pub segments: Vec<CowByteList<'s>>,
-}
+pub type StringLiteral<'s> = StringToken<'s>;
+
+/**
+ * Template string literal
+ */
+pub type TemplateStringLiteral<'s> = TemplateStringToken<'s>;
 
 /**
  * Number literal
@@ -137,6 +140,7 @@ pub enum Expression<'s> {
 pub enum TypedExpr<'s> {
   Ident(Identifier<'s>),
   String(StringLiteral<'s>),
+  TemplateString(TemplateStringLiteral<'s>),
   Number(NumberLiteral),
   Bool(BooleanLiteral),
   Keyword(Keyword),
@@ -154,6 +158,7 @@ impl<'s> TypedExpr<'s> {
     match self {
       Ident(ident) => ident.start_idx,
       String(str) => str.start_idx,
+      TemplateString(tmp_str) => tmp_str.start_idx,
       Number(num) => num.start_idx,
       Bool(boolean) => boolean.start_idx,
       Keyword(kw) => kw.start_idx,

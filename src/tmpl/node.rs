@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use crate::{expr::Expr, types::CowByteList};
+use crate::{
+  expr::Expr,
+  types::{Byte, CowByteList},
+};
 
 use super::scope::Scope;
 
@@ -44,20 +47,6 @@ pub struct ElseStatement<'s> {
   pub kw_idx: usize,
 }
 
-/** for loop */
-pub struct ForLoopStatement<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub kw_idx: usize,
-  pub init_idx: usize,
-  pub cond_idx: usize,
-  pub step_idx: usize,
-  pub init: Expr<'s>,
-  pub cond: Expr<'s>,
-  pub step: Expr<'s>,
-  pub next: Box<Segment<'s>>,
-}
-
 /** for in */
 pub struct ForInStatement<'s> {
   pub ld_idx: usize,
@@ -73,7 +62,6 @@ pub enum Statement<'s> {
   If(IfStatement<'s>),
   Elseif(ElseIfStatement<'s>),
   Else(ElseStatement<'s>),
-  ForLoop(ForLoopStatement<'s>),
   ForIn(ForInStatement<'s>),
 }
 
@@ -117,5 +105,10 @@ pub struct Output<'s> {
 pub struct Template<'s> {
   pub path: PathBuf,
   pub root_node: Box<Segment<'s>>,
+  pub sub_tmpl_paths: Vec<PathBuf>,
   pub scope: Scope<'s>,
+}
+
+impl<'s> Template<'s> {
+  pub async fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) {}
 }

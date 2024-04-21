@@ -13,10 +13,7 @@ lazy_static! {
 // match a js keyword
 pub fn match_js_keyword(bytes: &[Byte]) -> Option<&'static Vec<Byte>> {
   let bytes_len = bytes.len();
-  for kw in JS_KEYWORDS.iter() {
-    if bytes_len == kw.len() && bytes == kw {
-      return Some(kw);
-    }
-  }
-  None
+  JS_KEYWORDS
+    .iter()
+    .find(|&kw| bytes_len == kw.len() && bytes == kw)
 }

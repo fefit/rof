@@ -5,7 +5,7 @@ use lazy_static::lazy_static;
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
   op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
-  token::{is_space_token, OperatorToken, SpacesToken, Token, TokenType},
+  token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token, TokenType},
   typed::{
     Assignment, BinaryExpression, ConditionalExpression, Expression, ExpressionGroups,
     FunctionCall, MemberVisitor, ObjectVisitor, TypedExpr, UnaryExpression,
@@ -97,13 +97,15 @@ pub struct ExprOptions {
 pub struct Expr<'s> {
   pub after_operand: bool,
   pub smr_idx: u8,
+  pub smr_cache_idx: u8,
   pub stat: u8,
   pub mark_idx: usize,
   pub cur_idx: usize,
-  pub cache_idx: Option<usize>,
   pub mark_byte: Byte,
   pub cur_byte: Byte,
+  pub cache_idx: Option<usize>,
   pub options: ExprOptions,
+  pub nest_expr: Option<(Box<Expr<'s>>, Token<'s>)>,
   pub queue: Vec<TypedExpr<'s>>,
   pub op_token_stack: Vec<OperatorToken>,
 }
@@ -126,6 +128,8 @@ impl<'s> Expr<'s> {
       cur_byte: b'\0',
       mark_byte: b'\0',
       smr_idx: SMR_JUDGE_INITIAL,
+      smr_cache_idx: SMR_JUDGE_INITIAL,
+      nest_expr: None,
       queue: vec![],
       op_token_stack: vec![],
       options,
@@ -210,7 +214,7 @@ impl<'s> Expr<'s> {
     } else {
       &[]
     };
-    token.add_content(content, content_type)
+    token.add_content(LexicalContent::Bytes(content), content_type)
   }
 
   // process current byte
@@ -575,7 +579,7 @@ impl<'s> Expr<'s> {
       }
     }
     // unexpected operator
-    return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+    Err(ExprParseError::UnexpectedOperator(String::from("")).into())
   }
   /// parse
   pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
@@ -586,23 +590,21 @@ impl<'s> Expr<'s> {
       self.cur_idx = idx;
       self.process_handle(ref_code, &mut token)?;
     }
+    self.end(ref_code, &mut token)
+  }
+
+  pub(crate) fn end(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
     // check if last token is space token
     // if true, nothing need to do
     // otherwise, add a space to make parsing end
+    println!("结束token===>{:?}", token);
     match token.r#type() {
       TokenType::Spaces => {
         // do nothing
       }
-      token_type => {
-        // string token should check if is ended
-        if matches!(token_type, TokenType::String) && !token.is_end() {
-          return Err(ExprParseError::UnexpectedToken(format!("{:?}", token)).into());
-        }
-        self.cur_byte = b' ';
-        self.cur_idx += 1;
-        self.process_handle(ref_code, &mut token)?;
-      }
+      token_type => {}
     };
+    println!("完成op推送");
     // pop all operators
     while let Some(op_token) = self.op_token_stack.pop() {
       self.add_op_to_output(op_token)?;
