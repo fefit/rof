@@ -29,8 +29,8 @@ pub enum LexicalContent<'s> {
 }
 pub trait IToken<'s>: Debug + 's {
   fn set_end_idx(&mut self, _end_idx: usize) {}
-  fn has_end_symbol(&self) -> bool {
-    false
+  fn check_end(&self) -> GenResult<bool> {
+    Ok(false)
   }
   fn r#type(&self) -> TokenType;
   fn add_content(
@@ -347,8 +347,11 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn has_end_symbol(&self) -> bool {
-    true
+  fn check_end(&self) -> GenResult<bool> {
+    if self.end_idx > self.start_idx {
+      return Ok(true);
+    }
+    Err(ExprParseError::UnclosedToken.into())
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(*self)
@@ -380,8 +383,11 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn set_end(&self) -> GenResult<bool> {
-    if self.end_idx > self.start_idx {}
+  fn check_end(&self) -> GenResult<bool> {
+    if self.end_idx > self.start_idx {
+      return Ok(true);
+    }
+    Err(ExprParseError::UnclosedToken.into())
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::TemplateString(*self)

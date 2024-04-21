@@ -14,4 +14,6 @@ pub enum ExprParseError {
   UnexpectedOperator(String),
   #[error("unexpected token {0}")]
   UnexpectedToken(String),
+  #[error("")]
+  UnclosedToken,
 }
