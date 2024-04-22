@@ -89,8 +89,6 @@ lazy_static! {
       } else if byte == b'`'{
         // mark the index
         expr.mark_idx = cur_idx + 1;
-        // mark the quote byte
-        expr.mark_byte = byte;
         // set new token
         expr.set_new_token(token, Box::new(TemplateStringToken{
           start_idx: cur_idx,
@@ -240,13 +238,9 @@ lazy_static! {
     }));
     /* string literal */
     handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      if expr.cur_byte == expr.mark_byte{
-        // @ end of the string
-        let cur_idx = expr.cur_idx;
-        // set token end index
-        token.set_end(cur_idx+1, expr);
-        // add token content
-        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+      if expr.cur_byte == expr.mark_byte {
+        // set token end
+        token.set_end(expr, Some(1), code)?;
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -298,13 +292,9 @@ lazy_static! {
     }));
     /* template string */
     handles.insert(SMR_TEM_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      if expr.cur_byte == expr.mark_byte{
-        // @ end of the string
-        let cur_idx = expr.cur_idx;
+      if expr.cur_byte == b'`'{
         // set token end index
-        token.set_end(cur_idx+1, expr);
-        // add token content
-        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        token.set_end(expr, Some(1), code)?;
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -402,11 +392,9 @@ lazy_static! {
           }
           _ => {
             // set token end index
-            token.set_end(cur_idx, expr);
-            // add content to token
-            expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
-            // reset mark byte and allow bytes
-            expr.mark_byte = b'\0';
+            token.set_end(expr, Some(expr.mark_byte), code)?;
+            // // add content to token
+            // expr.add_content_to_token(code, token, mark_idx, cur_idx, )?;
             // jump to initial match
             expr.smr_idx = SMR_JUDGE_INITIAL;
             expr.process_handle(code, token)?;
