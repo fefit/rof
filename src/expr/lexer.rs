@@ -239,8 +239,10 @@ lazy_static! {
     /* string literal */
     handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       if expr.cur_byte == expr.mark_byte {
+        let cur_idx = expr.cur_idx;
         // set token end
-        token.set_end(expr, Some(1), code)?;
+        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        token.set_end(cur_idx+1);
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -293,8 +295,10 @@ lazy_static! {
     /* template string */
     handles.insert(SMR_TEM_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       if expr.cur_byte == b'`'{
+        let cur_idx = expr.cur_idx;
         // set token end index
-        token.set_end(expr, Some(1), code)?;
+        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        token.set_end(cur_idx+1);
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -392,9 +396,9 @@ lazy_static! {
           }
           _ => {
             // set token end index
-            token.set_end(expr, Some(expr.mark_byte), code)?;
+            token.set_end(cur_idx);
             // // add content to token
-            // expr.add_content_to_token(code, token, mark_idx, cur_idx, )?;
+            expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
             // jump to initial match
             expr.smr_idx = SMR_JUDGE_INITIAL;
             expr.process_handle(code, token)?;
@@ -460,7 +464,7 @@ lazy_static! {
         _ => {
           // only number zero 0
           expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberContentType::Int as u8))?;
-          token.set_end(cur_idx, expr);
+          token.set_end(cur_idx);
           // back to initial
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)?;
@@ -528,7 +532,7 @@ lazy_static! {
           let cur_idx = expr.cur_idx;
           expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(NumberContentType::Int as u8))?;
           // set token end index
-          token.set_end(cur_idx, expr);
+          token.set_end(cur_idx);
           // back to the initial match
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)

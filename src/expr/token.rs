@@ -30,14 +30,7 @@ pub enum LexicalContent<'s> {
   Expression(Expr<'s>),
 }
 pub trait IToken<'s>: Debug + 's {
-  fn set_end(
-    &mut self,
-    _expr: &mut Expr<'s>,
-    _content_type: Option<u8>,
-    _code: &'s [Byte],
-  ) -> GenResult<()> {
-    Ok(())
-  }
+  fn set_end(&mut self, _end_idx: usize) {}
   fn is_end(&self) -> bool {
     false
   }
@@ -334,14 +327,8 @@ impl<'s> IToken<'s> for NumberToken<'s> {
     })
   }
   // set end index
-  fn set_end(
-    &mut self,
-    expr: &mut Expr<'s>,
-    content_type: Option<u8>,
-    _code: &'s [Byte],
-  ) -> GenResult<()> {
-    self.end_idx = expr.cur_idx;
-    Ok(())
+  fn set_end(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
   }
 }
 
@@ -357,20 +344,8 @@ pub struct StringToken<'s> {
 }
 
 impl<'s> IToken<'s> for StringToken<'s> {
-  fn set_end(
-    &mut self,
-    expr: &mut Expr<'s>,
-    content_type: Option<u8>,
-    code: &'s [Byte],
-  ) -> GenResult<()> {
-    let is_end = content_type.is_some() || expr.mark_byte == expr.cur_byte;
-    if is_end {
-      let cur_idx = expr.cur_idx;
-      self.end_idx = cur_idx + 1;
-      expr.add_content_to_token(code, &mut self, expr.mark_idx, cur_idx, None);
-      return Ok(());
-    }
-    Err(ExprParseError::UnclosedToken.into())
+  fn set_end(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
   }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
@@ -401,22 +376,8 @@ pub struct TemplateStringToken<'s> {
 }
 
 impl<'s> IToken<'s> for TemplateStringToken<'s> {
-  fn set_end(
-    &mut self,
-    expr: &mut Expr<'s>,
-    content_type: Option<u8>,
-    code: &'s [Byte],
-  ) -> GenResult<()> {
-    let is_end =
-      content_type.is_some() || (expr.mark_byte == expr.cur_byte && expr.nest_expr.is_none());
-    if is_end {
-      let cur_idx = expr.cur_idx;
-      self.end_idx = cur_idx + 1;
-      expr.add_content_to_token(code, &mut self, expr.mark_idx, cur_idx, None);
-      return Ok(());
-    }
-    self.end_idx = expr.cur_idx;
-    Ok(())
+  fn set_end(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
   }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     match content {
