@@ -30,12 +30,15 @@ pub type TemplateStringLiteral<'s> = TemplateStringToken<'s>;
  */
 #[derive(Debug)]
 pub struct NumberLiteral {
-  pub is_int: bool,
-  pub value: f64,
+  pub value: NumberValue,
   pub start_idx: usize,
   pub end_idx: usize,
 }
-
+#[derive(Debug)]
+pub enum NumberValue {
+  Int(i64),
+  Float(f64),
+}
 /**
  * Boolean literal
  */

@@ -124,18 +124,19 @@ lazy_static! {
         }))?;
         // jump to number process
         expr.smr_idx = SMR_NUM_PROCESS;
-        println!("跳转NUMPROCESS");
       } else if byte == b'0'{
+        let cur_idx = expr.cur_idx;
+        // mark the index
+        expr.mark_idx = cur_idx;
         // set new token
         expr.set_new_token(token, Box::new(NumberToken{
-          start_idx: expr.cur_idx,
+          start_idx: cur_idx,
           ..Default::default()
         }))?;
         // jump to zero beginning
         expr.smr_idx = SMR_NUM_ZERO_BEGIN;
       } else {
         // try next handle
-        println!("@@@尝试后面的逻辑");
         expr.smr_idx += 1;
         expr.process_handle(code, token)?;
       }
@@ -143,9 +144,7 @@ lazy_static! {
     }));
     // judge if is whitespaces
     handles.insert(SMR_SPACE_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-
       if expr.cur_byte.is_ascii_whitespace(){
-        println!("解析到whitespace====>");
         // set new token
         expr.set_new_token(token, Box::new(SpacesToken{
           start_idx: expr.cur_idx,
@@ -245,7 +244,7 @@ lazy_static! {
         // @ end of the string
         let cur_idx = expr.cur_idx;
         // set token end index
-        token.set_end_idx(cur_idx+1);
+        token.set_end(cur_idx+1, expr);
         // add token content
         expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
         // jump to initial
@@ -303,7 +302,7 @@ lazy_static! {
         // @ end of the string
         let cur_idx = expr.cur_idx;
         // set token end index
-        token.set_end_idx(cur_idx+1);
+        token.set_end(cur_idx+1, expr);
         // add token content
         expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
         // jump to initial
@@ -403,7 +402,7 @@ lazy_static! {
           }
           _ => {
             // set token end index
-            token.set_end_idx(cur_idx);
+            token.set_end(cur_idx, expr);
             // add content to token
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
             // reset mark byte and allow bytes
@@ -473,7 +472,7 @@ lazy_static! {
         _ => {
           // only number zero 0
           expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberContentType::Int as u8))?;
-          token.set_end_idx(cur_idx);
+          token.set_end(cur_idx, expr);
           // back to initial
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)?;
@@ -541,7 +540,7 @@ lazy_static! {
           let cur_idx = expr.cur_idx;
           expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(NumberContentType::Int as u8))?;
           // set token end index
-          token.set_end_idx(cur_idx);
+          token.set_end(cur_idx, expr);
           // back to the initial match
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)

@@ -1,7 +1,9 @@
 use super::{
   keyword::match_js_keyword,
   op::Operator,
-  typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, StringLiteral, TypedExpr},
+  typed::{
+    BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, StringLiteral, TypedExpr,
+  },
   Expr,
 };
 use crate::{
@@ -28,9 +30,11 @@ pub enum LexicalContent<'s> {
   Expression(Expr<'s>),
 }
 pub trait IToken<'s>: Debug + 's {
-  fn set_end_idx(&mut self, _end_idx: usize) {}
-  fn check_end(&self) -> GenResult<bool> {
-    Ok(false)
+  fn set_end(&mut self, _expr: &mut Expr<'s>, _content_type: Option<u8>) -> GenResult<()> {
+    Ok(())
+  }
+  fn is_end(&self) -> bool {
+    false
   }
   fn r#type(&self) -> TokenType;
   fn add_content(
@@ -103,6 +107,9 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::Ident
+  }
+  fn is_end(&self) -> bool {
+    !self.content.is_empty()
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     let start_idx = self.start_idx;
@@ -201,6 +208,7 @@ pub enum NumberContentType {
   OctalRadix = 6,
   HexRadix = 7,
 }
+
 impl NumberContentType {
   pub fn validate(&self, is_empty: bool) -> GenResult<()> {
     use NumberContentType::*;
@@ -311,15 +319,19 @@ impl<'s> IToken<'s> for NumberToken<'s> {
       }
     };
     TypedExpr::Number(NumberLiteral {
-      is_int,
-      value,
+      value: if is_int {
+        NumberValue::Int(value as i64)
+      } else {
+        NumberValue::Float(value)
+      },
       start_idx: self.start_idx,
       end_idx: self.end_idx,
     })
   }
   // set end index
-  fn set_end_idx(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
+  fn set_end(&mut self, expr: &mut Expr<'s>, content_type: Option<u8>) -> GenResult<()> {
+    self.end_idx = expr.cur_idx;
+    Ok(())
   }
 }
 
@@ -335,8 +347,9 @@ pub struct StringToken<'s> {
 }
 
 impl<'s> IToken<'s> for StringToken<'s> {
-  fn set_end_idx(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
+  fn set_end(&mut self, expr: &mut Expr<'s>, _content_type: Option<u8>) -> GenResult<()> {
+    self.end_idx = expr.cur_idx;
+    Ok(())
   }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
@@ -347,11 +360,8 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn check_end(&self) -> GenResult<bool> {
-    if self.end_idx > self.start_idx {
-      return Ok(true);
-    }
-    Err(ExprParseError::UnclosedToken.into())
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(*self)
@@ -370,8 +380,9 @@ pub struct TemplateStringToken<'s> {
 }
 
 impl<'s> IToken<'s> for TemplateStringToken<'s> {
-  fn set_end_idx(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
+  fn set_end(&mut self, expr: &mut Expr<'s>, _content_type: Option<u8>) -> GenResult<()> {
+    self.end_idx = expr.cur_idx;
+    Ok(())
   }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     match content {
@@ -383,11 +394,8 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn check_end(&self) -> GenResult<bool> {
-    if self.end_idx > self.start_idx {
-      return Ok(true);
-    }
-    Err(ExprParseError::UnclosedToken.into())
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::TemplateString(*self)
