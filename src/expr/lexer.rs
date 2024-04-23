@@ -6,13 +6,14 @@ use crate::{
   constants::GLOBAL_EMPTY_BYTES,
   error::ExprParseError,
   expr::op::{find_operator_index, Operator, OPERATORS},
-  expr::token::{LexicalContent, NumberContentType, TemplateStringToken},
+  expr::token::{LexicalContent, TemplateStringToken},
   expr::ExprOptions,
   types::{Byte, GenResult},
   utils::{is_identifier, is_identifier_beginning},
 };
 use anyhow::Ok;
 use lazy_static::lazy_static;
+use num_enum::{IntoPrimitive, TryFromPrimitive};
 use std::{borrow::Cow, collections::HashMap};
 
 pub type StateMachineRunner =
@@ -47,18 +48,36 @@ const SMR_IDENT_PROCESS: u8 = 41;
 // operator token
 const SMR_OP_PROCESS: u8 = 51;
 
+// mark bytes
+#[derive(Clone, Copy, IntoPrimitive, TryFromPrimitive)]
+#[repr(u8)]
+pub enum MarkByte {
+  // radix
+  NumberBianryRadix = 2,
+  NumberOctalRadix = 8,
+  NumberHexRadix = 16,
+  // number
+  NumberIntPart = 21,
+  NumberSign = 22,
+  NumberDecimalPart = 23,
+  NumberExponent = 24,
+  // string
+  StringDoubleQuote = 34, // b'"'
+  StringSingleQuote = 39, // b'\''
+}
+
 lazy_static! {
   pub static ref RADIX_BYTE_JUDGE_HANDLES: HashMap<u8, RadixByteJudgeHandle> =
   {
     let mut handles: HashMap<u8, RadixByteJudgeHandle> = HashMap::with_capacity(3);
     // hex number
-    handles.insert(16, Box::new(|byte: &Byte|{
+    handles.insert(MarkByte::NumberHexRadix as u8, Box::new(|byte: &Byte|{
       byte.is_ascii_hexdigit()
     }));
-    handles.insert(2, Box::new(|byte: &Byte|{
+    handles.insert(MarkByte::NumberBianryRadix as u8, Box::new(|byte: &Byte|{
       *byte == b'0' || *byte == b'1'
     }));
-    handles.insert(8, Box::new(|byte: &Byte|{
+    handles.insert(MarkByte::NumberOctalRadix as u8, Box::new(|byte: &Byte|{
       matches!(byte, b'0'..=b'7')
     }));
     // return
@@ -112,7 +131,7 @@ lazy_static! {
       if matches!(byte, b'1'..=b'9'){
         let cur_idx = expr.cur_idx;
         // mark the type
-        expr.mark_byte = NumberContentType::Int as u8;
+        expr.mark_byte = MarkByte::NumberIntPart as u8;
         // mark the index
         expr.mark_idx = cur_idx;
         // set new token
@@ -320,7 +339,6 @@ lazy_static! {
         // check if the '{' followed by '$'
         if let Some(cache_idx) = expr.cache_idx{
           if expr.cur_idx == cache_idx + 1{
-            println!("发现内嵌变量");
             // add content
             expr.add_content_to_token(code, token, expr.mark_idx, cache_idx, None)?;
             // set nest expr
@@ -336,21 +354,21 @@ lazy_static! {
     // template string expression
     handles.insert(SMR_TEM_STR_EXPR, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       if let Some((nest_expr, nest_token)) = &mut expr.nest_expr{
-        println!("解析内部变量{}", expr.cur_byte);
         nest_expr.cur_idx = expr.cur_idx;
         nest_expr.cur_byte = expr.cur_byte;
         if let Err(err) = nest_expr.process_handle(code, nest_token){
-          println!("解析到错误====>{}", expr.cur_byte);
-          if expr.cur_byte != b'}' {
+          // the error must be unkown token error and the byte must be '}'
+          if expr.cur_byte != b'}' || nest_expr.smr_idx != SMR_JUDGE_ERR {
             return Err(err);
           }
-          println!("尝试结束nest_expr:{:?}", nest_token);
+          nest_expr.smr_idx = SMR_JUDGE_INITIAL;
           // check if the end of the template string literal
           nest_expr.end(code, nest_token)?;
-          println!("nest_expr结束成功");
           // set the expr in template string
           let cur_expr = std::mem::take(&mut expr.nest_expr).unwrap().0;
           token.add_content(LexicalContent::Expression(*cur_expr), None)?;
+          // continue the template string parsing
+          expr.smr_idx = SMR_TEM_STR_PROCESS;
         }
         // return
         return Ok(());
@@ -375,7 +393,7 @@ lazy_static! {
           b'.' if (cur_stat & NUM_EXIST_DOT) == 0   => {
             // float numbers
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
-            expr.mark_byte = NumberContentType::Decimal as u8;
+            expr.mark_byte = MarkByte::NumberDecimalPart as u8;
             // set mark index
             expr.mark_idx = cur_idx + 1;
             // set can not be dot again
@@ -386,7 +404,7 @@ lazy_static! {
           b'e' | b'E' if (cur_stat & NUM_EXIST_EXP) == 0 => {
             // exponent
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
-            expr.mark_byte = NumberContentType::Exponent as u8;
+            expr.mark_byte = MarkByte::NumberExponent as u8;
             // set mark index
             expr.mark_idx = cur_idx + 1;
             // set can not be exponent again
@@ -414,10 +432,10 @@ lazy_static! {
       match cur_byte {
         b'.' => {
           // float number
-          expr.mark_byte = NumberContentType::Decimal as u8;
+          expr.mark_byte = MarkByte::NumberDecimalPart as u8;
           expr.mark_idx = cur_idx + 1;
           // add content
-          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberContentType::Int as u8))?;
+          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
           // set can not be dot again
           expr.stat |= NUM_EXIST_DOT;
           // must digit number
@@ -425,37 +443,37 @@ lazy_static! {
         }
         b'x' | b'X' => {
           // mark the radix
-          expr.mark_byte = 16;
+          expr.mark_byte = MarkByte::NumberHexRadix as u8;
           expr.mark_idx = cur_idx+1;
           // add content
-          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::HexRadix as u8))?;
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(expr.mark_byte))?;
           // set stat and jump to radix number
           expr.stat = 1;
           expr.smr_idx = SMR_NUM_RADIX;
         }
         b'b' | b'B' => {
           // mark the radix
-          expr.mark_byte = 2;
+          expr.mark_byte = MarkByte::NumberBianryRadix as u8;
           expr.mark_idx = cur_idx+1;
           // add content
-          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::BinaryRadix as u8))?;
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(expr.mark_byte))?;
           // set stat and jump to radix number
           expr.stat = 1;
           expr.smr_idx = SMR_NUM_RADIX;
         }
         b'o' | b'O' => {
           // mark the radix
-          expr.mark_byte = 8;
+          expr.mark_byte = MarkByte::NumberOctalRadix as u8;
           expr.mark_idx = cur_idx+1;
           // add content
-          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(NumberContentType::OctalRadix as u8))?;
+          expr.add_content_to_token(code, token, cur_idx, cur_idx, Some(expr.mark_byte))?;
           // set stat and jump to radix number
           expr.stat = 1;
           expr.smr_idx = SMR_NUM_RADIX;
         }
         b'e' | b'E' => {
           // exponent
-          expr.mark_byte = NumberContentType::Exponent as u8;
+          expr.mark_byte = MarkByte::NumberExponent as u8;
           expr.mark_idx = cur_idx+1;
           // set can not be exponent/dot again and jump to exponent
           expr.stat |= NUM_EXIST_DOT | NUM_EXIST_EXP;
@@ -463,7 +481,7 @@ lazy_static! {
         }
         _ => {
           // only number zero 0
-          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(NumberContentType::Int as u8))?;
+          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
           token.set_end(cur_idx);
           // back to initial
           expr.smr_idx = SMR_JUDGE_INITIAL;
@@ -489,7 +507,7 @@ lazy_static! {
       if expr.cur_byte.is_ascii_digit() {
         let cur_idx = expr.cur_idx;
         // always add sign
-        expr.add_content_to_token(code, token, cur_idx, cur_idx+1, Some(NumberContentType::Sign as u8))?;
+        expr.add_content_to_token(code, token, cur_idx, cur_idx+1, Some(MarkByte::NumberSign as u8))?;
         // continue number match
         expr.smr_idx = SMR_NUM_PROCESS;
         // return
@@ -500,7 +518,7 @@ lazy_static! {
           let cur_idx = expr.cur_idx;
           let next_idx = cur_idx + 1;
           // exponent sign
-          expr.add_content_to_token(code, token, cur_idx, next_idx, Some(NumberContentType::Sign as u8))?;
+          expr.add_content_to_token(code, token, cur_idx, next_idx, Some(MarkByte::NumberSign as u8))?;
           // update mark index
           expr.mark_idx = next_idx;
           // jump to must digit
@@ -530,7 +548,7 @@ lazy_static! {
         } else {
           // end of the number
           let cur_idx = expr.cur_idx;
-          expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(NumberContentType::Int as u8))?;
+          expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
           // set token end index
           token.set_end(cur_idx);
           // back to the initial match

@@ -5,7 +5,7 @@ use lazy_static::lazy_static;
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
   op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
-  token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token, TokenType},
+  token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token},
   typed::{
     Assignment, BinaryExpression, ConditionalExpression, Expression, ExpressionGroups,
     FunctionCall, MemberVisitor, ObjectVisitor, TypedExpr, UnaryExpression,
@@ -458,22 +458,26 @@ impl<'s> Expr<'s> {
           }
           OperatorType::Group => {
             // groups
-            let mut groups: Vec<TypedExpr<'_>> = vec![];
-            while let Some(typed_expr) = self.queue.pop() {
+            let mut group_items_count: usize = 0;
+            for typed_expr in self.queue.iter().rev() {
               if typed_expr.start_index() > op_start_idx {
-                groups.push(typed_expr);
+                group_items_count += 1;
               } else {
                 break;
               }
             }
-            if !groups.is_empty() {
-              groups.reverse();
+            if group_items_count == 0 {
+              // empty round bracket pair
+              return Err(ExprParseError::UnexpectedOperator(String::from(")")).into());
+            } else if group_items_count == 1 {
+              // ignore the group
+            } else {
+              let groups = self.queue.split_off(self.queue.len() - group_items_count);
               self
                 .queue
-                .push(TypedExpr::Groups(ExpressionGroups { groups }));
-              return Ok(());
+                .push(TypedExpr::Groups(ExpressionGroups { groups }))
             }
-            return Err(ExprParseError::UnexpectedOperator(String::from(")")).into());
+            return Ok(());
           }
           OperatorType::ComputedMemberAccess => {
             // computed member
@@ -579,7 +583,7 @@ impl<'s> Expr<'s> {
       }
     }
     // unexpected operator
-    Err(ExprParseError::UnexpectedOperator(String::from("")).into())
+    Err(ExprParseError::UnexpectedOperator(String::from("expression syntax error")).into())
   }
   /// parse
   pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
@@ -594,17 +598,14 @@ impl<'s> Expr<'s> {
   }
 
   pub(crate) fn end(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
-    // check if last token is space token
-    // if true, nothing need to do
-    // otherwise, add a space to make parsing end
-    println!("结束token===>{:?}", token);
-    match token.r#type() {
-      TokenType::Spaces => {
-        // do nothing
-      }
-      token_type => {}
-    };
-    println!("完成op推送");
+    // if last token has an end symbol(string/template string)
+    // but it's not end, the token is unclosed
+    if token.has_end_symbol() && !token.is_end() {
+      return Err(ExprParseError::UnclosedToken.into());
+    }
+    self.cur_idx += 1;
+    self.cur_byte = b' ';
+    self.process_handle(code, token)?;
     // pop all operators
     while let Some(op_token) = self.op_token_stack.pop() {
       self.add_op_to_output(op_token)?;

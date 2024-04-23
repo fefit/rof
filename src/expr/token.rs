@@ -1,20 +1,17 @@
 use super::{
   keyword::match_js_keyword,
+  lexer::MarkByte,
   op::Operator,
-  typed::{
-    BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, StringLiteral, TypedExpr,
-  },
+  typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, TypedExpr},
   Expr,
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
-  error::ExprParseError,
   types::{Byte, CowByteList, GenResult},
   utils::digits_to_number,
 };
 use anyhow::Ok;
-use num_enum::{IntoPrimitive, TryFromPrimitive};
-use std::{borrow::Cow, collections::HashMap, fmt::Debug};
+use std::{borrow::Cow, fmt::Debug};
 
 pub enum TokenType {
   String,
@@ -31,6 +28,9 @@ pub enum LexicalContent<'s> {
 }
 pub trait IToken<'s>: Debug + 's {
   fn set_end(&mut self, _end_idx: usize) {}
+  fn has_end_symbol(&self) -> bool {
+    false
+  }
   fn is_end(&self) -> bool {
     false
   }
@@ -83,6 +83,9 @@ impl<'s> IToken<'s> for SpacesToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::Spaces
+  }
+  fn is_end(&self) -> bool {
+    true
   }
 }
 
@@ -195,90 +198,48 @@ pub struct NumberToken<'s> {
   pub exponent: Option<(bool, CowByteList<'s>)>,
 }
 
-#[derive(Clone, Copy, IntoPrimitive, TryFromPrimitive)]
-#[repr(u8)]
-pub enum NumberContentType {
-  Int = 1,
-  Decimal = 2,
-  Sign = 3,
-  Exponent = 4,
-  BinaryRadix = 5,
-  OctalRadix = 6,
-  HexRadix = 7,
-}
-
-impl NumberContentType {
-  pub fn validate(&self, is_empty: bool) -> GenResult<()> {
-    use NumberContentType::*;
-    if is_empty {
-      match self {
-        Int => Err(
-          ExprParseError::InvalidNumberDigits(String::from(
-            "no valid digits found for number integer",
-          ))
-          .into(),
-        ),
-        Decimal => Err(
-          ExprParseError::InvalidNumberDigits(String::from(
-            "no valid digits found for number decimal",
-          ))
-          .into(),
-        ),
-        Exponent => Err(
-          ExprParseError::InvalidNumberDigits(String::from(
-            "no valid digits found for number exponent",
-          ))
-          .into(),
-        ),
-        _ => Ok(()),
-      }
-    } else {
-      Ok(())
-    }
-  }
-}
-
 impl<'s> IToken<'s> for NumberToken<'s> {
   fn add_content(
     &mut self,
     content: LexicalContent<'s>,
     content_type: Option<u8>,
   ) -> GenResult<()> {
-    let content_type =
-      content_type.expect("number token call the `add_content` must pass a content type parameter");
-    let content_type = NumberContentType::try_from(content_type).expect("wrong content_type");
+    let content_type = content_type
+      .expect("number token call the `add_content` must pass the content type parameter");
+    let content_type = MarkByte::try_from(content_type).expect("wrong content_type parameter");
     let content = match content {
       LexicalContent::Bytes(bytes) => bytes,
-      _ => unreachable!(""),
+      _ => unreachable!("number token only accept bytes content"),
     };
-    content_type.validate(content.is_empty())?;
     match content_type {
-      NumberContentType::Int => {
+      MarkByte::NumberIntPart => {
         self.int = Cow::Borrowed(content);
       }
-      NumberContentType::Decimal => {
+      MarkByte::NumberDecimalPart => {
         self.decimal = Some(Cow::Borrowed(content));
       }
-      NumberContentType::Sign => {
+      MarkByte::NumberSign => {
         self.exponent = Some((content[0] == b'-', Cow::Borrowed(&GLOBAL_EMPTY_BYTES)));
       }
-      NumberContentType::Exponent => {
+      MarkByte::NumberExponent => {
         if let Some(exp) = &mut self.exponent {
           exp.1 = Cow::Borrowed(content);
         }
       }
       // hex radix
-      NumberContentType::HexRadix => {
+      MarkByte::NumberHexRadix => {
         self.radix = NumberRadix::Hex;
       }
       // binary radix
-      NumberContentType::BinaryRadix => {
+      MarkByte::NumberBianryRadix => {
         self.radix = NumberRadix::Binary;
       }
       // octal radix
-      NumberContentType::OctalRadix => {
+      MarkByte::NumberOctalRadix => {
         self.radix = NumberRadix::Octal;
       }
+      // unexpected content_type
+      _ => unreachable!("unexpected content_type parameter in NumberToken"),
     };
     Ok(())
   }
@@ -347,6 +308,12 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn set_end(&mut self, end_idx: usize) {
     self.end_idx = end_idx;
   }
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
+  }
+  fn has_end_symbol(&self) -> bool {
+    true
+  }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
       self.segments.push(Cow::Borrowed(bytes));
@@ -355,9 +322,6 @@ impl<'s> IToken<'s> for StringToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::String
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(*self)
@@ -379,6 +343,12 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn set_end(&mut self, end_idx: usize) {
     self.end_idx = end_idx;
   }
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
+  }
+  fn has_end_symbol(&self) -> bool {
+    true
+  }
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     match content {
       LexicalContent::Bytes(bytes) => self.segments.push(Cow::Borrowed(bytes)),
@@ -388,9 +358,6 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::String
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::TemplateString(*self)
