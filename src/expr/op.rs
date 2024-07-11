@@ -55,6 +55,7 @@ pub enum OperatorType {
   BitwiseOR,            //… | …
   LogicalAND,           // … && …
   LogicalOR,            // … || …
+  Pipeline,             // … |> …
   NullishCoalescing,    // … ?? …
   Assign,               // … = …
   Conditional,          // … ? …
@@ -101,7 +102,7 @@ lazy_static! {
       ..Default::default()
     }
   };
-  pub static ref OPERATORS: [Operator; 35] = {
+  pub static ref OPERATORS: [Operator; 36] = {
     [
       Operator {
         last: true,
@@ -334,6 +335,13 @@ lazy_static! {
         symbols: b"||".to_vec(),
         otype: OperatorType::LogicalOR,
         priority: 3,
+        ..Default::default()
+      },
+      Operator {
+        last: true,
+        symbols: b"|>".to_vec(),
+        otype: OperatorType::Pipeline,
+        priority: 2,
         ..Default::default()
       },
       // bitwise/logical and

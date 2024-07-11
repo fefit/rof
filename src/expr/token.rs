@@ -52,13 +52,18 @@ pub fn is_space_token(token: &Token) -> bool {
 
 #[derive(Debug)]
 pub struct OperatorToken {
+  pub has_topic: bool,
   pub start_idx: usize,
   pub op: &'static Operator,
 }
 
 impl OperatorToken {
   pub fn new(op: &'static Operator, start_idx: usize) -> Self {
-    OperatorToken { start_idx, op }
+    OperatorToken {
+      start_idx,
+      op,
+      has_topic: false,
+    }
   }
 }
 

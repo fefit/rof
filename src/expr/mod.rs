@@ -306,6 +306,26 @@ impl<'s> Expr<'s> {
   }
 
   #[inline]
+  fn get_pipeline_op_token(&mut self) -> Option<&mut OperatorToken> {
+    self
+      .op_token_stack
+      .iter_mut()
+      .rev()
+      .find(|op_token| matches!(op_token.op.otype, OperatorType::Pipeline))
+  }
+
+  #[inline]
+  fn is_fixed_remainder_op_topic(&mut self, op: &Operator) -> bool {
+    if matches!(op.otype, OperatorType::Remainder) {
+      if let Some(pipe_op) = self.get_pipeline_op_token() {
+        pipe_op.has_topic = true;
+        return true;
+      }
+    }
+    false
+  }
+
+  #[inline]
   fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
     // judge operator
     // not allowed assign
@@ -359,7 +379,9 @@ impl<'s> Expr<'s> {
     } else {
       // after binary operator, only allow unary operators
       if !op.unary {
-        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+        return Err(
+          ExprParseError::UnexpectedOperator(String::from("binary operator after")).into(),
+        );
       }
     }
     let cur_priority = op.priority;

@@ -58,6 +58,7 @@ pub enum KeywordType {
   Undefined,
   Break,
   Continue,
+  PipeTopic,
   Other(&'static Vec<Byte>),
 }
 
