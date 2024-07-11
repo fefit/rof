@@ -88,6 +88,7 @@ lazy_static! {
 pub struct ExprOptions {
   pub no_assign: bool,
   pub strict_equal: bool,
+  pub no_conditional: bool,
 }
 
 /**
@@ -328,14 +329,18 @@ impl<'s> Expr<'s> {
   #[inline]
   fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
     // judge operator
-    // not allowed assign
+    // not allowed assignment
     if op.assign && self.options.no_assign {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
-    // must use strict equal
+    // not allowed non strict equal
     if self.options.strict_equal
       && matches!(op.otype, OperatorType::Equality | OperatorType::Inequality)
     {
+      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+    }
+    // not allowed conditional operator
+    if self.options.no_conditional && matches!(op.otype, OperatorType::Conditional) {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     let op_idx = self.cache_idx.expect("operator index must set");
