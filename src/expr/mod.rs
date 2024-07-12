@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use lazy_static::lazy_static;
+use typed::{Keyword, KeywordType};
 
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
@@ -320,6 +321,14 @@ impl<'s> Expr<'s> {
     if matches!(op.otype, OperatorType::Remainder) {
       if let Some(pipe_op) = self.get_pipeline_op_token() {
         pipe_op.has_topic = true;
+        let end_idx = self.cur_idx;
+        self.after_operand = true;
+        self.queue.push(TypedExpr::Keyword(Keyword {
+          start_idx: end_idx - 1,
+          end_idx,
+          r#type: KeywordType::PipeTopic,
+        }));
+        self.jump_initial_match();
         return true;
       }
     }
@@ -384,6 +393,10 @@ impl<'s> Expr<'s> {
     } else {
       // after binary operator, only allow unary operators
       if !op.unary {
+        // fix pipeline topic
+        if self.is_fixed_remainder_op_topic(op) {
+          return Ok(());
+        }
         return Err(
           ExprParseError::UnexpectedOperator(String::from("binary operator after")).into(),
         );
@@ -539,6 +552,15 @@ impl<'s> Expr<'s> {
           }
           op_type => {
             if output_count >= 2 {
+              // judge if pipeline opeartor
+              if matches!(op_type, OperatorType::Pipeline) && !op_token.has_topic {
+                return Err(
+                  ExprParseError::UnexpectedOperator(String::from(
+                    "the pipeline operator must have one topic.",
+                  ))
+                  .into(),
+                );
+              }
               let mut operands = self.queue.split_off(output_count - 2);
               let right_expr = operands.pop().unwrap();
               let left_expr = operands.pop().unwrap();

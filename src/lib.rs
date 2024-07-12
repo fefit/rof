@@ -1,12 +1,11 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::Ok;
-use binding::value::Value;
 use tmpl::node::Template;
 use types::{ByteList, GenResult};
 
-pub mod binding;
 pub mod constants;
+pub mod context;
 pub mod error;
 pub mod expr;
 pub mod tmpl;
@@ -33,12 +32,5 @@ impl<'s> Rof<'s> {
       config,
       ..Default::default()
     }
-  }
-  /// Render a template
-  pub async fn render<P: Into<PathBuf>, D: Into<Value<'s>>>(
-    tmpl_path: P,
-    data: D,
-  ) -> GenResult<ByteList> {
-    Ok(b"".to_vec())
   }
 }
