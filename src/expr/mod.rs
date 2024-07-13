@@ -14,6 +14,7 @@ use self::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
+  context::value::Value,
   error::ExprParseError,
   types::{Byte, GenResult},
 };
@@ -603,8 +604,12 @@ impl<'s> Expr<'s> {
                     // ?. or ., keywords are allowed to used for object field
                     if !matches!(
                       right_expr,
-                      TypedExpr::Ident(_) | TypedExpr::Keyword(_) | TypedExpr::Bool(_)
+                      TypedExpr::Ident(_)
+                        | TypedExpr::Keyword(_)
+                        | TypedExpr::Bool(_)
+                        | TypedExpr::Fn(_)
                     ) {
+                      println!("right_expr:{:?}", right_expr);
                       return Err(
                         ExprParseError::UnexpectedToken(String::from("must ident")).into(),
                       );
