@@ -1,4 +1,7 @@
-use crate::types::{Byte, CowByteList};
+use crate::{
+  context::value::Value,
+  types::{Byte, CowByteList},
+};
 
 use super::{
   op::Operator,
@@ -20,6 +23,9 @@ pub struct Identifier<'s> {
  */
 pub type StringLiteral<'s> = StringToken<'s>;
 
+// impl<'s> From<StringLiteral<'s>> for Value {
+//   fn from(value: StringLiteral<'s>) -> Self {}
+// }
 /**
  * Template string literal
  */
@@ -161,8 +167,8 @@ impl<'s> TypedExpr<'s> {
     use TypedExpr::*;
     match self {
       Ident(ident) => ident.start_idx,
-      String(str) => str.start_idx,
-      TemplateString(tmp_str) => tmp_str.start_idx,
+      String(str_lit) => str_lit.start_idx,
+      TemplateString(tmp_str_lit) => tmp_str_lit.start_idx,
       Number(num) => num.start_idx,
       Bool(boolean) => boolean.start_idx,
       Keyword(kw) => kw.start_idx,
@@ -178,4 +184,10 @@ impl<'s> TypedExpr<'s> {
       Groups(gs) => gs.groups[0].start_index(),
     }
   }
+
+  // pub fn exec(&self, value: &mut Value) -> Value {
+  //   match self {
+  //     TypedExpr::String(str_lit) => Value::String(),
+  //   }
+  // }
 }

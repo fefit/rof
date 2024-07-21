@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+
+use crate::expr::typed::TypedExpr;
 pub enum Value {
   Bool(bool),
   Int(i64),
@@ -111,4 +113,3 @@ impl<T: Into<Value>> From<HashMap<String, T>> for Value {
   }
 }
 
-pub struct JsString {}

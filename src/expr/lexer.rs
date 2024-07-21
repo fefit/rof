@@ -1,5 +1,5 @@
 use super::{
-  token::{IdentifierToken, NumberToken, SpacesToken, StringToken, Token},
+  token::{EscapeCharacter, IdentifierToken, NumberToken, SpacesToken, StringToken, Token},
   Expr,
 };
 use crate::{
@@ -33,8 +33,12 @@ pub const SMR_JUDGE_INITIAL: u8 = SMR_STR_JUDGE;
 // string token
 const SMR_STR_PROCESS: u8 = 11;
 const SMR_STR_TRANSLATE: u8 = 12;
-const SMR_TEM_STR_PROCESS: u8 = 13;
-const SMR_TEM_STR_EXPR: u8 = 14;
+const SMR_STR_ESC_HEX: u8 = 13;
+const SMR_STR_UNI_TYPE_CHECK: u8 = 14;
+const SMR_STR_UNICODE_NORMAL: u8 = 15;
+const SMR_STR_UNICODE_AWARE: u8 = 16;
+const SMR_TEM_STR_PROCESS: u8 = 18;
+const SMR_TEM_STR_EXPR: u8 = 19;
 // number token
 const SMR_NUM_PROCESS: u8 = 21;
 const SMR_NUM_ZERO_BEGIN: u8 = 22;
@@ -83,6 +87,7 @@ lazy_static! {
     // return
     handles
   };
+
   pub static ref LEXER_HANDLES: HashMap<u8, StateMachineRunner> = {
     let mut handles: HashMap<u8, StateMachineRunner> = HashMap::with_capacity(30);
     // @judge if string literal
@@ -279,7 +284,7 @@ lazy_static! {
       }
       Ok(())
     }));
-    handles.insert(SMR_STR_TRANSLATE, Box::new(|expr: &mut Expr, _, _|{
+    handles.insert(SMR_STR_TRANSLATE, Box::new(|expr: &mut Expr, code:&[Byte], token: &mut Token|{
       match expr.cache_idx{
         Some(idx) => {
           if idx == 1{
@@ -291,18 +296,38 @@ lazy_static! {
           }
         }
         None => {
-          if (expr.cur_byte >> 3) == 0b11110{
+          let cur_byte = expr.cur_byte;
+          if (cur_byte >> 3) == 0b11110{
             // 4 bytes character
             expr.cache_idx = Some(3);
-          } else if (expr.cur_byte >> 4) == 0b1110 {
+          } else if (cur_byte >> 4) == 0b1110 {
             // 3 bytes character
             expr.cache_idx = Some(2);
-          } else if (expr.cur_byte >> 5) == 0b110{
+          } else if (cur_byte >> 5) == 0b110{
             // 2 bytes character
             expr.cache_idx = Some(1);
-          } else if expr.cur_byte >> 7 == 0{
+          } else if cur_byte >> 7 == 0{
             // ascii character
-            expr.smr_idx = expr.smr_cache_idx;
+            let cur_idx = expr.cur_idx;
+            let next_idx = cur_idx + 1;
+            match cur_byte{
+              b'n' | b'r' | b't' | b'v' | b'f'  | b'b' | b'0' => {
+                expr.add_content_to_token(code, token, cur_idx, next_idx, Some(EscapeCharacter::Char as u8))?;
+                expr.smr_idx = expr.smr_cache_idx;
+                expr.mark_idx = next_idx;
+              },
+              b'x' => {
+                expr.smr_idx = SMR_STR_ESC_HEX;
+                expr.mark_idx = next_idx;
+                expr.cache_idx = Some(1);
+              },
+              b'u' => {
+                expr.smr_idx = SMR_STR_UNI_TYPE_CHECK;
+              }
+              _ => {
+                expr.smr_idx = expr.smr_cache_idx;
+              }
+            };
           } else {
             // wrong utf8
             return Err(ExprParseError::WrontUtf8Character.into());
@@ -311,6 +336,72 @@ lazy_static! {
       };
       Ok(())
     }));
+    handles.insert(SMR_STR_ESC_HEX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+        let cur_byte = expr.cur_byte;
+        if cur_byte.is_ascii_hexdigit(){
+          if expr.cache_idx.is_some(){
+            expr.cache_idx = None;
+          } else {
+            let next_idx = expr.cur_idx + 1;
+            expr.add_content_to_token(code, token, expr.mark_idx, next_idx, Some(EscapeCharacter::Hex as u8))?;
+            expr.smr_idx = expr.smr_cache_idx;
+            expr.mark_idx = next_idx;
+          }
+          return Ok(());
+        }
+        Err(ExprParseError::InvalidStringEscapeSequence.into())
+      })
+    );
+    handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
+        let cur_byte = expr.cur_byte;
+        if cur_byte == b'{'{
+          expr.mark_idx = expr.cur_idx + 1;
+          expr.smr_idx = SMR_STR_UNICODE_AWARE;
+        } else if cur_byte.is_ascii_hexdigit(){
+          expr.mark_idx = expr.cur_idx;
+          expr.smr_idx = SMR_STR_UNICODE_NORMAL;
+        } else {
+          return Err(ExprParseError::InvalidStringEscapeSequence.into());
+        }
+        Ok(())
+      })
+    );
+    handles.insert(SMR_STR_UNICODE_NORMAL, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+        let cur_byte = expr.cur_byte;
+        if cur_byte.is_ascii_hexdigit(){
+          let mark_idx = expr.mark_idx;
+          let cur_idx = expr.cur_idx;
+          let idx = cur_idx - mark_idx;
+          if idx == 3 {
+            let next_idx = cur_idx + 1;
+            expr.add_content_to_token(code, token, mark_idx, next_idx, Some(EscapeCharacter::Unicode as u8))?;
+            expr.mark_idx = next_idx;
+            expr.smr_idx = expr.smr_cache_idx;
+          }
+          Ok(())
+        } else {
+          Err(ExprParseError::InvalidStringEscapeSequence.into())
+        }
+      })
+    );
+    handles.insert(SMR_STR_UNICODE_AWARE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+        let cur_byte = expr.cur_byte;
+        let mark_idx = expr.mark_idx;
+        let cur_idx = expr.cur_idx;
+        if cur_byte.is_ascii_hexdigit(){
+          if cur_idx - mark_idx > 5 {
+            return Err(ExprParseError::InvalidStringEscapeSequence.into());
+          }
+        } else if cur_byte == b'}'{
+          expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(EscapeCharacter::Unicode as u8))?;
+          expr.mark_idx = cur_idx + 1;
+          expr.smr_idx = expr.smr_cache_idx;
+        } else {
+          return Err(ExprParseError::InvalidStringEscapeSequence.into());
+        }
+        Ok(())
+      })
+    );
     /* template string */
     handles.insert(SMR_TEM_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       if expr.cur_byte == b'`'{

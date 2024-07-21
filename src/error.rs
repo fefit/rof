@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum ExprParseError {
   #[error("wrong utf8 charcter")]
   WrontUtf8Character,
+  #[error("")]
+  InvalidStringEscapeSequence,
   #[error("invalid number {0}")]
   InvalidNumberDigits(String),
   #[error("unrecognized {0}")]

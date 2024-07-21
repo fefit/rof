@@ -11,6 +11,7 @@ use crate::{
   utils::digits_to_number,
 };
 use anyhow::Ok;
+use num_enum::TryFromPrimitive;
 use std::{borrow::Cow, fmt::Debug};
 
 pub enum TokenType {
@@ -306,7 +307,18 @@ pub struct StringToken<'s> {
   pub start_idx: usize,
   pub end_idx: usize,
   pub quote: Byte,
-  pub segments: Vec<CowByteList<'s>>,
+  pub segments: Vec<(EscapeCharacter, CowByteList<'s>)>,
+}
+
+#[derive(Debug, Default, TryFromPrimitive)]
+#[repr(u8)]
+pub enum EscapeCharacter {
+  #[default]
+  None,
+  Char,
+  Hex,
+  Unicode,
+  AwareUnicode,
 }
 
 impl<'s> IToken<'s> for StringToken<'s> {
@@ -319,9 +331,14 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn has_end_symbol(&self) -> bool {
     true
   }
-  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+  fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
-      self.segments.push(Cow::Borrowed(bytes));
+      self.segments.push((
+        escape_type
+          .map(|esc| EscapeCharacter::try_from(esc).unwrap())
+          .unwrap_or(EscapeCharacter::None),
+        Cow::Borrowed(bytes),
+      ));
     }
     Ok(())
   }

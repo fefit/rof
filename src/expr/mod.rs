@@ -212,12 +212,13 @@ impl<'s> Expr<'s> {
     end_idx: usize,
     content_type: Option<u8>,
   ) -> GenResult<()> {
-    let content = if start_idx != end_idx {
-      &code[start_idx..end_idx]
-    } else {
-      &[]
+    if start_idx != end_idx {
+      token.add_content(
+        LexicalContent::Bytes(&code[start_idx..end_idx]),
+        content_type,
+      )?;
     };
-    token.add_content(LexicalContent::Bytes(content), content_type)
+    Ok(())
   }
 
   // process current byte
