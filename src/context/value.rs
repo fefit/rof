@@ -1,6 +1,8 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt::Debug};
 
-use crate::expr::typed::TypedExpr;
+use crate::expr::typed::{Keyword, KeywordType, TypedExpr};
+
+use super::Context;
 
 #[derive(Debug, Default)]
 pub enum Value {
@@ -14,6 +16,26 @@ pub enum Value {
   String(String),
   Array(Vec<Value>),
   Object(HashMap<String, Value>),
+  Keyword(KeywordType),
+  Identifier(DynValueGetter),
+  FuncCall(DynFuncCall),
+}
+
+// dynamic value
+pub struct DynValueGetter(Box<dyn for<'a> FnMut(&'a mut Context) -> &'a mut Value>);
+
+impl Debug for DynValueGetter {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "fn")
+  }
+}
+
+pub struct DynFuncCall(Box<dyn for<'a> FnMut(&'a [&Value]) -> &'a mut Value>);
+
+impl Debug for DynFuncCall {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "func call")
+  }
 }
 
 // bool

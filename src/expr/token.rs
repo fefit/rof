@@ -357,7 +357,7 @@ impl<'s> IToken<'s> for StringToken<'s> {
 pub struct TemplateStringToken<'s> {
   pub start_idx: usize,
   pub end_idx: usize,
-  pub segments: Vec<CowByteList<'s>>,
+  pub segments: Vec<(EscapeCharacter, CowByteList<'s>)>,
   pub exprs: Vec<(usize, Expr<'s>)>,
 }
 
@@ -371,9 +371,14 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn has_end_symbol(&self) -> bool {
     true
   }
-  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+  fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     match content {
-      LexicalContent::Bytes(bytes) => self.segments.push(Cow::Borrowed(bytes)),
+      LexicalContent::Bytes(bytes) => self.segments.push((
+        escape_type
+          .map(|esc| EscapeCharacter::try_from(esc).unwrap())
+          .unwrap_or(EscapeCharacter::None),
+        Cow::Borrowed(bytes),
+      )),
       LexicalContent::Expression(expr) => self.exprs.push((self.segments.len(), expr)),
     };
     Ok(())

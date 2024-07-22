@@ -187,15 +187,13 @@ impl<'s> TypedExpr<'s> {
   }
 }
 
-pub type ExprExecHandle = Box<dyn FnMut(&mut Context) -> Value>;
-
-impl<'s> From<TypedExpr<'s>> for ExprExecHandle {
+impl<'s> From<TypedExpr<'s>> for Value {
   fn from(typed_expr: TypedExpr<'s>) -> Self {
     match typed_expr {
-      TypedExpr::Bool(bl) => Box::new(move |_: &mut Context| Value::Bool(bl.value)),
+      TypedExpr::Bool(bl) => Value::Bool(bl.value),
       TypedExpr::Number(num_lit) => match num_lit.value {
-        NumberValue::Float(num) => Box::new(move |_: &mut Context| Value::Float(num)),
-        NumberValue::Int(num) => Box::new(move |_: &mut Context| Value::Int(num)),
+        NumberValue::Float(num) => Value::Float(num),
+        NumberValue::Int(num) => Value::Int(num),
       },
       TypedExpr::String(str_lit) => {
         let mut cur_str = String::from("");
@@ -218,24 +216,22 @@ impl<'s> From<TypedExpr<'s>> for ExprExecHandle {
               cur_str.push(ch);
             }
             EscapeCharacter::Hex => {
-              let ch = (bytes[0] << 4) + bytes[1];
+              let ch = (byte_to_number(bytes[0]) << 4) + byte_to_number(bytes[1]);
               cur_str.push(ch as char);
             }
             EscapeCharacter::Unicode | EscapeCharacter::AwareUnicode => {
               let mut ch: u32 = 0;
-              let mut sl = bytes.len() - 1;
-              for &byte in bytes.iter() {
+              for (index, &byte) in bytes.iter().rev().enumerate() {
                 let v = byte_to_number(byte) as u32;
-                ch += v << sl;
-                sl -= 1;
+                ch += v << (4 * index);
               }
               cur_str.push(char::from_u32(ch).unwrap());
             }
           };
         }
-        Box::new(move |_: &mut Context| Value::String(cur_str.clone()))
+        Value::String(cur_str)
       }
-      _ => Box::new(|_: &mut Context| Value::Undefined),
+      _ => Value::Undefined,
     }
   }
 }
