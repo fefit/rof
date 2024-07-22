@@ -9,7 +9,7 @@ pub fn is_identifier(byte: Byte) -> bool {
 }
 
 #[inline]
-fn byte_to_number(byte: Byte) -> u8 {
+pub fn byte_to_number(byte: Byte) -> u8 {
 	match byte {
 		b'0'..=b'9' => byte - 48,
 		b'a'..=b'f' => byte - 87, // - 97 + 10

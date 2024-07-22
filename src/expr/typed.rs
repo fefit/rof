@@ -1,11 +1,12 @@
 use crate::{
-  context::value::Value,
+  context::{value::Value, Context},
   types::{Byte, CowByteList},
+  utils::byte_to_number,
 };
 
 use super::{
   op::Operator,
-  token::{StringToken, TemplateStringToken},
+  token::{EscapeCharacter, StringToken, TemplateStringToken},
 };
 
 /**
@@ -184,10 +185,57 @@ impl<'s> TypedExpr<'s> {
       Groups(gs) => gs.groups[0].start_index(),
     }
   }
+}
 
-  // pub fn exec(&self, value: &mut Value) -> Value {
-  //   match self {
-  //     TypedExpr::String(str_lit) => Value::String(),
-  //   }
-  // }
+pub type ExprExecHandle = Box<dyn FnMut(&mut Context) -> Value>;
+
+impl<'s> From<TypedExpr<'s>> for ExprExecHandle {
+  fn from(typed_expr: TypedExpr<'s>) -> Self {
+    match typed_expr {
+      TypedExpr::Bool(bl) => Box::new(move |_: &mut Context| Value::Bool(bl.value)),
+      TypedExpr::Number(num_lit) => match num_lit.value {
+        NumberValue::Float(num) => Box::new(move |_: &mut Context| Value::Float(num)),
+        NumberValue::Int(num) => Box::new(move |_: &mut Context| Value::Int(num)),
+      },
+      TypedExpr::String(str_lit) => {
+        let mut cur_str = String::from("");
+        for (esc_type, bytes) in &str_lit.segments {
+          match esc_type {
+            EscapeCharacter::None => {
+              cur_str.push_str(std::str::from_utf8(bytes).unwrap());
+            }
+            EscapeCharacter::Char => {
+              let ch = match bytes[0] {
+                b'n' => '\n',
+                b'r' => '\r',
+                b't' => '\t',
+                b'0' => '\0',
+                b'v' => '\u{000b}',
+                b'f' => '\u{000c}',
+                b'b' => '\u{0008}',
+                _ => unreachable!(),
+              };
+              cur_str.push(ch);
+            }
+            EscapeCharacter::Hex => {
+              let ch = (bytes[0] << 4) + bytes[1];
+              cur_str.push(ch as char);
+            }
+            EscapeCharacter::Unicode | EscapeCharacter::AwareUnicode => {
+              let mut ch: u32 = 0;
+              let mut sl = bytes.len() - 1;
+              for &byte in bytes.iter() {
+                let v = byte_to_number(byte) as u32;
+                ch += v << sl;
+                sl -= 1;
+              }
+              cur_str.push(char::from_u32(ch).unwrap());
+            }
+          };
+        }
+        Box::new(move |_: &mut Context| Value::String(cur_str.clone()))
+      }
+      _ => Box::new(|_: &mut Context| Value::Undefined),
+    }
+  }
 }

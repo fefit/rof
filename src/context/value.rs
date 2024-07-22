@@ -1,7 +1,12 @@
 use std::collections::HashMap;
 
 use crate::expr::typed::TypedExpr;
+
+#[derive(Debug, Default)]
 pub enum Value {
+  #[default]
+  Undefined,
+  Null,
   Bool(bool),
   Int(i64),
   UnInt(u64),
@@ -112,4 +117,3 @@ impl<T: Into<Value>> From<HashMap<String, T>> for Value {
     Value::Object(value.into_iter().map(|v| (v.0, v.1.into())).collect())
   }
 }
-
