@@ -18,6 +18,14 @@ pub enum Value {
   Keyword(KeywordType),
 }
 
+pub type RcRefValue = Rc<RefCell<Value>>;
+
+impl From<Value> for RcRefValue {
+  fn from(value: Value) -> Self {
+    Rc::new(RefCell::new(value))
+  }
+}
+
 impl ToString for Value {
   fn to_string(&self) -> String {
     match self {
@@ -38,8 +46,30 @@ impl ToString for Value {
 }
 
 impl Value {
-  pub fn get(&self, key: &str) -> Option<Rc<RefCell<Value>>> {
-    None
+  pub fn get(&self, key: &Value) -> Option<Rc<RefCell<Value>>> {
+    match self {
+      Value::Object(obj) => {
+        let key = key.to_string();
+        obj.get(&key).cloned()
+      }
+      Value::Array(arr) => match key {
+        &Value::Int(index) => {
+          if index >= 0 {
+            arr.get(index as usize).cloned()
+          } else {
+            None
+          }
+        }
+        _ => None,
+      },
+      _ => None,
+    }
+  }
+  pub fn is_undefined(&self) -> bool {
+    matches!(self, Value::Undefined)
+  }
+  pub fn is_nullish(&self) -> bool {
+    matches!(self, Value::Undefined | Value::Null)
   }
 }
 

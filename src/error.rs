@@ -18,4 +18,6 @@ pub enum ExprParseError {
   UnexpectedToken(String),
   #[error("")]
   UnclosedToken,
+  #[error("invalid function call")]
+  InvalidFunctionCall,
 }

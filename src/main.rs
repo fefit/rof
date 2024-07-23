@@ -11,7 +11,7 @@ use rof::{
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#"test["a"]"#;
+  let sen = r#"test.a?.b"#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);

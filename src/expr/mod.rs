@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use anyhow::Ok;
 use lazy_static::lazy_static;
 use typed::{Keyword, KeywordType};
 
@@ -65,8 +66,20 @@ lazy_static! {
       if op.pair {
         return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
       }
-      // pop all operators
+      // pop all operators until '['
       Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
+    })
+  };
+  // '(' function call operator
+  static ref OP_FUNCTION_CALL_POP_HANDLE: OpStackPopHandle = {
+    let func_call_op_priority = OP_PAREN_FNCALL.priority;
+    Box::new(move |op: &Operator|{
+      // stop on pair operator
+      if op.pair {
+        return Ok(false);
+      }
+      // until operator's priority less than or equal
+      Ok(func_call_op_priority <= op.priority)
     })
   };
   // ':' conditional operator
@@ -81,7 +94,7 @@ lazy_static! {
         return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
       }
       // until operator's priority less than or equal
-      Ok(op.priority > OP_COLON_PRIORITY)
+      Ok(OP_COLON_PRIORITY <= op.priority)
     })
   };
 }
@@ -231,10 +244,17 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
-    let op: &'static Operator = if self.after_operand {
+    let op: &Operator = if self.after_operand {
       // should be function call
+      if !self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false)?
+        && !self.op_token_stack.is_empty()
+      {
+        return Err(ExprParseError::InvalidFunctionCall.into());
+      }
       &OP_PAREN_FNCALL
     } else {
+      // group operator
+      // has the highest oprand priority
       &OP_PAREN_GROUP
     };
     self
@@ -603,21 +623,26 @@ impl<'s> Expr<'s> {
                   let is_optional_chaining = matches!(op_type, OperatorType::OptionalChaining);
                   if is_optional_chaining || matches!(op_type, OperatorType::MemberAccess) {
                     // ?. or ., keywords are allowed to used for object field
-                    if !matches!(
-                      right_expr,
-                      TypedExpr::Ident(_)
-                        | TypedExpr::Keyword(_)
-                        | TypedExpr::Bool(_)
-                        | TypedExpr::Fn(_)
-                    ) {
-                      println!("right_expr:{:?}", right_expr);
-                      return Err(
-                        ExprParseError::UnexpectedToken(String::from("must ident")).into(),
-                      );
-                    }
+                    let key = match right_expr {
+                      TypedExpr::Ident(ident) => ident.to_string(),
+                      TypedExpr::Keyword(kw) => {
+                        if matches!(kw.r#type, KeywordType::PipeTopic) {
+                          return Err(
+                            ExprParseError::UnexpectedToken(String::from("must ident")).into(),
+                          );
+                        }
+                        kw.r#type.to_string()
+                      }
+                      TypedExpr::Bool(bl) => bl.to_string(),
+                      _ => {
+                        return Err(
+                          ExprParseError::UnexpectedToken(String::from("must ident")).into(),
+                        );
+                      }
+                    };
                     TypedExpr::Object(ObjectVisitor {
                       object: Box::new(left_expr),
-                      key: Box::new(right_expr),
+                      key,
                       optional: is_optional_chaining,
                     })
                   } else {

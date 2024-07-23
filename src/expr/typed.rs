@@ -1,11 +1,12 @@
 use std::{
   cell::{Ref, RefCell},
+  collections::HashMap,
   rc::Rc,
 };
 
 use crate::{
   context::{
-    value::{ContextValueExecutor, Value},
+    value::{ContextValueExecutor, RcRefValue, Value},
     Context,
   },
   types::{Byte, CowByteList},
@@ -27,6 +28,11 @@ pub struct Identifier<'s> {
   pub end_idx: usize,
 }
 
+impl<'s> ToString for Identifier<'s> {
+  fn to_string(&self) -> String {
+    std::str::from_utf8(&self.value).unwrap().to_string()
+  }
+}
 /**
  * String literal
  */
@@ -64,6 +70,11 @@ pub struct BooleanLiteral {
   pub end_idx: usize,
 }
 
+impl ToString for BooleanLiteral {
+  fn to_string(&self) -> String {
+    String::from(if self.value { "true" } else { "false" })
+  }
+}
 /**
  * Keyword
  */
@@ -77,6 +88,20 @@ pub enum KeywordType {
   Other(&'static Vec<Byte>),
 }
 
+impl ToString for KeywordType {
+  fn to_string(&self) -> String {
+    let value = match self {
+      KeywordType::Break => "break",
+      KeywordType::Undefined => "undefined",
+      KeywordType::Null => "null",
+      KeywordType::Break => "break",
+      KeywordType::Continue => "continue",
+      KeywordType::Other(bytes) => std::str::from_utf8(bytes).unwrap(),
+      KeywordType::PipeTopic => unimplemented!(""),
+    };
+    String::from(value)
+  }
+}
 #[derive(Debug)]
 pub struct Keyword {
   pub r#type: KeywordType,
@@ -100,7 +125,7 @@ pub struct MemberVisitor<'s> {
 pub struct ObjectVisitor<'s> {
   pub optional: bool,
   pub object: Box<TypedExpr<'s>>,
-  pub key: Box<TypedExpr<'s>>,
+  pub key: String,
 }
 
 /**
@@ -212,7 +237,7 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
           NumberValue::Float(num) => Value::Float(num),
           NumberValue::Int(num) => Value::Int(num),
         };
-        let value = Rc::new(RefCell::new(value));
+        let value: RcRefValue = value.into();
         Box::new(move |_| value.clone())
       }
       TypedExpr::String(str_lit) => {
@@ -265,12 +290,12 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
           Rc::new(RefCell::new(Value::String(result)))
         })
       }
-      // TypedExpr::Keyword(kw) => match kw.r#type {
-      //   KeywordType::Undefined => Box::new(|_| Value::Undefined),
-      //   KeywordType::Null => Box::new(|_| Value::Null),
-      //   kw_type => Box::new(move |_| Value::Keyword(kw_type.clone())),
-      // },
-      // TypedExpr::Assign(_) => Box::new(|_| Value::String(String::from(""))),
+      TypedExpr::Keyword(kw) => match kw.r#type {
+        KeywordType::Undefined => Box::new(|_| Value::Undefined.into()),
+        KeywordType::Null => Box::new(|_| Value::Null.into()),
+        kw_type => Box::new(move |_| Value::Keyword(kw_type.clone()).into()),
+      },
+      TypedExpr::Assign(_) => Box::new(|ctx: &mut Context| Value::String(String::from("")).into()),
       TypedExpr::Groups(group_exprs) => {
         let mut executors = group_exprs
           .groups
@@ -278,7 +303,7 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
           .map(|expr| expr.into())
           .collect::<Vec<ContextValueExecutor>>();
         Box::new(move |ctx: &mut Context| {
-          let mut value = Rc::new(RefCell::new(Value::Undefined));
+          let mut value = Value::Undefined.into();
           for handle in executors.iter_mut() {
             value = handle(ctx);
           }
@@ -290,10 +315,9 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
         let mut key_handle = ContextValueExecutor::from(*mem_vis.key);
         Box::new(move |ctx: &mut Context| {
           let obj = obj_handle(ctx);
-          let key = key_handle(ctx).borrow().to_string();
-          let value = obj.borrow().get(&key);
-          println!("查询obj===>{key}{obj:?}");
-          value.unwrap_or(Rc::new(RefCell::new(Value::Undefined)))
+          let key = key_handle(ctx);
+          let value = obj.borrow().get(&key.borrow());
+          value.unwrap_or(Value::Undefined.into())
         })
       }
       TypedExpr::Ident(ident) => {
@@ -302,12 +326,29 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
           if let Some(value) = ctx.get(&name) {
             value
           } else {
-            Rc::new(RefCell::new(Value::Undefined))
+            Value::Undefined.into()
+          }
+        })
+      }
+      TypedExpr::Object(obj_vis) => {
+        let mut obj_handle = ContextValueExecutor::from(*obj_vis.object);
+        let key = Value::String(obj_vis.key);
+        let is_optional = obj_vis.optional;
+        Box::new(move |ctx: &mut Context| {
+          let obj = obj_handle(ctx);
+          if is_optional {
+            if obj.borrow().is_nullish() {
+              Value::Undefined.into()
+            } else {
+              obj.borrow().get(&key).unwrap_or(Value::Undefined.into())
+            }
+          } else {
+            obj.borrow().get(&key).unwrap()
           }
         })
       }
       _ => {
-        let value = Rc::new(RefCell::new(Value::Undefined));
+        let value: RcRefValue = Value::Undefined.into();
         Box::new(move |_| value.clone())
       }
     }
