@@ -1,34 +1,50 @@
-use std::{collections::HashMap, fmt::Debug};
+use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
 
 use crate::expr::typed::{Keyword, KeywordType, TypedExpr};
 
 use super::Context;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub enum Value {
   #[default]
   Undefined,
   Null,
   Bool(bool),
   Int(i64),
-  UnInt(u64),
   Float(f64),
   String(String),
-  Array(Vec<Value>),
-  Object(HashMap<String, Value>),
+  Array(Vec<Rc<RefCell<Value>>>),
+  Object(HashMap<String, Rc<RefCell<Value>>>),
   Keyword(KeywordType),
-  Identifier(DynValueGetter),
-  FuncCall(DynFuncCall),
+}
+
+impl ToString for Value {
+  fn to_string(&self) -> String {
+    match self {
+      Value::Undefined => String::from("undefined"),
+      Value::Null => String::from("null"),
+      Value::Bool(bl) => bl.to_string(),
+      Value::Int(num) => num.to_string(),
+      Value::Float(num) => num.to_string(),
+      Value::String(str) => str.clone(),
+      Value::Array(arr) => arr
+        .iter()
+        .map(|item| item.borrow().to_string())
+        .collect::<String>(),
+      Value::Object(obj) => String::from("[object Object]"),
+      Value::Keyword(kw) => String::from(""),
+    }
+  }
+}
+
+impl Value {
+  pub fn get(&self, key: &str) -> Option<Rc<RefCell<Value>>> {
+    None
+  }
 }
 
 // dynamic value
-pub struct DynValueGetter(Box<dyn for<'a> FnMut(&'a mut Context) -> &'a mut Value>);
-
-impl Debug for DynValueGetter {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "fn")
-  }
-}
+pub type ContextValueExecutor = Box<dyn for<'a> FnMut(&'a mut Context) -> Rc<RefCell<Value>>>;
 
 pub struct DynFuncCall(Box<dyn for<'a> FnMut(&'a [&Value]) -> &'a mut Value>);
 
@@ -79,31 +95,31 @@ impl From<isize> for Value {
 // u8,u16,u32,u64,usize
 impl From<u8> for Value {
   fn from(val: u8) -> Self {
-    Value::UnInt(val as u64)
+    Value::Int(val as i64)
   }
 }
 
 impl From<u16> for Value {
   fn from(val: u16) -> Self {
-    Value::UnInt(val as u64)
+    Value::Int(val as i64)
   }
 }
 
 impl From<u32> for Value {
   fn from(val: u32) -> Self {
-    Value::UnInt(val as u64)
+    Value::Int(val as i64)
   }
 }
 
 impl From<u64> for Value {
   fn from(val: u64) -> Self {
-    Value::UnInt(val)
+    Value::Int(val as i64)
   }
 }
 
 impl From<usize> for Value {
   fn from(val: usize) -> Self {
-    Value::UnInt(val as u64)
+    Value::Int(val as i64)
   }
 }
 
@@ -123,19 +139,34 @@ impl From<&str> for Value {
 // array
 impl<T: Into<Value>> From<Vec<T>> for Value {
   fn from(value: Vec<T>) -> Self {
-    Value::Array(value.into_iter().map(|v| v.into()).collect())
+    Value::Array(
+      value
+        .into_iter()
+        .map(|v| Rc::new(RefCell::new(v.into())))
+        .collect(),
+    )
   }
 }
 
 impl<T: Into<Value> + Clone> From<&[T]> for Value {
   fn from(value: &[T]) -> Self {
-    Value::Array(value.iter().map(|v| v.clone().into()).collect())
+    Value::Array(
+      value
+        .iter()
+        .map(|v| Rc::new(RefCell::new(v.clone().into())))
+        .collect(),
+    )
   }
 }
 
 // object
 impl<T: Into<Value>> From<HashMap<String, T>> for Value {
   fn from(value: HashMap<String, T>) -> Self {
-    Value::Object(value.into_iter().map(|v| (v.0, v.1.into())).collect())
+    Value::Object(
+      value
+        .into_iter()
+        .map(|v| (v.0, Rc::new(RefCell::new(v.1.into()))))
+        .collect(),
+    )
   }
 }

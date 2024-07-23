@@ -667,4 +667,8 @@ impl<'s> Expr<'s> {
     }
     Ok(())
   }
+
+  pub fn typed(mut self) -> GenResult<TypedExpr<'s>> {
+    Ok(self.queue.remove(0))
+  }
 }

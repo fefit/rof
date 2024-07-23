@@ -456,10 +456,11 @@ lazy_static! {
           // check if the end of the template string literal
           nest_expr.end(code, nest_token)?;
           // set the expr in template string
-          let cur_expr = std::mem::take(&mut expr.nest_expr).unwrap().0;
-          token.add_content(LexicalContent::Expression(*cur_expr), None)?;
+          let cur_expr = std::mem::take(&mut expr.nest_expr).unwrap().0.typed()?;
+          token.add_content(LexicalContent::Expression(cur_expr), None)?;
           // continue the template string parsing
           expr.smr_idx = SMR_TEM_STR_PROCESS;
+          expr.mark_idx = expr.cur_idx + 1;
         }
         // return
         return Ok(());

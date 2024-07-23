@@ -1,12 +1,20 @@
+use std::{
+  cell::{Ref, RefCell},
+  rc::Rc,
+};
+
 use crate::{
-  context::{value::Value, Context},
+  context::{
+    value::{ContextValueExecutor, Value},
+    Context,
+  },
   types::{Byte, CowByteList},
   utils::byte_to_number,
 };
 
 use super::{
   op::Operator,
-  token::{EscapeCharacter, StringToken, TemplateStringToken},
+  token::{set_escape_bytes_value, EscapeCharacter, StringToken, TemplateStringToken},
 };
 
 /**
@@ -59,7 +67,7 @@ pub struct BooleanLiteral {
 /**
  * Keyword
  */
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum KeywordType {
   Null,
   Undefined,
@@ -187,51 +195,121 @@ impl<'s> TypedExpr<'s> {
   }
 }
 
-impl<'s> From<TypedExpr<'s>> for Value {
+enum TemplateStringSegment {
+  Raw(String),
+  Dynamic(ContextValueExecutor),
+}
+
+impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
   fn from(typed_expr: TypedExpr<'s>) -> Self {
     match typed_expr {
-      TypedExpr::Bool(bl) => Value::Bool(bl.value),
-      TypedExpr::Number(num_lit) => match num_lit.value {
-        NumberValue::Float(num) => Value::Float(num),
-        NumberValue::Int(num) => Value::Int(num),
-      },
+      TypedExpr::Bool(bl) => {
+        let value = Rc::new(RefCell::new(Value::Bool(bl.value)));
+        Box::new(move |_| value.clone())
+      }
+      TypedExpr::Number(num_lit) => {
+        let value = match num_lit.value {
+          NumberValue::Float(num) => Value::Float(num),
+          NumberValue::Int(num) => Value::Int(num),
+        };
+        let value = Rc::new(RefCell::new(value));
+        Box::new(move |_| value.clone())
+      }
       TypedExpr::String(str_lit) => {
         let mut cur_str = String::from("");
-        for (esc_type, bytes) in &str_lit.segments {
-          match esc_type {
-            EscapeCharacter::None => {
-              cur_str.push_str(std::str::from_utf8(bytes).unwrap());
-            }
-            EscapeCharacter::Char => {
-              let ch = match bytes[0] {
-                b'n' => '\n',
-                b'r' => '\r',
-                b't' => '\t',
-                b'0' => '\0',
-                b'v' => '\u{000b}',
-                b'f' => '\u{000c}',
-                b'b' => '\u{0008}',
-                _ => unreachable!(),
-              };
-              cur_str.push(ch);
-            }
-            EscapeCharacter::Hex => {
-              let ch = (byte_to_number(bytes[0]) << 4) + byte_to_number(bytes[1]);
-              cur_str.push(ch as char);
-            }
-            EscapeCharacter::Unicode | EscapeCharacter::AwareUnicode => {
-              let mut ch: u32 = 0;
-              for (index, &byte) in bytes.iter().rev().enumerate() {
-                let v = byte_to_number(byte) as u32;
-                ch += v << (4 * index);
-              }
-              cur_str.push(char::from_u32(ch).unwrap());
-            }
-          };
+        for escape_bytes in &str_lit.segments {
+          set_escape_bytes_value(&mut cur_str, escape_bytes);
         }
-        Value::String(cur_str)
+        let value = Rc::new(RefCell::new(Value::String(cur_str)));
+        Box::new(move |_| value.clone())
       }
-      _ => Value::Undefined,
+      TypedExpr::TemplateString(mut tmpl_str) => {
+        let mut str_executors: Vec<TemplateStringSegment> =
+          Vec::with_capacity(tmpl_str.exprs.len());
+        let mut cur_str = String::from("");
+        let mut expr_in_str_index = tmpl_str.get_expr_index(0);
+        for (index, escape_bytes) in tmpl_str.segments.iter().enumerate() {
+          if expr_in_str_index.is_some() && expr_in_str_index.unwrap() == index {
+            if !cur_str.is_empty() {
+              str_executors.push(TemplateStringSegment::Raw(cur_str));
+              cur_str = String::from("");
+            }
+            let expr = tmpl_str.exprs.remove(0).1;
+            str_executors.push(TemplateStringSegment::Dynamic(ContextValueExecutor::from(
+              expr,
+            )));
+            expr_in_str_index = tmpl_str.get_expr_index(0);
+          }
+          set_escape_bytes_value(&mut cur_str, escape_bytes);
+        }
+        // the left raw string
+        if !cur_str.is_empty() {
+          str_executors.push(TemplateStringSegment::Raw(cur_str));
+        }
+        // the left expr
+        if expr_in_str_index.is_some() {
+          for (_, expr) in tmpl_str.exprs {
+            str_executors.push(TemplateStringSegment::Dynamic(ContextValueExecutor::from(
+              expr,
+            )));
+          }
+        }
+        Box::new(move |ctx: &mut Context| {
+          let result = str_executors
+            .iter_mut()
+            .map(|seg| match seg {
+              TemplateStringSegment::Raw(str) => str.clone(),
+              TemplateStringSegment::Dynamic(handle) => handle(ctx).borrow().to_string(),
+            })
+            .collect::<String>();
+          Rc::new(RefCell::new(Value::String(result)))
+        })
+      }
+      // TypedExpr::Keyword(kw) => match kw.r#type {
+      //   KeywordType::Undefined => Box::new(|_| Value::Undefined),
+      //   KeywordType::Null => Box::new(|_| Value::Null),
+      //   kw_type => Box::new(move |_| Value::Keyword(kw_type.clone())),
+      // },
+      // TypedExpr::Assign(_) => Box::new(|_| Value::String(String::from(""))),
+      TypedExpr::Groups(group_exprs) => {
+        let mut executors = group_exprs
+          .groups
+          .into_iter()
+          .map(|expr| expr.into())
+          .collect::<Vec<ContextValueExecutor>>();
+        Box::new(move |ctx: &mut Context| {
+          let mut value = Rc::new(RefCell::new(Value::Undefined));
+          for handle in executors.iter_mut() {
+            value = handle(ctx);
+          }
+          value
+        })
+      }
+      TypedExpr::Member(mem_vis) => {
+        let mut obj_handle = ContextValueExecutor::from(*mem_vis.object);
+        let mut key_handle = ContextValueExecutor::from(*mem_vis.key);
+        Box::new(move |ctx: &mut Context| {
+          let obj = obj_handle(ctx);
+          let key = key_handle(ctx).borrow().to_string();
+          let value = obj.borrow().get(&key);
+          println!("查询obj===>{key}{obj:?}");
+          value.unwrap_or(Rc::new(RefCell::new(Value::Undefined)))
+        })
+      }
+      TypedExpr::Ident(ident) => {
+        let name = std::str::from_utf8(&ident.value).unwrap().to_string();
+        Box::new(move |ctx: &mut Context| {
+          if let Some(value) = ctx.get(&name) {
+            value
+          } else {
+            Rc::new(RefCell::new(Value::Undefined))
+          }
+        })
+      }
+      _ => {
+        let value = Rc::new(RefCell::new(Value::Undefined));
+        Box::new(move |_| value.clone())
+      }
     }
   }
 }

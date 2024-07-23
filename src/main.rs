@@ -1,17 +1,33 @@
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
 use rof::{
-  context::{value::Value, Context},
+  context::{
+    value::{ContextValueExecutor, Value},
+    Context,
+  },
   expr::Expr,
   types::GenResult,
 };
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#""a\x62\u{be30}zdef""#;
+  let sen = r#"test["a"]"#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
-  let value = Value::from(expr.queue.remove(0));
+  let mut executor = ContextValueExecutor::from(expr.queue.remove(0));
   let mut ctx = Context::default();
-  println!("{:?}", value);
+  let mut data = HashMap::new();
+  let mut test_data = HashMap::new();
+  test_data.insert(
+    String::from("a"),
+    Rc::new(RefCell::new(Value::String(String::from("hello,rof!")))),
+  );
+  data.insert(
+    String::from("test"),
+    Rc::new(RefCell::new(Value::Object(test_data))),
+  );
+  ctx.set_local(Value::Object(data));
+  println!("{:?}", executor(&mut ctx));
   Ok(())
 }

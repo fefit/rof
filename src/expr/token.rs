@@ -8,7 +8,7 @@ use super::{
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
   types::{Byte, CowByteList, GenResult},
-  utils::digits_to_number,
+  utils::{byte_to_number, digits_to_number},
 };
 use anyhow::Ok;
 use num_enum::TryFromPrimitive;
@@ -25,7 +25,7 @@ pub enum TokenType {
 pub type Token<'s> = Box<dyn IToken<'s>>;
 pub enum LexicalContent<'s> {
   Bytes(&'s [Byte]),
-  Expression(Expr<'s>),
+  Expression(TypedExpr<'s>),
 }
 pub trait IToken<'s>: Debug + 's {
   fn set_end(&mut self, _end_idx: usize) {}
@@ -321,6 +321,40 @@ pub enum EscapeCharacter {
   AwareUnicode,
 }
 
+pub fn set_escape_bytes_value(target: &mut String, escape_bytes: &(EscapeCharacter, CowByteList)) {
+  let (esc_type, bytes) = escape_bytes;
+  match esc_type {
+    EscapeCharacter::None => {
+      target.push_str(std::str::from_utf8(bytes).unwrap());
+    }
+    EscapeCharacter::Char => {
+      let ch = match bytes[0] {
+        b'n' => '\n',
+        b'r' => '\r',
+        b't' => '\t',
+        b'0' => '\0',
+        b'v' => '\u{000b}',
+        b'f' => '\u{000c}',
+        b'b' => '\u{0008}',
+        _ => unreachable!(),
+      };
+      target.push(ch);
+    }
+    EscapeCharacter::Hex => {
+      let ch = (byte_to_number(bytes[0]) << 4) + byte_to_number(bytes[1]);
+      target.push(ch as char);
+    }
+    EscapeCharacter::Unicode | EscapeCharacter::AwareUnicode => {
+      let mut ch: u32 = 0;
+      for (index, &byte) in bytes.iter().rev().enumerate() {
+        let v = byte_to_number(byte) as u32;
+        ch += v << (4 * index);
+      }
+      target.push(char::from_u32(ch).unwrap());
+    }
+  }
+}
+
 impl<'s> IToken<'s> for StringToken<'s> {
   fn set_end(&mut self, end_idx: usize) {
     self.end_idx = end_idx;
@@ -358,7 +392,7 @@ pub struct TemplateStringToken<'s> {
   pub start_idx: usize,
   pub end_idx: usize,
   pub segments: Vec<(EscapeCharacter, CowByteList<'s>)>,
-  pub exprs: Vec<(usize, Expr<'s>)>,
+  pub exprs: Vec<(usize, TypedExpr<'s>)>,
 }
 
 impl<'s> IToken<'s> for TemplateStringToken<'s> {
@@ -391,6 +425,11 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   }
 }
 
+impl<'s> TemplateStringToken<'s> {
+  pub fn get_expr_index(&self, index: usize) -> Option<usize> {
+    self.exprs.get(index).map(|expr| expr.0)
+  }
+}
 /**
  * OpToken
  */
