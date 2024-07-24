@@ -1,6 +1,16 @@
-use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
+use std::{
+  cell::{Ref, RefCell},
+  collections::HashMap,
+  fmt::Debug,
+  ops::Deref,
+  rc::Rc,
+  sync::Arc,
+};
 
-use crate::expr::typed::{Keyword, KeywordType, TypedExpr};
+use crate::{
+  expr::typed::{Keyword, KeywordType, TypedExpr},
+  func::string::STRING_PROTO_FUNCS,
+};
 
 use super::Context;
 
@@ -16,15 +26,27 @@ pub enum Value {
   Array(Vec<Rc<RefCell<Value>>>),
   Object(HashMap<String, Rc<RefCell<Value>>>),
   Keyword(KeywordType),
-  Function(DynamicFunction),
+  Function(Function),
 }
 
-pub struct DynamicFunction {
-  pub handle: Box<dyn FnMut(&[RcRefValue]) -> RcRefValue>,
+pub type FuncHandle = Arc<dyn Fn(&Option<RcRefValue>, &[RcRefValue]) -> RcRefValue + Send + Sync>;
+#[derive(Clone)]
+pub struct Function {
+  pub this: Option<RcRefValue>,
+  pub handle: FuncHandle,
 }
 
-impl Debug for DynamicFunction {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {}
+impl Debug for Function {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    Ok(())
+  }
+}
+
+impl Function {
+  pub fn exec(&self, args: &[RcRefValue]) -> RcRefValue {
+    let handle = &self.handle;
+    handle(&self.this, args)
+  }
 }
 
 pub type RcRefValue = Rc<RefCell<Value>>;
@@ -50,49 +72,87 @@ impl ToString for Value {
         .collect::<String>(),
       Value::Object(obj) => String::from("[object Object]"),
       Value::Keyword(kw) => String::from(""),
+      Value::Function(func) => String::from("function"),
     }
   }
 }
 
-impl Value {
-  pub fn get(&self, key: &Value) -> Option<Rc<RefCell<Value>>> {
-    match self {
-      Value::Object(obj) => {
-        let key = key.to_string();
-        obj.get(&key).cloned()
-      }
-      Value::Array(arr) => match key {
-        &Value::Int(index) => {
-          if index >= 0 {
-            arr.get(index as usize).cloned()
-          } else {
-            None
-          }
-        }
-        _ => None,
-      },
-      Value::Null => None,
-      _ => None,
+// helper methods
+pub fn get_obj_property(obj: &RcRefValue, key: &Value) -> Option<Rc<RefCell<Value>>> {
+  match obj.borrow().deref() {
+    Value::Object(obj) => {
+      let key = key.to_string();
+      obj.get(&key).cloned()
     }
+    Value::Array(arr) => match key {
+      &Value::Int(index) => {
+        if index >= 0 {
+          arr.get(index as usize).cloned()
+        } else {
+          None
+        }
+      }
+      _ => None,
+    },
+    Value::String(str) => match key {
+      Value::String(name) => {
+        if name == "length" {
+          let len: usize = str.chars().map(|ch| ch.len_utf16()).sum();
+          return Some(Value::from(len).into());
+        } else if let Some(proto_handle) = STRING_PROTO_FUNCS.get(name.as_str()) {
+          return Some(
+            Value::Function(Function {
+              this: Some(obj.clone()),
+              handle: proto_handle.clone(),
+            })
+            .into(),
+          );
+        }
+        None
+      }
+      _ => None,
+    },
+    Value::Null => None,
+    _ => None,
   }
+}
+
+pub fn extract_this_string(this: &Option<RcRefValue>) -> Ref<String> {
+  if let Some(this_value) = this {
+    return Ref::map(this_value.borrow(), |v| {
+      if let Value::String(str) = v {
+        return str;
+      }
+      panic!("");
+    });
+  }
+  panic!("can't call prototype method");
+}
+
+impl Value {
   pub fn is_undefined(&self) -> bool {
     matches!(self, Value::Undefined)
   }
   pub fn is_nullish(&self) -> bool {
     matches!(self, Value::Undefined | Value::Null)
   }
+  pub fn as_fn(&self) -> Option<&Function> {
+    if let Value::Function(fn_call) = self {
+      Some(fn_call)
+    } else {
+      None
+    }
+  }
+  pub fn as_str(&self) -> Option<&str> {
+    if let Value::String(str) = self {
+      return Some(str);
+    }
+    None
+  }
 }
 
 // dynamic value
 pub type ContextValueExecutor = Box<dyn for<'a> FnMut(&'a mut Context) -> Rc<RefCell<Value>>>;
-
-pub struct DynFuncCall(Box<dyn for<'a> FnMut(&'a [&Value]) -> &'a mut Value>);
-
-impl Debug for DynFuncCall {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "func call")
-  }
-}
 
 // bool
 impl From<bool> for Value {

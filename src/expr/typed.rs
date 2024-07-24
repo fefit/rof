@@ -8,9 +8,10 @@ use anyhow::Error;
 
 use crate::{
   context::{
-    value::{ContextValueExecutor, RcRefValue, Value},
+    value::{get_obj_property, ContextValueExecutor, RcRefValue, Value},
     Context,
   },
+  error::ExprExecError,
   types::{Byte, CowByteList},
   utils::byte_to_number,
 };
@@ -326,11 +327,11 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             if obj.borrow().is_nullish() {
               Value::Undefined.into()
             } else {
-              let value = obj.borrow().get(&key.borrow());
+              let value = get_obj_property(&obj, &key.borrow());
               value.unwrap_or(Value::Undefined.into())
             }
           } else {
-            obj.borrow().get(&key.borrow()).unwrap()
+            get_obj_property(&obj, &key.borrow()).unwrap()
           }
         })
       }
@@ -354,16 +355,16 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             if obj.borrow().is_nullish() {
               Value::Undefined.into()
             } else {
-              obj.borrow().get(&key).unwrap_or(Value::Undefined.into())
+              get_obj_property(&obj, &key).unwrap_or(Value::Undefined.into())
             }
           } else {
-            obj.borrow().get(&key).unwrap()
+            get_obj_property(&obj, &key).unwrap()
           }
         })
       }
       TypedExpr::Fn(fn_call) => {
-        let mut name_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
-        let mut args = fn_call
+        let mut name_handle = ContextValueExecutor::try_from(*fn_call.name)?;
+        let mut arg_handles = fn_call
           .args
           .into_iter()
           .map(|cur_arg| ContextValueExecutor::try_from(cur_arg).unwrap())
@@ -371,12 +372,18 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         let is_optional = fn_call.optional;
         Box::new(move |ctx: &mut Context| {
           let name = name_handle(ctx);
-          if is_optional{
-            if name.borrow().is_nullish(){
-              Value::Undefined.into()
-            } else {
-              
-            }
+          let name = name.borrow();
+          if is_optional && name.is_nullish() {
+            return Value::Undefined.into();
+          }
+          if let Some(cur_fn) = name.as_fn() {
+            let args = arg_handles
+              .iter_mut()
+              .map(|handle| handle(ctx))
+              .collect::<Vec<RcRefValue>>();
+            cur_fn.exec(&args)
+          } else {
+            panic!("not a function");
           }
         })
       }

@@ -8,6 +8,7 @@ pub mod constants;
 pub mod context;
 pub mod error;
 pub mod expr;
+pub mod func;
 pub mod tmpl;
 pub mod types;
 pub mod utils;

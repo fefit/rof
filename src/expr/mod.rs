@@ -244,20 +244,28 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
-    let is_optional = self.is_fixed_optional_op();
-    let op: &Operator = if self.after_operand || is_optional {
-      // should be function call
+    let mut is_optional = false;
+    let mut is_fn = true;
+    let op: &Operator = if self.after_operand || self.is_fixed_optional_op() {
+      &OP_PAREN_FNCALL
+    } else if self.is_fixed_optional_op() {
+      is_optional = true;
+      &OP_PAREN_FNCALL
+    } else {
+      // group operator
+      // has the highest oprand priority
+      is_fn = false;
+      &OP_PAREN_GROUP
+    };
+    // when is function, should pop operator stack
+    if is_fn {
+      // must find an operator stop the pop, unless the operator stack is empty
       if !self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false)?
         && !self.op_token_stack.is_empty()
       {
         return Err(ExprParseError::InvalidFunctionCall.into());
       }
-      &OP_PAREN_FNCALL
-    } else {
-      // group operator
-      // has the highest oprand priority
-      &OP_PAREN_GROUP
-    };
+    }
     self
       .op_token_stack
       .push(OperatorToken::new(op, self.cur_idx, is_optional));

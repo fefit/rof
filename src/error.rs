@@ -21,3 +21,9 @@ pub enum ExprParseError {
   #[error("invalid function call")]
   InvalidFunctionCall,
 }
+
+#[derive(Error, Debug)]
+pub enum ExprExecError {
+  #[error("{0} is not a function")]
+  NotFunction(String),
+}
