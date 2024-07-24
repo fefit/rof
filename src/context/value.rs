@@ -16,6 +16,15 @@ pub enum Value {
   Array(Vec<Rc<RefCell<Value>>>),
   Object(HashMap<String, Rc<RefCell<Value>>>),
   Keyword(KeywordType),
+  Function(DynamicFunction),
+}
+
+pub struct DynamicFunction {
+  pub handle: Box<dyn FnMut(&[RcRefValue]) -> RcRefValue>,
+}
+
+impl Debug for DynamicFunction {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {}
 }
 
 pub type RcRefValue = Rc<RefCell<Value>>;
@@ -62,6 +71,7 @@ impl Value {
         }
         _ => None,
       },
+      Value::Null => None,
       _ => None,
     }
   }
@@ -172,7 +182,7 @@ impl<T: Into<Value>> From<Vec<T>> for Value {
     Value::Array(
       value
         .into_iter()
-        .map(|v| Rc::new(RefCell::new(v.into())))
+        .map(|v| RcRefValue::from(v.into()))
         .collect(),
     )
   }
@@ -183,7 +193,7 @@ impl<T: Into<Value> + Clone> From<&[T]> for Value {
     Value::Array(
       value
         .iter()
-        .map(|v| Rc::new(RefCell::new(v.clone().into())))
+        .map(|v| RcRefValue::from(v.clone().into()))
         .collect(),
     )
   }
@@ -195,7 +205,7 @@ impl<T: Into<Value>> From<HashMap<String, T>> for Value {
     Value::Object(
       value
         .into_iter()
-        .map(|v| (v.0, Rc::new(RefCell::new(v.1.into()))))
+        .map(|v| (v.0, RcRefValue::from(v.1.into())))
         .collect(),
     )
   }

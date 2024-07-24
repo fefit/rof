@@ -244,7 +244,8 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_left_round_bracket(&mut self) -> GenResult<()> {
-    let op: &Operator = if self.after_operand {
+    let is_optional = self.is_fixed_optional_op();
+    let op: &Operator = if self.after_operand || is_optional {
       // should be function call
       if !self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false)?
         && !self.op_token_stack.is_empty()
@@ -259,7 +260,7 @@ impl<'s> Expr<'s> {
     };
     self
       .op_token_stack
-      .push(OperatorToken::new(op, self.cur_idx));
+      .push(OperatorToken::new(op, self.cur_idx, is_optional));
     self.after_operand = false;
     self.jump_initial_match();
     Ok(())
@@ -270,6 +271,7 @@ impl<'s> Expr<'s> {
     if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
       return Err(ExprParseError::UnmatchedOperator(String::from("]")).into());
     }
+    println!("the last op:{:?}", self.op_token_stack.last());
     self.after_operand = true;
     self.jump_initial_match();
     Ok(())
@@ -339,10 +341,10 @@ impl<'s> Expr<'s> {
   }
 
   #[inline]
-  fn is_fixed_remainder_op_topic(&mut self, op: &Operator) -> bool {
+  fn is_fixed_pipeline_topic_op(&mut self, op: &Operator) -> bool {
     if matches!(op.otype, OperatorType::Remainder) {
       if let Some(pipe_op) = self.get_pipeline_op_token() {
-        pipe_op.has_topic = true;
+        pipe_op.flag = true;
         let end_idx = self.cur_idx;
         self.after_operand = true;
         self.queue.push(TypedExpr::Keyword(Keyword {
@@ -351,6 +353,17 @@ impl<'s> Expr<'s> {
           r#type: KeywordType::PipeTopic,
         }));
         self.jump_initial_match();
+        return true;
+      }
+    }
+    false
+  }
+
+  #[inline]
+  fn is_fixed_optional_op(&mut self) -> bool {
+    if let Some(last_op_token) = self.op_token_stack.last() {
+      if matches!(last_op_token.op.otype, OperatorType::OptionalChaining) {
+        self.op_token_stack.pop();
         return true;
       }
     }
@@ -376,6 +389,7 @@ impl<'s> Expr<'s> {
     }
     let op_idx = self.cache_idx.expect("operator index must set");
     let op_token_stack = &mut self.op_token_stack;
+    let mut optional_flag = false;
     if self.after_operand {
       // fix amibiguous operator
       // ** unary plus -> addition
@@ -416,12 +430,17 @@ impl<'s> Expr<'s> {
       // after binary operator, only allow unary operators
       if !op.unary {
         // fix pipeline topic
-        if self.is_fixed_remainder_op_topic(op) {
+        if self.is_fixed_pipeline_topic_op(op) {
           return Ok(());
+        } else if matches!(op.otype, OperatorType::ComputedMemberAccess)
+          && self.is_fixed_optional_op()
+        {
+          optional_flag = true;
+        } else {
+          return Err(
+            ExprParseError::UnexpectedOperator(String::from("binary operator after")).into(),
+          );
         }
-        return Err(
-          ExprParseError::UnexpectedOperator(String::from("binary operator after")).into(),
-        );
       }
     }
     let cur_priority = op.priority;
@@ -449,7 +468,7 @@ impl<'s> Expr<'s> {
     // add current operator
     self
       .op_token_stack
-      .push(OperatorToken::new(op, self.mark_idx));
+      .push(OperatorToken::new(op, self.mark_idx, optional_flag));
     // return
     Ok(())
   }
@@ -508,6 +527,7 @@ impl<'s> Expr<'s> {
               if typed_expr.start_index() < op_start_idx {
                 args.reverse();
                 self.queue.push(TypedExpr::Fn(FunctionCall {
+                  optional: op_token.flag,
                   name: Box::new(typed_expr),
                   args,
                 }));
@@ -548,12 +568,14 @@ impl<'s> Expr<'s> {
               if typed_expr.start_index() > op_start_idx {
                 groups.push(typed_expr);
               } else {
+                let optional = op_token.flag;
                 match groups.len() {
                   0 => {
                     // wrong
                   }
                   1 => {
                     self.queue.push(TypedExpr::Member(MemberVisitor {
+                      optional,
                       object: Box::new(typed_expr),
                       key: Box::new(groups.pop().unwrap()),
                     }));
@@ -562,6 +584,7 @@ impl<'s> Expr<'s> {
                   _ => {
                     groups.reverse();
                     self.queue.push(TypedExpr::Member(MemberVisitor {
+                      optional,
                       object: Box::new(typed_expr),
                       key: Box::new(TypedExpr::Groups(ExpressionGroups { groups })),
                     }));
@@ -575,7 +598,7 @@ impl<'s> Expr<'s> {
           op_type => {
             if output_count >= 2 {
               // judge if pipeline opeartor
-              if matches!(op_type, OperatorType::Pipeline) && !op_token.has_topic {
+              if matches!(op_type, OperatorType::Pipeline) && !op_token.flag {
                 return Err(
                   ExprParseError::UnexpectedOperator(String::from(
                     "the pipeline operator must have one topic.",

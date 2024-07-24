@@ -11,11 +11,11 @@ use rof::{
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#"test.a?.b"#;
+  let sen = r#"a.`b`"#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
-  let mut executor = ContextValueExecutor::from(expr.queue.remove(0));
+  let mut executor = ContextValueExecutor::try_from(expr.queue.remove(0))?;
   let mut ctx = Context::default();
   let mut data = HashMap::new();
   let mut test_data = HashMap::new();

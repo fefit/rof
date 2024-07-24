@@ -4,18 +4,18 @@ use std::{
   rc::Rc,
 };
 
-use value::Value;
+use value::{RcRefValue, Value};
 
 pub mod value;
 #[derive(Debug, Default)]
 pub struct Context {
-  pub local: Rc<RefCell<Value>>,
+  pub local: RcRefValue,
 }
 impl Context {
   pub fn set_local(&mut self, value: Value) {
-    self.local = Rc::new(RefCell::new(value));
+    self.local = value.into();
   }
-  pub fn get(&self, name: &str) -> Option<Rc<RefCell<Value>>> {
+  pub fn get(&self, name: &str) -> Option<RcRefValue> {
     match &self.local.borrow().deref() {
       Value::Object(obj) => obj.get(name).cloned(),
       _ => None,

@@ -4,6 +4,8 @@ use std::{
   rc::Rc,
 };
 
+use anyhow::Error;
+
 use crate::{
   context::{
     value::{ContextValueExecutor, RcRefValue, Value},
@@ -114,6 +116,7 @@ pub struct Keyword {
  */
 #[derive(Debug)]
 pub struct MemberVisitor<'s> {
+  pub optional: bool,
   pub object: Box<TypedExpr<'s>>,
   pub key: Box<TypedExpr<'s>>,
 }
@@ -133,6 +136,7 @@ pub struct ObjectVisitor<'s> {
  */
 #[derive(Debug)]
 pub struct FunctionCall<'s> {
+  pub optional: bool,
   pub name: Box<TypedExpr<'s>>,
   pub args: Vec<TypedExpr<'s>>,
 }
@@ -225,9 +229,10 @@ enum TemplateStringSegment {
   Dynamic(ContextValueExecutor),
 }
 
-impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
-  fn from(typed_expr: TypedExpr<'s>) -> Self {
-    match typed_expr {
+impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
+  type Error = Error;
+  fn try_from(typed_expr: TypedExpr<'s>) -> Result<Self, Self::Error> {
+    let value_executor: ContextValueExecutor = match typed_expr {
       TypedExpr::Bool(bl) => {
         let value = Rc::new(RefCell::new(Value::Bool(bl.value)));
         Box::new(move |_| value.clone())
@@ -260,9 +265,9 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
               cur_str = String::from("");
             }
             let expr = tmpl_str.exprs.remove(0).1;
-            str_executors.push(TemplateStringSegment::Dynamic(ContextValueExecutor::from(
-              expr,
-            )));
+            str_executors.push(TemplateStringSegment::Dynamic(
+              ContextValueExecutor::try_from(expr)?,
+            ));
             expr_in_str_index = tmpl_str.get_expr_index(0);
           }
           set_escape_bytes_value(&mut cur_str, escape_bytes);
@@ -274,9 +279,9 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
         // the left expr
         if expr_in_str_index.is_some() {
           for (_, expr) in tmpl_str.exprs {
-            str_executors.push(TemplateStringSegment::Dynamic(ContextValueExecutor::from(
-              expr,
-            )));
+            str_executors.push(TemplateStringSegment::Dynamic(
+              ContextValueExecutor::try_from(expr)?,
+            ));
           }
         }
         Box::new(move |ctx: &mut Context| {
@@ -300,7 +305,7 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
         let mut executors = group_exprs
           .groups
           .into_iter()
-          .map(|expr| expr.into())
+          .map(|expr| ContextValueExecutor::try_from(expr).unwrap())
           .collect::<Vec<ContextValueExecutor>>();
         Box::new(move |ctx: &mut Context| {
           let mut value = Value::Undefined.into();
@@ -311,13 +316,22 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
         })
       }
       TypedExpr::Member(mem_vis) => {
-        let mut obj_handle = ContextValueExecutor::from(*mem_vis.object);
-        let mut key_handle = ContextValueExecutor::from(*mem_vis.key);
+        let mut obj_handle = ContextValueExecutor::try_from(*mem_vis.object)?;
+        let mut key_handle = ContextValueExecutor::try_from(*mem_vis.key)?;
+        let is_optional = mem_vis.optional;
         Box::new(move |ctx: &mut Context| {
           let obj = obj_handle(ctx);
           let key = key_handle(ctx);
-          let value = obj.borrow().get(&key.borrow());
-          value.unwrap_or(Value::Undefined.into())
+          if is_optional {
+            if obj.borrow().is_nullish() {
+              Value::Undefined.into()
+            } else {
+              let value = obj.borrow().get(&key.borrow());
+              value.unwrap_or(Value::Undefined.into())
+            }
+          } else {
+            obj.borrow().get(&key.borrow()).unwrap()
+          }
         })
       }
       TypedExpr::Ident(ident) => {
@@ -331,7 +345,7 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
         })
       }
       TypedExpr::Object(obj_vis) => {
-        let mut obj_handle = ContextValueExecutor::from(*obj_vis.object);
+        let mut obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
         let key = Value::String(obj_vis.key);
         let is_optional = obj_vis.optional;
         Box::new(move |ctx: &mut Context| {
@@ -347,10 +361,30 @@ impl<'s> From<TypedExpr<'s>> for ContextValueExecutor {
           }
         })
       }
+      TypedExpr::Fn(fn_call) => {
+        let mut name_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
+        let mut args = fn_call
+          .args
+          .into_iter()
+          .map(|cur_arg| ContextValueExecutor::try_from(cur_arg).unwrap())
+          .collect::<Vec<ContextValueExecutor>>();
+        let is_optional = fn_call.optional;
+        Box::new(move |ctx: &mut Context| {
+          let name = name_handle(ctx);
+          if is_optional{
+            if name.borrow().is_nullish(){
+              Value::Undefined.into()
+            } else {
+              
+            }
+          }
+        })
+      }
       _ => {
         let value: RcRefValue = Value::Undefined.into();
         Box::new(move |_| value.clone())
       }
-    }
+    };
+    Ok(value_executor)
   }
 }
