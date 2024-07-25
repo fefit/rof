@@ -4,18 +4,17 @@ use std::{
   rc::Rc,
 };
 
-use value::{RcRefValue, Value};
+use crate::value::{RofValue, Value};
 
-pub mod value;
 #[derive(Debug, Default)]
 pub struct Context {
-  pub local: RcRefValue,
+  pub local: RofValue,
 }
 impl Context {
   pub fn set_local(&mut self, value: Value) {
     self.local = value.into();
   }
-  pub fn get(&self, name: &str) -> Option<RcRefValue> {
+  pub fn get(&self, name: &str) -> Option<RofValue> {
     match &self.local.borrow().deref() {
       Value::Object(obj) => obj.get(name).cloned(),
       _ => None,

@@ -1,17 +1,15 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use rof::{
-  context::{
-    value::{ContextValueExecutor, Value},
-    Context,
-  },
+  context::Context,
   expr::Expr,
   types::GenResult,
+  value::{ContextValueExecutor, RofValue, Value},
 };
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#"`abc`?.containss('abd')"#;
+  let sen = r#"`abc`.includes('abd')"#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
@@ -21,11 +19,11 @@ fn main() -> GenResult<()> {
   let mut test_data = HashMap::new();
   test_data.insert(
     String::from("a"),
-    Rc::new(RefCell::new(Value::String(String::from("hello,rof!")))),
+    RofValue::from(Value::String(String::from("hello,rof!"))),
   );
   data.insert(
     String::from("test"),
-    Rc::new(RefCell::new(Value::Object(test_data))),
+    RofValue::from(Value::Object(test_data)),
   );
   ctx.set_local(Value::Object(data));
   println!("{:?}", executor(&mut ctx));

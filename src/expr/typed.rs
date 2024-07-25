@@ -1,19 +1,18 @@
 use std::{
   cell::{Ref, RefCell},
   collections::HashMap,
+  ops::Deref,
   rc::Rc,
 };
 
 use anyhow::Error;
 
 use crate::{
-  context::{
-    value::{get_obj_property, ContextValueExecutor, RcRefValue, Value},
-    Context,
-  },
+  context::Context,
   error::ExprExecError,
   types::{Byte, CowByteList},
   utils::byte_to_number,
+  value::{ContextValueExecutor, RofValue, Value},
 };
 
 use super::{
@@ -235,7 +234,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
   fn try_from(typed_expr: TypedExpr<'s>) -> Result<Self, Self::Error> {
     let value_executor: ContextValueExecutor = match typed_expr {
       TypedExpr::Bool(bl) => {
-        let value = Rc::new(RefCell::new(Value::Bool(bl.value)));
+        let value = RofValue::from(Value::Bool(bl.value));
         Box::new(move |_| value.clone())
       }
       TypedExpr::Number(num_lit) => {
@@ -243,7 +242,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           NumberValue::Float(num) => Value::Float(num),
           NumberValue::Int(num) => Value::Int(num),
         };
-        let value: RcRefValue = value.into();
+        let value: RofValue = value.into();
         Box::new(move |_| value.clone())
       }
       TypedExpr::String(str_lit) => {
@@ -251,7 +250,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         for escape_bytes in &str_lit.segments {
           set_escape_bytes_value(&mut cur_str, escape_bytes);
         }
-        let value = Rc::new(RefCell::new(Value::String(cur_str)));
+        let value = RofValue::from(Value::String(cur_str));
         Box::new(move |_| value.clone())
       }
       TypedExpr::TemplateString(mut tmpl_str) => {
@@ -290,10 +289,10 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             .iter_mut()
             .map(|seg| match seg {
               TemplateStringSegment::Raw(str) => str.clone(),
-              TemplateStringSegment::Dynamic(handle) => handle(ctx).borrow().to_string(),
+              TemplateStringSegment::Dynamic(handle) => handle(ctx).to_string(),
             })
             .collect::<String>();
-          Rc::new(RefCell::new(Value::String(result)))
+          RofValue::from(Value::String(result))
         })
       }
       TypedExpr::Keyword(kw) => match kw.r#type {
@@ -324,14 +323,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           let obj = obj_handle(ctx);
           let key = key_handle(ctx);
           if is_optional {
-            if obj.borrow().is_nullish() {
+            if obj.is_nullish() {
               Value::Undefined.into()
             } else {
-              let value = get_obj_property(&obj, &key.borrow());
+              let value = obj.get(&key);
               value.unwrap_or(Value::Undefined.into())
             }
           } else {
-            get_obj_property(&obj, &key.borrow()).unwrap()
+            obj.get(&key).unwrap()
           }
         })
       }
@@ -347,18 +346,18 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       }
       TypedExpr::Object(obj_vis) => {
         let mut obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
-        let key = Value::String(obj_vis.key);
+        let key = RofValue::from(Value::String(obj_vis.key));
         let is_optional = obj_vis.optional;
         Box::new(move |ctx: &mut Context| {
           let obj = obj_handle(ctx);
           if is_optional {
-            if obj.borrow().is_nullish() {
+            if obj.is_nullish() {
               Value::Undefined.into()
             } else {
-              get_obj_property(&obj, &key).unwrap_or(Value::Undefined.into())
+              obj.get(&key).unwrap_or(Value::Undefined.into())
             }
           } else {
-            get_obj_property(&obj, &key).unwrap()
+            obj.get(&key).unwrap()
           }
         })
       }
@@ -372,7 +371,6 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         let is_optional = fn_call.optional;
         Box::new(move |ctx: &mut Context| {
           let name = name_handle(ctx);
-          let name = name.borrow();
           if is_optional && name.is_nullish() {
             return Value::Undefined.into();
           }
@@ -380,15 +378,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             let args = arg_handles
               .iter_mut()
               .map(|handle| handle(ctx))
-              .collect::<Vec<RcRefValue>>();
-            cur_fn.exec(&args)
-          } else {
-            panic!("not a function");
+              .collect::<Vec<RofValue>>();
+            return cur_fn.exec(&args);
           }
+          panic!("not a function");
         })
       }
       _ => {
-        let value: RcRefValue = Value::Undefined.into();
+        let value: RofValue = Value::Undefined.into();
         Box::new(move |_| value.clone())
       }
     };

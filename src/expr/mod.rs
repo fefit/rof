@@ -15,9 +15,9 @@ use self::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
-  context::value::Value,
   error::ExprParseError,
   types::{Byte, GenResult},
+  value::Value,
 };
 // mod
 pub mod keyword;

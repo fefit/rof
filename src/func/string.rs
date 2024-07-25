@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use lazy_static::lazy_static;
 
-use crate::context::value::{extract_this_string, FuncHandle, RcRefValue, Value};
+use crate::value::{extract_this_string, FuncHandle, RofValue, Value};
 
 lazy_static! {
   pub static ref STRING_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
@@ -10,19 +10,19 @@ lazy_static! {
     // slice method
     fns.insert(
       "slice",
-      Arc::new(|this: &Option<RcRefValue>, args: &[RcRefValue]| {
+      Arc::new(|this: &Option<RofValue>, args: &[RofValue]| {
         println!("this:{:?}", this);
         Value::from("great").into()
       }),
     );
-    // contains method
+    // includes method
     fns.insert(
-      "contains",
-      Arc::new(|this: &Option<RcRefValue>, args: &[RcRefValue]| {
+      "includes",
+      Arc::new(|this: &Option<RofValue>, args: &[RofValue]| {
         let dst = extract_this_string(this);
         if let Some(value) = args.first() {
-          if let Some(search) = value.borrow().as_str() {
-            return Value::from(dst.contains(search)).into();
+          if let Some(search) = value.as_str() {
+            return Value::from(dst.contains(search.as_str())).into();
           }
         }
         Value::from(false).into()

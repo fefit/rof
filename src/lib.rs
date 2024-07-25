@@ -12,6 +12,7 @@ pub mod func;
 pub mod tmpl;
 pub mod types;
 pub mod utils;
+pub mod value;
 
 #[derive(Default)]
 pub struct Rof<'s> {
