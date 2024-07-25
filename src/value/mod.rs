@@ -1,3 +1,4 @@
+use core::f64;
 use std::{
   cell::{Ref, RefCell},
   collections::HashMap,
@@ -80,6 +81,25 @@ impl ToString for RofValue {
   }
 }
 
+pub trait ToNumber {
+  fn value_of(&self) -> RofValue;
+}
+
+impl ToNumber for RofValue {
+  fn value_of(&self) -> RofValue {
+    match self.borrow().deref() {
+      Value::Int(num) => Value::Int(*num).into(),
+      Value::Float(num) => Value::Float(*num).into(),
+      Value::Undefined => Value::Float(f64::NAN).into(),
+      Value::Null => Value::Int(0).into(),
+      Value::Bool(bl) => Value::Int(if *bl { 1 } else { 0 }).into(),
+      Value::String(str) => Value::String(str.clone()).into(),
+      Value::Keyword(kw) => panic!("invalid keyword"),
+      _ => self.clone(),
+    }
+  }
+}
+
 pub fn extract_this_string(this: &Option<RofValue>) -> Ref<String> {
   if let Some(this_value) = this {
     return Ref::map(this_value.borrow(), |v| {
@@ -103,6 +123,17 @@ impl RofValue {
   }
   pub fn is_nullish(&self) -> bool {
     matches!(self.borrow().deref(), Value::Undefined | Value::Null)
+  }
+  pub fn is_primitive(&self) -> bool {
+    matches!(
+      self.borrow().deref(),
+      Value::Undefined
+        | Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::String(_)
+    )
   }
   // as methods
   pub fn as_fn(&self) -> Option<Ref<Function>> {

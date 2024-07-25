@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::{
-  op::Operator,
+  op::{Operator, OperatorType},
   token::{set_escape_bytes_value, EscapeCharacter, StringToken, TemplateStringToken},
 };
 
@@ -384,6 +384,40 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           panic!("not a function");
         })
       }
+      TypedExpr::Expr(expr) => match expr {
+        Expression::Binary(binary_expr) => {
+          let op = binary_expr.op;
+          let mut left_handle = ContextValueExecutor::try_from(*binary_expr.left)?;
+          let mut right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
+          Box::new(move |ctx: &mut Context| {
+            let l = left_handle(ctx);
+            let r = right_handle(ctx);
+            match op.otype {
+              OperatorType::Addition => l + r,
+              OperatorType::Subtraction => l - r,
+              OperatorType::Multiplication => l * r,
+              OperatorType::Division => l / r,
+              _ => l + r,
+            }
+          })
+        }
+        Expression::Unary(unary_expr) => {
+          let op = unary_expr.op;
+          let mut right_handle = ContextValueExecutor::try_from(*unary_expr.right)?;
+          Box::new(move |ctx: &mut Context| {
+            let v = right_handle(ctx);
+            match op.otype {
+              OperatorType::UnaryNegation => -v,
+              OperatorType::LogicalNOT => !v,
+              _ => v,
+            }
+          })
+        }
+        _ => {
+          let value: RofValue = Value::Undefined.into();
+          Box::new(move |_| value.clone())
+        }
+      },
       _ => {
         let value: RofValue = Value::Undefined.into();
         Box::new(move |_| value.clone())
