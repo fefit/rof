@@ -1,6 +1,6 @@
 use core::f64;
 use std::{
-  cell::{Ref, RefCell},
+  cell::{Ref, RefCell, RefMut},
   collections::HashMap,
   fmt::Debug,
   ops::{Deref, Not},
@@ -71,7 +71,7 @@ impl Function {
   }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct RofValue {
   value: Rc<RefCell<Value>>,
 }
@@ -92,6 +92,9 @@ impl RofValue {
   // borrow value
   pub fn borrow(&self) -> Ref<Value> {
     self.value.borrow()
+  }
+  pub fn borrow_mut(&self) -> RefMut<Value> {
+    self.value.borrow_mut()
   }
   // is methods
   pub fn is_undefined(&self) -> bool {
@@ -141,7 +144,7 @@ impl RofValue {
   }
   // get
   pub fn get(&self, key: &RofValue) -> Option<RofValue> {
-    match self.borrow().deref() {
+    let maybe_value = match self.borrow().deref() {
       Value::Object(obj) => {
         let key = key.to_string();
         obj.get(&key).cloned()
@@ -179,7 +182,8 @@ impl RofValue {
       },
       Value::Null => None,
       _ => None,
-    }
+    };
+    maybe_value
   }
 }
 

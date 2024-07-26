@@ -1,7 +1,7 @@
 use std::{
   cell::{Ref, RefCell},
   collections::HashMap,
-  ops::Deref,
+  ops::{Deref, DerefMut},
   rc::Rc,
 };
 
@@ -12,7 +12,10 @@ use crate::{
   error::ExprExecError,
   types::{Byte, CowByteList},
   utils::byte_to_number,
-  value::{impls::Pow, ContextValueExecutor, RofValue, Value},
+  value::{
+    impls::{BitNot, Pow, StrictEq, StrictNotEq, ToNumber, Ushr},
+    ContextValueExecutor, RofValue, Value,
+  },
 };
 
 use super::{
@@ -298,6 +301,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       TypedExpr::Keyword(kw) => match kw.r#type {
         KeywordType::Undefined => Box::new(|_| Value::Undefined.into()),
         KeywordType::Null => Box::new(|_| Value::Null.into()),
+        KeywordType::PipeTopic => Box::new(|ctx| ctx.pipe.clone()),
         kw_type => Box::new(move |_| Value::Keyword(kw_type.clone()).into()),
       },
       TypedExpr::Assign(_) => Box::new(|ctx: &mut Context| Value::String(String::from("")).into()),
@@ -391,19 +395,30 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           let mut right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
           Box::new(move |ctx: &mut Context| {
             let l = left_handle(ctx);
-            // && or || need stop the execution
-            if matches!(op.otype, OperatorType::LogicalAND) {
+            // && or || or ?? need stop the execution
+            if matches!(op.otype, OperatorType::LogicAnd) {
               if l.is_true() {
                 right_handle(ctx)
               } else {
                 l
               }
-            } else if matches!(op.otype, OperatorType::LogicalOR) {
+            } else if matches!(op.otype, OperatorType::LogicOr) {
               if l.is_false() {
                 right_handle(ctx)
               } else {
                 l
               }
+            } else if matches!(op.otype, OperatorType::NullishCoalescing) {
+              if l.is_nullish() {
+                right_handle(ctx)
+              } else {
+                l
+              }
+            } else if matches!(op.otype, OperatorType::Pipeline) {
+              // pipeline need set the value first
+              // then replace the '%' to left execution result lazy
+              ctx.set_pipe(l);
+              right_handle(ctx)
             } else {
               let r = right_handle(ctx);
               match op.otype {
@@ -419,6 +434,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 OperatorType::GreaterThanOrEqual => (l >= r).into(),
                 OperatorType::LessThan => (l < r).into(),
                 OperatorType::LessThanOrEqual => (l <= r).into(),
+                OperatorType::BitAnd => l & r,
+                OperatorType::BitOr => l | r,
+                OperatorType::BitXor => l ^ r,
+                OperatorType::BitwiseLeftShift => l << r,
+                OperatorType::BitwiseRightShift => l >> r,
+                OperatorType::BitwiseUnsignRightShift => l.ushr(r),
+                OperatorType::StrictEquality => l.strict_eq(&r).into(),
+                OperatorType::StrictInequality => l.strict_not_eq(&r).into(),
                 _ => l + r,
               }
             }
@@ -431,7 +454,68 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             let v = right_handle(ctx);
             match op.otype {
               OperatorType::UnaryNegation => -v,
-              OperatorType::LogicalNOT => !v,
+              OperatorType::LogicNot => !v,
+              OperatorType::BitNot => v.bitnot(),
+              OperatorType::PrefixIncrement => {
+                let v = v.to_number();
+                return match v.borrow_mut().deref_mut() {
+                  Value::Int(a) => {
+                    *a += 1;
+                    (*a).into()
+                  }
+                  Value::Float(a) => {
+                    *a += 1.0;
+                    (*a).into()
+                  }
+                  _ => unreachable!(""),
+                };
+              }
+              OperatorType::PrefixDecrement => {
+                let v = v.to_number();
+                return match v.borrow_mut().deref_mut() {
+                  Value::Int(a) => {
+                    *a -= 1;
+                    (*a).into()
+                  }
+                  Value::Float(a) => {
+                    *a -= 1.0;
+                    (*a).into()
+                  }
+                  _ => unreachable!(""),
+                };
+              }
+              OperatorType::PostfixIncrement => {
+                let v = v.to_number();
+                return match v.borrow_mut().deref_mut() {
+                  Value::Int(a) => {
+                    let v = (*a).into();
+                    *a += 1;
+                    v
+                  }
+                  Value::Float(a) => {
+                    let v = (*a).into();
+                    *a += 1.0;
+                    v
+                  }
+                  _ => unreachable!(""),
+                };
+              }
+              OperatorType::PostfixDecrement => {
+                let v = v.to_number();
+                return match v.borrow_mut().deref_mut() {
+                  Value::Int(a) => {
+                    let v = (*a).into();
+                    *a -= 1;
+                    v
+                  }
+                  Value::Float(a) => {
+                    let v = (*a).into();
+                    *a -= 1.0;
+                    v
+                  }
+                  _ => unreachable!(""),
+                };
+              }
               _ => v,
             }
           })

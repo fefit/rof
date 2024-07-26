@@ -3,7 +3,7 @@ use std::{
   cell::RefCell,
   cmp::Ordering,
   fmt::Display,
-  ops::{Add, BitAnd, Deref, Div, Mul, Neg, Not, Rem, Sub},
+  ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
   rc::Rc,
 };
 
@@ -60,10 +60,7 @@ pub trait ToPrimitive {
 impl ToPrimitive for RofValue {
   fn to_primitive(&self) -> RofValue {
     match self.borrow().deref() {
-      Value::Bool(bl) => (*bl).into(),
-      Value::Int(num) => (*num).into(),
-      Value::Float(num) => (*num).into(),
-      Value::String(cur_str) => cur_str.clone().into(),
+      Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::String(_) => self.clone(),
       Value::Null => 0.into(),
       Value::Undefined => f64::NAN.into(),
       Value::Object(_) | Value::Array(_) | Value::Function(_) => self.to_string().into(),
@@ -80,8 +77,7 @@ pub trait ToNumber {
 impl ToNumber for RofValue {
   fn to_number(&self) -> RofValue {
     match self.borrow().deref() {
-      Value::Int(num) => (*num).into(),
-      Value::Float(num) => (*num).into(),
+      Value::Int(_) | Value::Float(_) => self.clone(),
       Value::Undefined => f64::NAN.into(),
       Value::Null => 0.into(),
       Value::Bool(bl) => (if *bl { 1 } else { 0 }).into(),
@@ -134,6 +130,39 @@ impl PartialEq for RofValue {
   }
 }
 
+pub trait StrictEq {
+  fn strict_eq(&self, other: &Self) -> bool;
+}
+
+impl StrictEq for RofValue {
+  fn strict_eq(&self, other: &Self) -> bool {
+    match (self.borrow().deref(), other.borrow().deref()) {
+      (Value::Bool(a), Value::Bool(b)) => a == b,
+      (Value::Int(a), Value::Int(b)) => a == b,
+      (Value::Float(a), Value::Float(b)) => a == b,
+      (Value::Int(a), Value::Float(b)) => (*a as f64) == *b,
+      (Value::Float(a), Value::Int(b)) => *a == (*b as f64),
+      (Value::String(a), Value::String(b)) => a == b,
+      (Value::Null, Value::Null) => true,
+      (Value::Undefined, Value::Undefined) => true,
+      (Value::Object(a), Value::Object(b)) => std::ptr::eq(a, b),
+      (Value::Array(a), Value::Array(b)) => std::ptr::eq(a, b),
+      (Value::Function(a), Value::Function(b)) => std::ptr::eq(a, b),
+      _ => false,
+    }
+  }
+}
+
+pub trait StrictNotEq {
+  fn strict_not_eq(&self, other: &Self) -> bool;
+}
+
+impl StrictNotEq for RofValue {
+  fn strict_not_eq(&self, other: &Self) -> bool {
+    !self.strict_eq(other)
+  }
+}
+
 // order
 impl PartialOrd for RofValue {
   fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
@@ -163,7 +192,7 @@ impl Neg for RofValue {
     match self.to_number().borrow().deref() {
       Value::Int(a) => (-a).into(),
       Value::Float(a) => (-a).into(),
-      _ => f64::NAN.into(),
+      _ => unreachable!(),
     }
   }
 }
@@ -227,7 +256,7 @@ impl Sub for RofValue {
       (Value::Int(a), Value::Float(b)) => (*a as f64 - b).into(),
       (Value::Float(a), Value::Int(b)) => (a - *b as f64).into(),
       (Value::Float(a), Value::Float(b)) => (a - b).into(),
-      (_, _) => f64::NAN.into(),
+      (_, _) => unreachable!(),
     }
   }
 }
@@ -244,7 +273,7 @@ impl Mul for RofValue {
       (Value::Int(a), Value::Float(b)) => (*a as f64 * b).into(),
       (Value::Float(a), Value::Int(b)) => (a * (*b as f64)).into(),
       (Value::Float(a), Value::Float(b)) => (a * b).into(),
-      (_, _) => f64::NAN.into(),
+      (_, _) => unreachable!(),
     }
   }
 }
@@ -261,7 +290,7 @@ impl Div for RofValue {
       (Value::Int(a), Value::Float(b)) => ((*a as f64) / b).into(),
       (Value::Float(a), Value::Int(b)) => (a / (*b as f64)).into(),
       (Value::Float(a), Value::Float(b)) => (a / b).into(),
-      (_, _) => f64::NAN.into(),
+      (_, _) => unreachable!(),
     }
   }
 }
@@ -278,7 +307,7 @@ impl Rem for RofValue {
       (Value::Int(a), Value::Float(b)) => ((*a as f64) % b).into(),
       (Value::Float(a), Value::Int(b)) => (a % (*b as f64)).into(),
       (Value::Float(a), Value::Float(b)) => (a % b).into(),
-      (_, _) => Value::Float(f64::NAN).into(),
+      (_, _) => unreachable!(),
     }
   }
 }
@@ -306,7 +335,7 @@ impl Pow for RofValue {
       (Value::Int(a), Value::Float(b)) => f64::powf(*a as f64, *b).into(),
       (Value::Float(a), Value::Int(b)) => f64::powi(*a, *b as i32).into(),
       (Value::Float(a), Value::Float(b)) => f64::powf(*a, *b).into(),
-      (_, _) => f64::NAN.into(),
+      (_, _) => unreachable!(),
     }
   }
 }
@@ -320,10 +349,123 @@ impl BitAnd for RofValue {
       rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) & (*b)).into(),
-      (Value::Int(a), Value::Float(b)) => ((*a as f64) & *b).into(),
-      (Value::Float(a), Value::Int(b)) => f64::powi(*a, *b as i32).into(),
-      (Value::Float(a), Value::Float(b)) => f64::powf(*a, *b).into(),
-      (_, _) => f64::NAN.into(),
+      (Value::Int(a), Value::Float(b)) => ((*a) & (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => ((*a as i64) & (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => ((*a as i64) & (*b as i64)).into(),
+      (_, _) => unreachable!(),
+    }
+  }
+}
+
+// bitor
+impl BitOr for RofValue {
+  type Output = Self;
+  fn bitor(self, rhs: Self) -> Self::Output {
+    match (
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
+    ) {
+      (Value::Int(a), Value::Int(b)) => ((*a) | (*b)).into(),
+      (Value::Int(a), Value::Float(b)) => ((*a) | (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => ((*a as i64) | (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => ((*a as i64) | (*b as i64)).into(),
+      (_, _) => unreachable!(),
+    }
+  }
+}
+
+// bitor
+impl BitXor for RofValue {
+  type Output = Self;
+  fn bitxor(self, rhs: Self) -> Self::Output {
+    match (
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
+    ) {
+      (Value::Int(a), Value::Int(b)) => ((*a) ^ (*b)).into(),
+      (Value::Int(a), Value::Float(b)) => ((*a) ^ (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => ((*a as i64) ^ (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => ((*a as i64) ^ (*b as i64)).into(),
+      (_, _) => unreachable!(),
+    }
+  }
+}
+
+// bitwise not
+pub trait BitNot {
+  type Output;
+  fn bitnot(&self) -> Self::Output;
+}
+
+impl BitNot for RofValue {
+  type Output = Self;
+  fn bitnot(&self) -> Self::Output {
+    match self.borrow().deref() {
+      Value::Int(a) => (!*a).into(),
+      Value::Float(a) => (!(*a as i64)).into(),
+      _ => self.to_number().bitnot(),
+    }
+  }
+}
+
+// bit shift left
+impl Shl for RofValue {
+  type Output = Self;
+  fn shl(self, rhs: Self) -> Self::Output {
+    match (
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
+    ) {
+      (Value::Int(a), Value::Int(b)) => ((*a) << (*b)).into(),
+      (Value::Int(a), Value::Float(b)) => ((*a) << (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => ((*a as i64) << (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => ((*a as i64) << (*b as i64)).into(),
+      (_, _) => unreachable!(),
+    }
+  }
+}
+
+// bit shift right
+impl Shr for RofValue {
+  type Output = Self;
+  fn shr(self, rhs: Self) -> Self::Output {
+    match (
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
+    ) {
+      (Value::Int(a), Value::Int(b)) => ((*a) >> (*b)).into(),
+      (Value::Int(a), Value::Float(b)) => ((*a) >> (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => ((*a as i64) >> (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => ((*a as i64) >> (*b as i64)).into(),
+      (_, _) => unreachable!(),
+    }
+  }
+}
+
+// unsign shift right
+pub trait Ushr {
+  type Output;
+  fn ushr(self, rhs: Self) -> Self::Output;
+}
+
+#[inline]
+fn neg_i64_to_u64(num: i64) -> u64 {
+  let bytes = num.to_ne_bytes();
+  u64::from_be_bytes(bytes)
+}
+
+impl Ushr for RofValue {
+  type Output = Self;
+  fn ushr(self, rhs: Self) -> Self::Output {
+    match (
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
+    ) {
+      (Value::Int(a), Value::Int(b)) => (neg_i64_to_u64(*a) >> (*b)).into(),
+      (Value::Int(a), Value::Float(b)) => (neg_i64_to_u64(*a) >> (*b as i64)).into(),
+      (Value::Float(a), Value::Int(b)) => (neg_i64_to_u64(*a as i64) >> (*b)).into(),
+      (Value::Float(a), Value::Float(b)) => (neg_i64_to_u64(*a as i64) >> (*b as i64)).into(),
+      (_, _) => unreachable!(),
     }
   }
 }
