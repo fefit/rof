@@ -3,7 +3,7 @@ use std::{
   cell::{Ref, RefCell},
   collections::HashMap,
   fmt::Debug,
-  ops::Deref,
+  ops::{Deref, Not},
   rc::Rc,
   sync::Arc,
 };
@@ -14,7 +14,7 @@ use crate::{
   func::string::STRING_PROTO_FUNCS,
 };
 
-pub mod operation;
+pub mod impls;
 
 #[derive(Debug, Default, Clone)]
 pub enum Value {
@@ -29,6 +29,26 @@ pub enum Value {
   Object(HashMap<String, RofValue>),
   Keyword(KeywordType),
   Function(Function),
+}
+
+impl Value {
+  pub fn is_false(&self) -> bool {
+    match self {
+      Value::Bool(bl) => !bl,
+      Value::Int(a) => *a == 0,
+      Value::Float(a) => *a == 0.0,
+      Value::Null | Value::Undefined => true,
+      Value::String(str) => str.is_empty(),
+      _ => false,
+    }
+  }
+  pub fn as_f64(&self) -> Option<f64> {
+    match self {
+      Value::Float(num) => Some(*num),
+      Value::Int(num) => Some(*num as f64),
+      _ => None,
+    }
+  }
 }
 
 pub type FuncHandle = Arc<dyn Fn(&Option<RofValue>, &[RofValue]) -> RofValue + Send + Sync>;
@@ -54,50 +74,6 @@ impl Function {
 #[derive(Debug, Clone, Default)]
 pub struct RofValue {
   value: Rc<RefCell<Value>>,
-}
-
-impl From<Value> for RofValue {
-  fn from(value: Value) -> Self {
-    RofValue {
-      value: Rc::new(RefCell::new(value)),
-    }
-  }
-}
-
-impl ToString for RofValue {
-  fn to_string(&self) -> String {
-    match self.borrow().deref() {
-      Value::Undefined => String::from("undefined"),
-      Value::Null => String::from("null"),
-      Value::Bool(bl) => bl.to_string(),
-      Value::Int(num) => num.to_string(),
-      Value::Float(num) => num.to_string(),
-      Value::String(str) => str.clone(),
-      Value::Array(arr) => arr.iter().map(|item| item.to_string()).collect::<String>(),
-      Value::Object(obj) => String::from("[object Object]"),
-      Value::Keyword(kw) => String::from(""),
-      Value::Function(func) => String::from("function"),
-    }
-  }
-}
-
-pub trait ToNumber {
-  fn value_of(&self) -> RofValue;
-}
-
-impl ToNumber for RofValue {
-  fn value_of(&self) -> RofValue {
-    match self.borrow().deref() {
-      Value::Int(num) => Value::Int(*num).into(),
-      Value::Float(num) => Value::Float(*num).into(),
-      Value::Undefined => Value::Float(f64::NAN).into(),
-      Value::Null => Value::Int(0).into(),
-      Value::Bool(bl) => Value::Int(if *bl { 1 } else { 0 }).into(),
-      Value::String(str) => Value::String(str.clone()).into(),
-      Value::Keyword(kw) => panic!("invalid keyword"),
-      _ => self.clone(),
-    }
-  }
 }
 
 pub fn extract_this_string(this: &Option<RofValue>) -> Ref<String> {
@@ -135,6 +111,12 @@ impl RofValue {
         | Value::String(_)
     )
   }
+  pub fn is_true(&self) -> bool {
+    !self.is_false()
+  }
+  pub fn is_false(&self) -> bool {
+    self.borrow().deref().is_false()
+  }
   // as methods
   pub fn as_fn(&self) -> Option<Ref<Function>> {
     Ref::filter_map(self.borrow(), |value| {
@@ -153,6 +135,9 @@ impl RofValue {
       None
     })
     .ok()
+  }
+  pub fn as_f64(&self) -> Option<f64> {
+    self.borrow().as_f64()
   }
   // get
   pub fn get(&self, key: &RofValue) -> Option<RofValue> {
@@ -270,6 +255,18 @@ impl From<usize> for Value {
   }
 }
 
+impl From<f64> for Value {
+  fn from(val: f64) -> Self {
+    Value::Float(val)
+  }
+}
+
+impl From<f32> for Value {
+  fn from(val: f32) -> Self {
+    Value::from(val as f64)
+  }
+}
+
 // string
 impl From<String> for Value {
   fn from(value: String) -> Self {
@@ -286,23 +283,13 @@ impl From<&str> for Value {
 // array
 impl<T: Into<Value>> From<Vec<T>> for Value {
   fn from(value: Vec<T>) -> Self {
-    Value::Array(
-      value
-        .into_iter()
-        .map(|v| RofValue::from(v.into()))
-        .collect(),
-    )
+    Value::Array(value.into_iter().map(|v| RofValue::from(v)).collect())
   }
 }
 
 impl<T: Into<Value> + Clone> From<&[T]> for Value {
   fn from(value: &[T]) -> Self {
-    Value::Array(
-      value
-        .iter()
-        .map(|v| RofValue::from(v.clone().into()))
-        .collect(),
-    )
+    Value::Array(value.iter().map(|v| RofValue::from(v.clone())).collect())
   }
 }
 
@@ -312,7 +299,7 @@ impl<T: Into<Value>> From<HashMap<String, T>> for Value {
     Value::Object(
       value
         .into_iter()
-        .map(|v| (v.0, RofValue::from(v.1.into())))
+        .map(|v| (v.0, RofValue::from(v.1)))
         .collect(),
     )
   }

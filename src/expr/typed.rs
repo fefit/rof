@@ -12,7 +12,7 @@ use crate::{
   error::ExprExecError,
   types::{Byte, CowByteList},
   utils::byte_to_number,
-  value::{ContextValueExecutor, RofValue, Value},
+  value::{impls::Pow, ContextValueExecutor, RofValue, Value},
 };
 
 use super::{
@@ -234,7 +234,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
   fn try_from(typed_expr: TypedExpr<'s>) -> Result<Self, Self::Error> {
     let value_executor: ContextValueExecutor = match typed_expr {
       TypedExpr::Bool(bl) => {
-        let value = RofValue::from(Value::Bool(bl.value));
+        let value = RofValue::from(bl.value);
         Box::new(move |_| value.clone())
       }
       TypedExpr::Number(num_lit) => {
@@ -250,7 +250,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         for escape_bytes in &str_lit.segments {
           set_escape_bytes_value(&mut cur_str, escape_bytes);
         }
-        let value = RofValue::from(Value::String(cur_str));
+        let value = RofValue::from(cur_str);
         Box::new(move |_| value.clone())
       }
       TypedExpr::TemplateString(mut tmpl_str) => {
@@ -292,7 +292,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               TemplateStringSegment::Dynamic(handle) => handle(ctx).to_string(),
             })
             .collect::<String>();
-          RofValue::from(Value::String(result))
+          RofValue::from(result)
         })
       }
       TypedExpr::Keyword(kw) => match kw.r#type {
@@ -346,7 +346,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       }
       TypedExpr::Object(obj_vis) => {
         let mut obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
-        let key = RofValue::from(Value::String(obj_vis.key));
+        let key = RofValue::from(obj_vis.key);
         let is_optional = obj_vis.optional;
         Box::new(move |ctx: &mut Context| {
           let obj = obj_handle(ctx);
@@ -391,13 +391,36 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           let mut right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
           Box::new(move |ctx: &mut Context| {
             let l = left_handle(ctx);
-            let r = right_handle(ctx);
-            match op.otype {
-              OperatorType::Addition => l + r,
-              OperatorType::Subtraction => l - r,
-              OperatorType::Multiplication => l * r,
-              OperatorType::Division => l / r,
-              _ => l + r,
+            // && or || need stop the execution
+            if matches!(op.otype, OperatorType::LogicalAND) {
+              if l.is_true() {
+                right_handle(ctx)
+              } else {
+                l
+              }
+            } else if matches!(op.otype, OperatorType::LogicalOR) {
+              if l.is_false() {
+                right_handle(ctx)
+              } else {
+                l
+              }
+            } else {
+              let r = right_handle(ctx);
+              match op.otype {
+                OperatorType::Addition => l + r,
+                OperatorType::Subtraction => l - r,
+                OperatorType::Multiplication => l * r,
+                OperatorType::Division => l / r,
+                OperatorType::Remainder => l % r,
+                OperatorType::Exponentiation => l.pow(r),
+                OperatorType::Equality => (l == r).into(),
+                OperatorType::Inequality => (l != r).into(),
+                OperatorType::GreaterThan => (l > r).into(),
+                OperatorType::GreaterThanOrEqual => (l >= r).into(),
+                OperatorType::LessThan => (l < r).into(),
+                OperatorType::LessThanOrEqual => (l <= r).into(),
+                _ => l + r,
+              }
             }
           })
         }

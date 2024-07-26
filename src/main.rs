@@ -9,7 +9,7 @@ use rof::{
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#"1 - 5 * 3 + -2 * 10 + 53.2 % 1"#;
+  let sen = r#""a" + "b" == "ac""#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
