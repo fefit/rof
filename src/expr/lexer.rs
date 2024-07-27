@@ -433,7 +433,7 @@ lazy_static! {
             // add content
             expr.add_content_to_token(code, token, expr.mark_idx, cache_idx, None)?;
             // set nest expr
-            let nest_expr = Expr::new(ExprOptions::default());
+            let nest_expr = Expr::new();
             expr.nest_expr = Some((Box::new(nest_expr), Box::<SpacesToken<'_>>::default() as Token<'_>));
             expr.smr_idx = SMR_TEM_STR_EXPR;
           }

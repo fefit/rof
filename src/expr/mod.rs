@@ -1,16 +1,15 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Mutex};
 
 use anyhow::Ok;
 use lazy_static::lazy_static;
-use typed::{Keyword, KeywordType};
 
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
-  op::{Operator, OperatorType, OPERATORS, OP_COLON_PRIORITY, OP_PAREN_FNCALL, OP_PAREN_GROUP},
-  token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token},
+  op::{Operator, OperatorType, OPERATORS, OP_COLON, OP_IN, OP_PAREN_FNCALL, OP_PAREN_GROUP},
+  token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token, TokenType},
   typed::{
     Assignment, BinaryExpression, ConditionalExpression, Expression, ExpressionGroups,
-    FunctionCall, MemberVisitor, ObjectVisitor, TypedExpr, UnaryExpression,
+    FunctionCall, Keyword, KeywordType, MemberVisitor, ObjectVisitor, TypedExpr, UnaryExpression,
   },
 };
 use crate::{
@@ -29,6 +28,8 @@ pub mod typed;
 pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> GenResult<bool> + Send + Sync>;
 
 lazy_static! {
+  // expr options
+  static ref GLOBAL_EXPR_OPTIONS: Mutex<ExprOptions> = Mutex::new(ExprOptions::default());
   // ')' group operator
   static ref OP_RIGHT_PAREN_POP_HANDLE: OpStackPopHandle = {
     Box::new(|op: &Operator|{
@@ -84,7 +85,8 @@ lazy_static! {
   };
   // ':' conditional operator
   static ref OP_COLON_POP_HANDLE: OpStackPopHandle = {
-    Box::new(|op: &Operator|{
+    let op_colon_priority = OP_COLON.priority;
+    Box::new(move |op: &Operator|{
       // find the match operator
       if matches!(op.otype, OperatorType::Conditional){
         return Ok(false);
@@ -94,7 +96,18 @@ lazy_static! {
         return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
       }
       // until operator's priority less than or equal
-      Ok(OP_COLON_PRIORITY <= op.priority)
+      Ok(op_colon_priority <= op.priority)
+    })
+  };
+  //  'in' operator
+  static ref OP_IN_POP_HANDLE: OpStackPopHandle = {
+    let op_in_priorty = OP_IN.priority;
+    Box::new(move |op: &Operator|{
+      if op.pair {
+        return Ok(false);
+      }
+      // until operator's priority less than or equal
+      Ok(op_in_priorty <= op.priority)
     })
   };
 }
@@ -104,6 +117,7 @@ pub struct ExprOptions {
   pub no_assign: bool,
   pub strict_equal: bool,
   pub no_conditional: bool,
+  pub for_in_operator: bool,
 }
 
 /**
@@ -111,6 +125,7 @@ pub struct ExprOptions {
  */
 #[derive(Debug)]
 pub struct Expr<'s> {
+  // after operand
   pub after_operand: bool,
   pub smr_idx: u8,
   pub smr_cache_idx: u8,
@@ -120,7 +135,6 @@ pub struct Expr<'s> {
   pub mark_byte: Byte,
   pub cur_byte: Byte,
   pub cache_idx: Option<usize>,
-  pub options: ExprOptions,
   pub nest_expr: Option<(Box<Expr<'s>>, Token<'s>)>,
   pub queue: Vec<TypedExpr<'s>>,
   pub op_token_stack: Vec<OperatorToken>,
@@ -128,13 +142,13 @@ pub struct Expr<'s> {
 
 impl<'s> Default for Expr<'s> {
   fn default() -> Self {
-    Expr::new(ExprOptions::default())
+    Expr::new()
   }
 }
 
 impl<'s> Expr<'s> {
   /** */
-  pub fn new(options: ExprOptions) -> Self {
+  pub fn new() -> Self {
     Expr {
       after_operand: false,
       stat: 0,
@@ -148,7 +162,6 @@ impl<'s> Expr<'s> {
       nest_expr: None,
       queue: vec![],
       op_token_stack: vec![],
-      options,
     }
   }
   // jump initial
@@ -207,6 +220,10 @@ impl<'s> Expr<'s> {
   fn add_to_queue(&mut self, prev_token: Token<'s>) -> GenResult<()> {
     if !is_space_token(&prev_token) {
       if self.after_operand {
+        if matches!(prev_token.r#type(), TokenType::Ident) && prev_token.bytes() == b"in" {
+          let op_token = OperatorToken::new(&OP_IN, prev_token.start_index(), false);
+          return self.add_op_in(op_token);
+        }
         return Err(ExprParseError::UnexpectedToken(format!("{:?}", prev_token)).into());
       }
       self.after_operand = true;
@@ -279,7 +296,6 @@ impl<'s> Expr<'s> {
     if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
       return Err(ExprParseError::UnmatchedOperator(String::from("]")).into());
     }
-    println!("the last op:{:?}", self.op_token_stack.last());
     self.after_operand = true;
     self.jump_initial_match();
     Ok(())
@@ -288,6 +304,8 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
+      println!("当前queue:{:?}", self.queue);
+      println!("当前op_tokens:{:?}", self.op_token_stack);
       return Err(ExprParseError::UnmatchedOperator(String::from(")")).into());
     }
     self.after_operand = true;
@@ -310,6 +328,22 @@ impl<'s> Expr<'s> {
     if !self.pop_op_stack_eles(&OP_COMMA_POP_HANDLE, false)? {
       return Err(ExprParseError::UnmatchedOperator(String::from(",")).into());
     }
+    self.after_operand = false;
+    self.jump_initial_match();
+    Ok(())
+  }
+
+  #[inline]
+  fn add_op_in(&mut self, op_token: OperatorToken) -> GenResult<()> {
+    println!(
+      "当前op===>{:?}||||||||当前queue:{:?}",
+      self.op_token_stack, self.queue
+    );
+    if !self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false)? && !self.op_token_stack.is_empty() {
+      println!("{:?}", self.op_token_stack);
+      return Err(ExprParseError::UnmatchedOperator(String::from("in")).into());
+    }
+    self.op_token_stack.push(op_token);
     self.after_operand = false;
     self.jump_initial_match();
     Ok(())
@@ -382,17 +416,18 @@ impl<'s> Expr<'s> {
   fn push_operator(&mut self, mut op: &'static Operator) -> GenResult<()> {
     // judge operator
     // not allowed assignment
-    if op.assign && self.options.no_assign {
+    let expr_options = GLOBAL_EXPR_OPTIONS.lock().unwrap();
+    if op.assign && expr_options.no_assign {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     // not allowed non strict equal
-    if self.options.strict_equal
+    if expr_options.strict_equal
       && matches!(op.otype, OperatorType::Equality | OperatorType::Inequality)
     {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     // not allowed conditional operator
-    if self.options.no_conditional && matches!(op.otype, OperatorType::Conditional) {
+    if expr_options.no_conditional && matches!(op.otype, OperatorType::Conditional) {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     let op_idx = self.cache_idx.expect("operator index must set");
@@ -430,7 +465,6 @@ impl<'s> Expr<'s> {
           return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
         }
       } else {
-        //
         // binary operator/or conditional
         self.after_operand = false;
       }

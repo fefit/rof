@@ -197,6 +197,23 @@ impl Neg for RofValue {
   }
 }
 
+// unary +
+pub trait UnaryPlus {
+  type Output;
+  fn unary_plus(self) -> Self::Output;
+}
+
+impl UnaryPlus for RofValue {
+  type Output = Self;
+  fn unary_plus(self) -> Self::Output {
+    match self.to_number().borrow().deref() {
+      Value::Int(a) => (*a).into(),
+      Value::Float(a) => (*a).into(),
+      _ => unreachable!(),
+    }
+  }
+}
+
 // unary not !
 impl Not for RofValue {
   type Output = Self;

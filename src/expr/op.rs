@@ -2,8 +2,6 @@ use lazy_static::lazy_static;
 
 use crate::types::{Byte, ByteList};
 
-pub const OP_COLON_PRIORITY: u8 = 2;
-
 #[derive(Default, Debug)]
 pub struct Operator {
   pub last: bool,
@@ -61,6 +59,7 @@ pub enum OperatorType {
   Assign,                  // … = …
   Conditional,             // … ? …
   Colon,                   // … ? … : …
+  ForIn,                   // … in …
 }
 
 lazy_static! {
@@ -84,13 +83,22 @@ lazy_static! {
       ..Default::default()
     }
   };
+  pub static ref OP_IN:Operator = {
+    Operator{
+      last: true,
+      symbols: b"in".to_vec(),
+      priority: 9,
+      otype: OperatorType::ForIn,
+      ..Default::default()
+    }
+  };
   pub static ref OP_COLON: Operator = {
     Operator {
       last: true,
       rtl: true,
       symbols: b":".to_vec(),
       otype: OperatorType::Colon,
-      priority: OP_COLON_PRIORITY,
+      priority: 2,
       ..Default::default()
     }
   };

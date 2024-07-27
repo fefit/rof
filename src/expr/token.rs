@@ -28,12 +28,16 @@ pub enum LexicalContent<'s> {
   Expression(TypedExpr<'s>),
 }
 pub trait IToken<'s>: Debug + 's {
+  fn start_index(&self) -> usize;
   fn set_end(&mut self, _end_idx: usize) {}
   fn has_end_symbol(&self) -> bool {
     false
   }
   fn is_end(&self) -> bool {
     false
+  }
+  fn bytes(&self) -> &[u8] {
+    &[]
   }
   fn r#type(&self) -> TokenType;
   fn add_content(
@@ -75,6 +79,9 @@ impl<'s> IToken<'s> for OperatorToken {
   fn r#type(&self) -> TokenType {
     TokenType::Op
   }
+  fn start_index(&self) -> usize {
+    self.start_idx
+  }
 }
 
 #[derive(Default, Debug)]
@@ -92,6 +99,9 @@ impl<'s> IToken<'s> for SpacesToken<'s> {
   }
   fn is_end(&self) -> bool {
     true
+  }
+  fn start_index(&self) -> usize {
+    self.start_idx
   }
 }
 
@@ -115,8 +125,14 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::Ident
   }
+  fn bytes(&self) -> &[u8] {
+    &self.content
+  }
   fn is_end(&self) -> bool {
     !self.content.is_empty()
+  }
+  fn start_index(&self) -> usize {
+    self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     let start_idx = self.start_idx;
@@ -253,6 +269,9 @@ impl<'s> IToken<'s> for NumberToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::Number
   }
+  fn start_index(&self) -> usize {
+    self.start_idx
+  }
   // into expr
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     let (is_int, value) = match &self.radix {
@@ -379,6 +398,9 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
+  fn start_index(&self) -> usize {
+    self.start_idx
+  }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(*self)
   }
@@ -419,6 +441,9 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   }
   fn r#type(&self) -> TokenType {
     TokenType::String
+  }
+  fn start_index(&self) -> usize {
+    self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::TemplateString(*self)

@@ -13,7 +13,7 @@ use crate::{
   types::{Byte, CowByteList},
   utils::byte_to_number,
   value::{
-    impls::{BitNot, Pow, StrictEq, StrictNotEq, ToNumber, Ushr},
+    impls::{BitNot, Pow, StrictEq, StrictNotEq, ToNumber, UnaryPlus, Ushr},
     ContextValueExecutor, RofValue, Value,
   },
 };
@@ -304,7 +304,15 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         KeywordType::PipeTopic => Box::new(|ctx| ctx.pipe.clone()),
         kw_type => Box::new(move |_| Value::Keyword(kw_type.clone()).into()),
       },
-      TypedExpr::Assign(_) => Box::new(|ctx: &mut Context| Value::String(String::from("")).into()),
+      TypedExpr::Assign(assign) => {
+        let mut left_handle = ContextValueExecutor::try_from(*assign.left)?;
+        let mut right_handle = ContextValueExecutor::try_from(*assign.right)?;
+        Box::new(move |ctx: &mut Context| {
+          let left_value = left_handle(ctx);
+          (*left_value.borrow_mut()) = right_handle(ctx).borrow().clone();
+          Value::String(String::from("")).into()
+        })
+      }
       TypedExpr::Groups(group_exprs) => {
         let mut executors = group_exprs
           .groups
@@ -442,6 +450,10 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 OperatorType::BitwiseUnsignRightShift => l.ushr(r),
                 OperatorType::StrictEquality => l.strict_eq(&r).into(),
                 OperatorType::StrictInequality => l.strict_not_eq(&r).into(),
+                OperatorType::Assign => {
+                  (*l.borrow_mut()) = r.borrow().clone();
+                  l
+                }
                 _ => l + r,
               }
             }
@@ -516,19 +528,25 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   _ => unreachable!(""),
                 };
               }
-              _ => v,
+              OperatorType::UnaryPlus => v.unary_plus(),
+              _ => unreachable!(),
             }
           })
         }
-        _ => {
-          let value: RofValue = Value::Undefined.into();
-          Box::new(move |_| value.clone())
+        Expression::Cond(cond_expr) => {
+          let mut cond_handle = ContextValueExecutor::try_from(*cond_expr.cond)?;
+          let mut left_handle = ContextValueExecutor::try_from(*cond_expr.left)?;
+          let mut right_handle = ContextValueExecutor::try_from(*cond_expr.right)?;
+          Box::new(move |ctx: &mut Context| {
+            let cond_value = cond_handle(ctx);
+            if cond_value.is_true() {
+              left_handle(ctx)
+            } else {
+              right_handle(ctx)
+            }
+          })
         }
       },
-      _ => {
-        let value: RofValue = Value::Undefined.into();
-        Box::new(move |_| value.clone())
-      }
     };
     Ok(value_executor)
   }

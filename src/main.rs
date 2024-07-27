@@ -9,7 +9,7 @@ use rof::{
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#"a-- + a"#;
+  let sen = r#"10 > 5 ? "haha" : false"#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
@@ -26,7 +26,7 @@ fn main() -> GenResult<()> {
     RofValue::from(Value::Object(test_data)),
   );
   data.insert(String::from("a"), 1.into());
-  ctx.set_local(Value::Object(data).into());
+  ctx.set_data(Value::Object(data).into());
   println!("{:?}", executor(&mut ctx));
   println!("最终的ctx==>{:?}", ctx);
   Ok(())
