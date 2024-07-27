@@ -126,6 +126,7 @@ pub struct ExprOptions {
 #[derive(Debug)]
 pub struct Expr<'s> {
   // after operand
+  pub must_alone_keyword: bool,
   pub after_operand: bool,
   pub smr_idx: u8,
   pub smr_cache_idx: u8,
@@ -150,6 +151,7 @@ impl<'s> Expr<'s> {
   /** */
   pub fn new() -> Self {
     Expr {
+      must_alone_keyword: false,
       after_operand: false,
       stat: 0,
       cur_idx: 0,
@@ -219,6 +221,15 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_to_queue(&mut self, prev_token: Token<'s>) -> GenResult<()> {
     if !is_space_token(&prev_token) {
+      if self.must_alone_keyword {
+        return Err(
+          ExprParseError::UnexpectedToken(format!(
+            "after keyword {:?}: {:?}",
+            self.queue[0], prev_token
+          ))
+          .into(),
+        );
+      }
       if self.after_operand {
         if matches!(prev_token.r#type(), TokenType::Ident) && prev_token.bytes() == b"in" {
           let op_token = OperatorToken::new(&OP_IN, prev_token.start_index(), false);
@@ -226,8 +237,21 @@ impl<'s> Expr<'s> {
         }
         return Err(ExprParseError::UnexpectedToken(format!("{:?}", prev_token)).into());
       }
+      let typed_expr = prev_token.into_expr();
+      if let TypedExpr::Keyword(kw) = &typed_expr {
+        if !kw.is_nullish() {
+          // keyword not null or undefined
+          if !self.queue.is_empty() {
+            return Err(ExprParseError::UnexpectedToken(format!("keyword {:?}", kw)).into());
+          }
+          self.must_alone_keyword = matches!(
+            kw.r#type,
+            KeywordType::Break | KeywordType::Continue | KeywordType::Else
+          );
+        }
+      }
       self.after_operand = true;
-      self.queue.push(prev_token.into_expr());
+      self.queue.push(typed_expr);
     }
     Ok(())
   }
@@ -304,8 +328,6 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
-      println!("当前queue:{:?}", self.queue);
-      println!("当前op_tokens:{:?}", self.op_token_stack);
       return Err(ExprParseError::UnmatchedOperator(String::from(")")).into());
     }
     self.after_operand = true;
@@ -335,12 +357,7 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_in(&mut self, op_token: OperatorToken) -> GenResult<()> {
-    println!(
-      "当前op===>{:?}||||||||当前queue:{:?}",
-      self.op_token_stack, self.queue
-    );
     if !self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false)? && !self.op_token_stack.is_empty() {
-      println!("{:?}", self.op_token_stack);
       return Err(ExprParseError::UnmatchedOperator(String::from("in")).into());
     }
     self.op_token_stack.push(op_token);

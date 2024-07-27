@@ -1,9 +1,7 @@
 use super::{
-  keyword::match_js_keyword,
   lexer::MarkByte,
   op::Operator,
   typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, TypedExpr},
-  Expr,
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -168,21 +166,31 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
         end_idx,
         r#type: super::typed::KeywordType::Continue,
       }),
-      bytes => {
-        if let Some(kw) = match_js_keyword(bytes) {
-          TypedExpr::Keyword(Keyword {
-            start_idx,
-            end_idx,
-            r#type: super::typed::KeywordType::Other(kw),
-          })
-        } else {
-          TypedExpr::Ident(Identifier {
-            start_idx,
-            end_idx,
-            value: self.content,
-          })
-        }
-      }
+      b"if" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::If,
+      }),
+      b"elseif" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Elseif,
+      }),
+      b"else" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Else,
+      }),
+      b"for" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::For,
+      }),
+      _ => TypedExpr::Ident(Identifier {
+        start_idx,
+        end_idx,
+        value: self.content,
+      }),
     }
   }
 }

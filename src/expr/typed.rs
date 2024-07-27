@@ -89,8 +89,11 @@ pub enum KeywordType {
   Undefined,
   Break,
   Continue,
+  If,
+  Elseif,
+  Else,
+  For,
   PipeTopic,
-  Other(&'static Vec<Byte>),
 }
 
 impl ToString for KeywordType {
@@ -101,7 +104,10 @@ impl ToString for KeywordType {
       KeywordType::Null => "null",
       KeywordType::Break => "break",
       KeywordType::Continue => "continue",
-      KeywordType::Other(bytes) => std::str::from_utf8(bytes).unwrap(),
+      KeywordType::If => "if",
+      KeywordType::Elseif => "elseif",
+      KeywordType::Else => "else",
+      KeywordType::For => "for",
       KeywordType::PipeTopic => unimplemented!(""),
     };
     String::from(value)
@@ -114,6 +120,11 @@ pub struct Keyword {
   pub end_idx: usize,
 }
 
+impl Keyword {
+  pub fn is_nullish(&self) -> bool {
+    matches!(self.r#type, KeywordType::Null | KeywordType::Undefined)
+  }
+}
 /**
  * Array or object visitor
  */

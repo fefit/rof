@@ -1,102 +1,60 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
 use crate::{
   expr::Expr,
   types::{Byte, CowByteList},
+  value::ContextValueExecutor,
 };
 
 use super::scope::Scope;
 
-pub struct Html<'s> {
+pub struct Text<'s> {
   pub code: CowByteList<'s>,
   pub start_idx: usize,
   pub end_idx: usize,
 }
-pub struct IfStatement<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub kw_idx: usize,
-  pub expr_idx: usize,
-  pub expr: Expr<'s>,
-  pub feature: Box<IfFeature<'s>>,
-  pub next: Box<Segment<'s>>,
+
+pub struct IfElseBlock<'s> {
+  pub start_idx: usize,
+  pub if_block: IfBlock<'s>,
+  pub elseif_blocks: Vec<IfBlock<'s>>,
+  pub else_block: Option<Box<Block<'s>>>,
 }
 
-/** elseif/else features */
-pub enum IfFeature<'s> {
-  Elseif(ElseIfStatement<'s>),
-  Else(ElseStatement<'s>),
+pub struct IfBlock<'s> {
+  executor: ContextValueExecutor,
+  first_node: Option<Box<Block<'s>>>,
 }
 
-/** elseif */
-pub struct ElseIfStatement<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub kw_idx: usize,
-  pub expr_idx: usize,
-  pub expr: Expr<'s>,
-  pub feature: Box<IfFeature<'s>>,
-  pub next: Box<Segment<'s>>,
-}
-
-/** else */
-pub struct ElseStatement<'s> {
-  pub next: Box<Segment<'s>>,
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub kw_idx: usize,
-}
-
-/** for in */
-pub struct ForInStatement<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub kw_idx: usize,
-  pub item_idx: usize,
-  pub object_idx: usize,
-  pub object: Expr<'s>,
-  pub item: Expr<'s>,
-  pub next: Box<Segment<'s>>,
-}
-pub enum Statement<'s> {
-  If(IfStatement<'s>),
-  Elseif(ElseIfStatement<'s>),
-  Else(ElseStatement<'s>),
-  ForIn(ForInStatement<'s>),
+pub struct ForInBlock {
+  pub start_idx: usize,
+  pub executor: ContextValueExecutor,
 }
 
 /**
  * Code segment
  */
-pub enum Segment<'s> {
-  Html(Html<'s>),
-  Statement(Statement<'s>),
-  Assign(Assignment<'s>),
-  Output(Output<'s>),
-  Tmpl(Template<'s>),
+pub enum Block<'s> {
+  Text(Text<'s>),
+  Assign(Assign),
+  Output(Output),
+  Include(Rc<Template<'s>>),
+  IfElse(IfElseBlock<'s>),
   Null,
 }
 
 /**
  * Assignment
  */
-pub struct Assignment<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub expr_idx: usize,
-  pub expr: Expr<'s>,
-  pub next: Box<Segment<'s>>,
+pub struct Assign {
+  pub executor: ContextValueExecutor,
 }
 
 /**
  * Output
  */
-pub struct Output<'s> {
-  pub ld_idx: usize,
-  pub rd_idx: usize,
-  pub expr_idx: usize,
-  pub expr: Expr<'s>,
-  pub next: Box<Segment<'s>>,
+pub struct Output {
+  pub executor: ContextValueExecutor,
 }
 
 /**
@@ -104,7 +62,7 @@ pub struct Output<'s> {
  */
 pub struct Template<'s> {
   pub path: PathBuf,
-  pub root_node: Box<Segment<'s>>,
+  pub root_node: Box<Block<'s>>,
   pub sub_tmpl_paths: Vec<PathBuf>,
   pub scope: Scope<'s>,
 }
