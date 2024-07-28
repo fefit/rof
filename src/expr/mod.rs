@@ -126,7 +126,8 @@ pub struct ExprOptions {
 #[derive(Debug)]
 pub struct Expr<'s> {
   // after operand
-  pub must_alone_keyword: bool,
+  pub must_keyword_alone: bool,
+  pub must_keyword_fn: bool,
   pub after_operand: bool,
   pub smr_idx: u8,
   pub smr_cache_idx: u8,
@@ -151,7 +152,8 @@ impl<'s> Expr<'s> {
   /** */
   pub fn new() -> Self {
     Expr {
-      must_alone_keyword: false,
+      must_keyword_alone: false,
+      must_keyword_fn: false,
       after_operand: false,
       stat: 0,
       cur_idx: 0,
@@ -181,6 +183,14 @@ impl<'s> Expr<'s> {
         }
       }
       return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+    }
+    Ok(())
+  }
+
+  #[inline]
+  fn validate_alone_keyword(&self) -> GenResult<()> {
+    if self.must_keyword_alone {
+      return Err(ExprParseError::UnexpectedOperator(String::from(self.cur_byte as char)).into());
     }
     Ok(())
   }
@@ -221,7 +231,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_to_queue(&mut self, prev_token: Token<'s>) -> GenResult<()> {
     if !is_space_token(&prev_token) {
-      if self.must_alone_keyword {
+      if self.must_keyword_alone {
         return Err(
           ExprParseError::UnexpectedToken(format!(
             "after keyword {:?}: {:?}",
@@ -244,10 +254,11 @@ impl<'s> Expr<'s> {
           if !self.queue.is_empty() {
             return Err(ExprParseError::UnexpectedToken(format!("keyword {:?}", kw)).into());
           }
-          self.must_alone_keyword = matches!(
-            kw.r#type,
-            KeywordType::Break | KeywordType::Continue | KeywordType::Else
-          );
+          if kw.must_alone() {
+            self.must_keyword_alone = true;
+          } else if kw.must_fn() {
+            self.must_keyword_fn = true;
+          }
         }
       }
       self.after_operand = true;
@@ -763,7 +774,7 @@ impl<'s> Expr<'s> {
     // if last token has an end symbol(string/template string)
     // but it's not end, the token is unclosed
     if token.has_end_symbol() && !token.is_end() {
-      return Err(ExprParseError::UnclosedToken.into());
+      return Err(ExprParseError::UnclosedToken(format!("{:?}", token)).into());
     }
     self.cur_idx += 1;
     self.cur_byte = b' ';
@@ -772,7 +783,27 @@ impl<'s> Expr<'s> {
     while let Some(op_token) = self.op_token_stack.pop() {
       self.add_op_to_output(op_token)?;
     }
-    Ok(())
+    // validate expression
+    if !self.op_token_stack.is_empty() {
+      return Err(
+        ExprParseError::UnexpectedOperator(format!("{:?}", self.op_token_stack[0])).into(),
+      );
+    }
+    match self.queue.len() {
+      0 => Err(ExprParseError::Empty.into()),
+      1 => {
+        let cur_expr = &self.queue[0];
+        if self.must_keyword_fn && !matches!(cur_expr, TypedExpr::Fn(_)) {
+          Err(ExprParseError::InvalidKeyword(format!("{:?}", cur_expr)).into())
+        } else {
+          Ok(())
+        }
+      }
+      _ => {
+        let unclosed = &self.queue[1];
+        Err(ExprParseError::UnclosedToken(format!("{:?}", unclosed)).into())
+      }
+    }
   }
 
   pub fn typed(mut self) -> GenResult<TypedExpr<'s>> {

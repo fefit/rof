@@ -211,29 +211,34 @@ lazy_static! {
         b'(' => {
           // add '('
           expr.end_token(token)?;
+          expr.validate_alone_keyword()?;
           expr.add_op_left_round_bracket()
         }
         b',' => {
           // add ','
           expr.end_token(token)?;
+          expr.validate_alone_keyword()?;
           expr.validate_operator()?;
           expr.add_op_comma()
         }
         b')' => {
           // add ')'
           expr.end_token(token)?;
+          expr.validate_alone_keyword()?;
           expr.validate_pair_operator()?;
           expr.add_op_right_round_bracket()
         }
         b']' => {
           // add ']'
           expr.end_token(token)?;
+          expr.validate_alone_keyword()?;
           expr.validate_pair_operator()?;
           expr.add_op_right_square_bracket()
         }
         b':' => {
           // add ':'
           expr.end_token(token)?;
+          expr.validate_alone_keyword()?;
           expr.validate_operator()?;
           expr.add_op_colon()
         }
@@ -720,6 +725,7 @@ lazy_static! {
         }
       }
       expr.end_token(token)?;
+      expr.validate_alone_keyword()?;
       expr.push_operator(cur_op)?;
       // back to the initial match
       expr.smr_idx = SMR_JUDGE_INITIAL;

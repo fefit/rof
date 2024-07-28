@@ -186,6 +186,11 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
         end_idx,
         r#type: super::typed::KeywordType::For,
       }),
+      b"include" => TypedExpr::Keyword(Keyword {
+        start_idx,
+        end_idx,
+        r#type: super::typed::KeywordType::Include,
+      }),
       _ => TypedExpr::Ident(Identifier {
         start_idx,
         end_idx,

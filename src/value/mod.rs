@@ -3,7 +3,7 @@ use std::{
   cell::{Ref, RefCell, RefMut},
   collections::HashMap,
   fmt::Debug,
-  ops::{Deref, Not},
+  ops::{Deref, DerefMut, Not},
   rc::Rc,
   sync::Arc,
 };
@@ -187,9 +187,44 @@ impl RofValue {
   }
 }
 
+pub type ExecutorHandle = Box<dyn for<'a> FnMut(&'a mut Context) -> RofValue>;
 // dynamic value
-pub type ContextValueExecutor = Box<dyn for<'a> FnMut(&'a mut Context) -> RofValue>;
+pub struct ContextValueExecutor {
+  handle: ExecutorHandle,
+}
 
+impl Deref for ContextValueExecutor {
+  type Target = ExecutorHandle;
+  fn deref(&self) -> &Self::Target {
+    &self.handle
+  }
+}
+
+impl DerefMut for ContextValueExecutor {
+  fn deref_mut(&mut self) -> &mut Self::Target {
+    &mut self.handle
+  }
+}
+
+impl From<ExecutorHandle> for ContextValueExecutor {
+  fn from(handle: ExecutorHandle) -> Self {
+    ContextValueExecutor { handle }
+  }
+}
+
+impl Debug for ContextValueExecutor {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "")
+  }
+}
+
+impl Default for ContextValueExecutor {
+  fn default() -> Self {
+    ContextValueExecutor {
+      handle: Box::new(|_: &mut Context| RofValue::from(Value::Undefined)),
+    }
+  }
+}
 // bool
 impl From<bool> for Value {
   fn from(value: bool) -> Self {

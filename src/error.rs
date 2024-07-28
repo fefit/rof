@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum ExprParseError {
+  #[error("")]
+  Empty,
   #[error("wrong utf8 charcter")]
   WrontUtf8Character,
   #[error("")]
@@ -16,10 +18,12 @@ pub enum ExprParseError {
   UnexpectedOperator(String),
   #[error("unexpected token {0}")]
   UnexpectedToken(String),
-  #[error("")]
-  UnclosedToken,
+  #[error("unclosed token {0}")]
+  UnclosedToken(String),
   #[error("invalid function call")]
   InvalidFunctionCall,
+  #[error("{0} can only used for statement")]
+  InvalidKeyword(String),
 }
 
 #[derive(Error, Debug)]

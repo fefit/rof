@@ -9,7 +9,7 @@ use rof::{
 
 fn main() -> GenResult<()> {
   let mut expr = Expr::default();
-  let sen = r#""a" > break"#;
+  let sen = r#"if+a "#;
   println!("sen:{}", sen);
   expr.parse(sen)?;
   println!("expr:{:?}", expr);
