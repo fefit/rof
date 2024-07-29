@@ -1,6 +1,10 @@
 use std::cmp::Ordering;
 
-use crate::types::Byte;
+use crate::{
+  error::TemplateError,
+  tmpl::node::EndBlock,
+  types::{Byte, GenResult},
+};
 
 pub fn is_identifier_beginning(byte: Byte) -> bool {
   byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$'
@@ -33,3 +37,63 @@ pub fn digits_to_number(digits: &[Byte], radix: u32) -> (f64, i32) {
   (value, exp)
 }
 
+pub fn find_bytes_pos_in(target: &[u8], search: &[u8]) -> Option<usize> {
+  let first_byte = &search[0];
+  let next_search_bytes = &search[1..];
+  let next_search_len = next_search_bytes.len();
+  if next_search_len == 0 {
+    for (index, byte) in target.iter().enumerate() {
+      if byte == first_byte {
+        return Some(index);
+      }
+    }
+  } else {
+    let total = target.len();
+    for (index, byte) in target.iter().enumerate() {
+      if byte == first_byte {
+        let next_index = index + 1;
+        let end_index = next_index + next_search_len;
+        if end_index < total
+          && next_search_bytes == &target[next_index..next_index + next_search_len]
+        {
+          return Some(index);
+        }
+      }
+    }
+  }
+  None
+}
+
+pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
+  let mut iter = code.iter();
+  while let Some(byte) = iter.next() {
+    if byte.is_ascii_whitespace() {
+      continue;
+    }
+    if *byte == b'/' {
+      if let Some(byte) = iter.next() {
+        let end_block = if byte == &b'i' && matches!(iter.next(), Some(&b'f')) {
+          EndBlock::If
+        } else if byte == &b'f'
+          && matches!(iter.next(), Some(&b'o'))
+          && matches!(iter.next(), Some(&b'r'))
+        {
+          EndBlock::For
+        } else {
+          return Err(TemplateError::UnkownEndBlock.into());
+        };
+        for next_byte in iter.by_ref() {
+          if !next_byte.is_ascii_whitespace() {
+            return Err(TemplateError::UnkownEndBlock.into());
+          }
+        }
+        return Ok(Some(end_block));
+      } else {
+        break;
+      }
+    } else {
+      return Ok(None);
+    }
+  }
+  Err(TemplateError::UnkownEndBlock.into())
+}

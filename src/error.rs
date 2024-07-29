@@ -31,3 +31,13 @@ pub enum ExprExecError {
   #[error("{0} is not a function")]
   NotFunction(String),
 }
+
+#[derive(Debug, Error)]
+pub enum TemplateError {
+  #[error("")]
+  UnpairdLeftDelimiter,
+  #[error("")]
+  CircleInclude,
+  #[error("")]
+  UnkownEndBlock,
+}

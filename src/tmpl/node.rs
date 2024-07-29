@@ -24,6 +24,11 @@ pub struct IfElseBlock<'s> {
   pub else_block: Option<Box<Block<'s>>>,
 }
 
+pub enum EndBlock {
+  If,
+  For,
+}
+
 #[derive(Debug, Default)]
 pub struct IfBlock<'s> {
   pub executor: ContextValueExecutor,
@@ -53,6 +58,12 @@ pub enum Block<'s> {
 impl<'s> Default for Block<'s> {
   fn default() -> Self {
     Block::Text(Text::default())
+  }
+}
+
+impl<'s> From<Text<'s>> for Block<'s> {
+  fn from(text: Text<'s>) -> Self {
+    Block::Text(text)
   }
 }
 
