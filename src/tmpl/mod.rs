@@ -1,12 +1,17 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::Error;
-use node::{Block, Text};
+use node::{Assign, Block, EndBlock, IfElseBlock, IfElseType, KeywordBlock, Output, Text};
 
 use crate::{
   error::TemplateError,
+  expr::{
+    typed::{KeywordType, TypedExpr},
+    Expr,
+  },
   types::{Byte, GenResult},
-  utils::find_bytes_pos_in,
+  utils::{detect_if_endblock, find_bytes_pos_in},
+  value::ContextValueExecutor,
   ROF_CONFIG,
 };
 
@@ -120,6 +125,32 @@ impl<'s> Template<'s> {
   }
   //
   pub(crate) fn add_normal_block(&mut self, block: Block<'s>) {}
+
+  pub(crate) fn set_assign_block(&mut self, assign: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
+  pub(crate) fn set_end_block(&mut self, end_block: EndBlock) -> GenResult<()> {
+    Ok(())
+  }
+
+  pub(crate) fn set_if_block(&mut self, if_block: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
+
+  pub(crate) fn set_elif_block(&mut self, if_block: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
+  pub(crate) fn set_else_block(&mut self, else_block: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
+
+  pub(crate) fn set_output_block(&mut self, output_block: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
+
+  pub(crate) fn set_keyword_block(&mut self, keyword_block: Block<'s>) -> GenResult<()> {
+    Ok(())
+  }
 }
 
 impl<'s> TryFrom<&'s [u8]> for Template<'s> {
@@ -138,8 +169,100 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
         if ld_idx != 0 {
           // normal text
         }
-        let next_code = &left_code[ld_idx + ld_len..];
-        if let Some(rd_idx) = find_bytes_pos_in(next_code, rd) {
+        let start_idx = ld_idx + ld_len;
+        let next_code = &left_code[start_idx..];
+        if let Some(mut rd_idx) = find_bytes_pos_in(next_code, rd) {
+          let mut seg = &next_code[..rd_idx];
+          if seg.iter().all(|byte| byte.is_ascii_whitespace()) {
+            return Err(TemplateError::EmptyExpression.into());
+          }
+          if let Some(end_block) = detect_if_endblock(seg)? {
+            // end block
+            template.set_end_block(end_block)?;
+          } else {
+            let mut left_code = &next_code[rd_idx + rd_len..];
+            let mut expr = Expr::new();
+            loop {
+              match expr.parse(seg) {
+                Ok(_) => {
+                  //
+                  let typed_expr = expr.typed()?;
+                  let block = match &typed_expr {
+                    TypedExpr::Assign(_) => {
+                      template.set_assign_block(Block::Assign(Assign {
+                        executor: typed_expr.try_into()?,
+                        ..Default::default()
+                      }))?;
+                    }
+                    TypedExpr::Keyword(keyword) => match keyword.r#type {
+                      KeywordType::Else => {
+                        template.set_else_block(Block::IfElse(IfElseBlock {
+                          executor: typed_expr.try_into()?,
+                          r#type: node::IfElseType::Else,
+                          next_node: None,
+                          start_idx: typed_expr.start_index(),
+                        }));
+                      }
+                      KeywordType::Break => {
+                        template.set_keyword_block(Block::Keyword(KeywordBlock::Break))?;
+                      }
+                      KeywordType::Continue => {
+                        template.set_keyword_block(Block::Keyword(KeywordBlock::Continue))?;
+                      }
+                      _ => {
+                        template.set_output_block(Block::Output(Output {
+                          executor: typed_expr.try_into()?,
+                          next_node: None,
+                        }));
+                      }
+                    },
+                    TypedExpr::Fn(func) => {
+                      if matches!(func.name.as_ref(), TypedExpr::Keyword(KeywordType::If)) {
+                        template.set_if_block(Block::IfElse(IfElseBlock {
+                          start_idx: typed_expr.start_index(),
+                          executor: typed_expr.try_into()?,
+                          r#type: IfElseType::If,
+                          next_node: None,
+                        }))?;
+                      } else if matches!(&func.name, TypedExpr::Keyword(KeywordType::Elseif)) {
+                        template.set_elif_block(Block::IfElse(IfElseBlock {
+                          start_idx: typed_expr.start_index(),
+                          executor: typed_expr.try_into()?,
+                          r#type: IfElseType::Elseif,
+                          next_node: None,
+                        }))?;
+                      } else {
+                        template.set_output_block(Block::Output(Output {
+                          executor: typed_expr.try_into()?,
+                          next_node: None,
+                        }))?;
+                      }
+                    }
+                    _ => {
+                      template.set_output_block(Block::Output(Output {
+                        executor: typed_expr.try_into()?,
+                        next_node: None,
+                      }))?;
+                    }
+                  };
+                  break;
+                }
+                Err(e) => {
+                  if expr.is_in_string {
+                    if let Some(next_rd_idx) = find_bytes_pos_in(left_code, rd) {
+                      let bt_rd_size = rd_len + next_rd_idx;
+                      rd_idx += bt_rd_size;
+                      left_code = &left_code[bt_rd_size..];
+                      expr.is_in_string = false;
+                      seg = &next_code[..rd_idx];
+                      continue;
+                    }
+                  }
+                  return Err(TemplateError::UnpairdLeftDelimiter.into());
+                }
+              }
+            }
+          }
         } else {
           return Err(TemplateError::UnpairdLeftDelimiter.into());
         }

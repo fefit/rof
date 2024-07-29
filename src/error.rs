@@ -40,4 +40,6 @@ pub enum TemplateError {
   CircleInclude,
   #[error("")]
   UnkownEndBlock,
+  #[error("")]
+  EmptyExpression
 }

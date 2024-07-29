@@ -129,6 +129,7 @@ pub struct Expr<'s> {
   pub must_keyword_alone: bool,
   pub must_keyword_fn: bool,
   pub after_operand: bool,
+  pub is_in_string: bool,
   pub smr_idx: u8,
   pub smr_cache_idx: u8,
   pub stat: u8,
@@ -155,6 +156,7 @@ impl<'s> Expr<'s> {
       must_keyword_alone: false,
       must_keyword_fn: false,
       after_operand: false,
+      is_in_string: false,
       stat: 0,
       cur_idx: 0,
       mark_idx: 0,
@@ -774,6 +776,7 @@ impl<'s> Expr<'s> {
     // if last token has an end symbol(string/template string)
     // but it's not end, the token is unclosed
     if token.has_end_symbol() && !token.is_end() {
+      self.is_in_string = matches!(token.r#type(), TokenType::String);
       return Err(ExprParseError::UnclosedToken(format!("{:?}", token)).into());
     }
     self.cur_idx += 1;

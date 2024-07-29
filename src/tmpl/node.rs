@@ -1,7 +1,7 @@
 use std::{borrow::Cow, cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use crate::{
-  expr::Expr,
+  expr::{typed::KeywordType, Expr},
   get_cached_template, set_cached_template,
   types::{Byte, CowByteList},
   value::ContextValueExecutor,
@@ -17,11 +17,18 @@ pub struct Text<'s> {
 }
 
 #[derive(Debug, Default)]
-pub struct IfElseBlock<'s> {
+pub enum IfElseType {
+  #[default]
+  If,
+  Elseif,
+  Else,
+}
+#[derive(Debug, Default)]
+pub struct IfElseBlock {
   pub start_idx: usize,
-  pub if_block: IfBlock<'s>,
-  pub elseif_blocks: Vec<IfBlock<'s>>,
-  pub else_block: Option<Box<Block<'s>>>,
+  pub r#type: IfElseType,
+  pub executor: ContextValueExecutor,
+  pub next_node: Option<Box<IfElseBlock>>,
 }
 
 pub enum EndBlock {
@@ -42,6 +49,11 @@ pub struct ForInBlock<'s> {
   pub first_node: Option<Box<Block<'s>>>,
 }
 
+#[derive(Debug)]
+pub enum KeywordBlock {
+  Break,
+  Continue,
+}
 /**
  * Code segment
  */
@@ -51,8 +63,9 @@ pub enum Block<'s> {
   Assign(Assign<'s>),
   Output(Output<'s>),
   Include(Rc<Template<'s>>),
-  IfElse(IfElseBlock<'s>),
+  IfElse(IfElseBlock),
   For(ForInBlock<'s>),
+  Keyword(KeywordBlock),
 }
 
 impl<'s> Default for Block<'s> {
@@ -100,27 +113,8 @@ impl<'s> Block<'s> {
         first_node: for_block.first_node.map(|node| Box::new(node.into_owned())),
         ..for_block
       }),
-      Block::IfElse(block) => Block::IfElse(IfElseBlock {
-        if_block: IfBlock {
-          first_node: block
-            .if_block
-            .first_node
-            .map(|node| Box::new(node.into_owned())),
-          ..block.if_block
-        },
-        elseif_blocks: block
-          .elseif_blocks
-          .into_iter()
-          .map(|elif_block| IfBlock {
-            first_node: elif_block
-              .first_node
-              .map(|node| Box::new(node.into_owned())),
-            ..elif_block
-          })
-          .collect(),
-        else_block: block.else_block.map(|node| Box::new(node.into_owned())),
-        ..block
-      }),
+      Block::IfElse(block) => Block::IfElse(block),
+      Block::Keyword(kw) => Block::Keyword(kw),
     }
   }
 }
