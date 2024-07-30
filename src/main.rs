@@ -34,7 +34,7 @@ fn main() -> GenResult<()> {
   let template = Rof::parse_code(
     r##"
     <div>
-      {%result.name%}
+      {%b%}
     </div>
     {%if(a > 0)%}
       <span>a>0</span>
@@ -47,5 +47,12 @@ fn main() -> GenResult<()> {
   "##,
   )?;
   println!("template:{:?}", template);
+  let mut ctx = Context::default();
+  let mut data = HashMap::new();
+  data.insert(String::from("a"), RofValue::from(1));
+  data.insert(String::from("b"), RofValue::from(2));
+  ctx.set_data(Value::Object(data).into());
+  let result = template.render(&mut ctx)?;
+  println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())
 }

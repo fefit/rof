@@ -187,7 +187,7 @@ impl RofValue {
   }
 }
 
-pub type ExecutorHandle = Box<dyn for<'a> FnMut(&'a mut Context) -> RofValue>;
+pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut Context) -> RofValue>;
 // dynamic value
 pub struct ContextValueExecutor {
   handle: ExecutorHandle,

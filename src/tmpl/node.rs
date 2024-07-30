@@ -229,30 +229,30 @@ impl<'s> Block<'s> {
     }
   }
   // render
-  pub(crate) fn render_block(&mut self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+  pub(crate) fn render_block(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
     match self {
       Block::Text(text) => {
         result.extend_from_slice(&text.code);
-        if let Some(next_node) = text.next_node.as_mut() {
+        if let Some(next_node) = &text.next_node {
           next_node.render_block(ctx, result)?;
         }
       }
       Block::Assign(assign) => {
         // set new variable
-        if let Some(next_node) = assign.next_node.as_mut() {
+        if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, result)?;
         }
       }
       Block::Output(output) => {
-        let handle = &mut output.executor;
+        let handle = &output.executor;
         let value = handle(ctx).to_string();
         result.extend_from_slice(value.as_bytes());
-        if let Some(next_node) = output.next_node.as_mut() {
+        if let Some(next_node) = &output.next_node {
           next_node.render_block(ctx, result)?;
         }
       }
       Block::Include(include) => {
-        include.template.render(ctx, result)?;
+        include.template.render_to(ctx, result)?;
       }
       Block::IfElseBlock(ifelse_block) => {}
       Block::ForInBlock(for_block) => {}

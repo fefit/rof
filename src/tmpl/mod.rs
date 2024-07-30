@@ -128,7 +128,16 @@ impl<'s> Template<'s> {
     }
   }
   // render
-  pub(crate) fn render(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+  pub fn render(&self, ctx: &mut Context) -> GenResult<Vec<u8>> {
+    let mut result = vec![];
+    self.render_to(ctx, &mut result)?;
+    Ok(result)
+  }
+  // render to vector
+  pub(crate) fn render_to(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+    for block in &self.blocks {
+      block.render_block(ctx, result)?;
+    }
     Ok(())
   }
   // get last block

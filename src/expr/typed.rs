@@ -314,7 +314,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         }
         (Box::new(move |ctx: &mut Context| {
           let result = str_executors
-            .iter_mut()
+            .iter()
             .map(|seg| match seg {
               TemplateStringSegment::Raw(str) => str.clone(),
               TemplateStringSegment::Dynamic(handle) => handle(ctx).to_string(),
@@ -339,8 +339,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into(),
       },
       TypedExpr::Assign(assign) => {
-        let mut left_handle = ContextValueExecutor::try_from(*assign.left)?;
-        let mut right_handle = ContextValueExecutor::try_from(*assign.right)?;
+        let left_handle = ContextValueExecutor::try_from(*assign.left)?;
+        let right_handle = ContextValueExecutor::try_from(*assign.right)?;
         (Box::new(move |ctx: &mut Context| {
           let left_value = left_handle(ctx);
           (*left_value.borrow_mut()) = right_handle(ctx).borrow().clone();
@@ -349,14 +349,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::Groups(group_exprs) => {
-        let mut executors = group_exprs
+        let executors = group_exprs
           .groups
           .into_iter()
           .map(|expr| ContextValueExecutor::try_from(expr).unwrap())
           .collect::<Vec<ContextValueExecutor>>();
         (Box::new(move |ctx: &mut Context| {
           let mut value = Value::Undefined.into();
-          for handle in executors.iter_mut() {
+          for handle in executors.iter() {
             value = handle(ctx);
           }
           value
@@ -364,8 +364,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::Member(mem_vis) => {
-        let mut obj_handle = ContextValueExecutor::try_from(*mem_vis.object)?;
-        let mut key_handle = ContextValueExecutor::try_from(*mem_vis.key)?;
+        let obj_handle = ContextValueExecutor::try_from(*mem_vis.object)?;
+        let key_handle = ContextValueExecutor::try_from(*mem_vis.key)?;
         let is_optional = mem_vis.optional;
         (Box::new(move |ctx: &mut Context| {
           let obj = obj_handle(ctx);
@@ -395,7 +395,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::Object(obj_vis) => {
-        let mut obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
+        let obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
         let key = RofValue::from(obj_vis.key);
         let is_optional = obj_vis.optional;
         (Box::new(move |ctx: &mut Context| {
@@ -413,8 +413,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::Fn(fn_call) => {
-        let mut name_handle = ContextValueExecutor::try_from(*fn_call.name)?;
-        let mut arg_handles = fn_call
+        let name_handle = ContextValueExecutor::try_from(*fn_call.name)?;
+        let arg_handles = fn_call
           .args
           .into_iter()
           .map(|cur_arg| ContextValueExecutor::try_from(cur_arg).unwrap())
@@ -427,7 +427,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           }
           if let Some(cur_fn) = name.as_fn() {
             let args = arg_handles
-              .iter_mut()
+              .iter()
               .map(|handle| handle(ctx))
               .collect::<Vec<RofValue>>();
             return cur_fn.exec(&args);
@@ -439,8 +439,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       TypedExpr::Expr(expr) => match expr {
         Expression::Binary(binary_expr) => {
           let op = binary_expr.op;
-          let mut left_handle = ContextValueExecutor::try_from(*binary_expr.left)?;
-          let mut right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
+          let left_handle = ContextValueExecutor::try_from(*binary_expr.left)?;
+          let right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
           (Box::new(move |ctx: &mut Context| {
             let l = left_handle(ctx);
             // && or || or ?? need stop the execution
@@ -502,7 +502,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         }
         Expression::Unary(unary_expr) => {
           let op = unary_expr.op;
-          let mut right_handle = ContextValueExecutor::try_from(*unary_expr.right)?;
+          let right_handle = ContextValueExecutor::try_from(*unary_expr.right)?;
           (Box::new(move |ctx: &mut Context| {
             let v = right_handle(ctx);
             match op.otype {
@@ -576,9 +576,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             .into()
         }
         Expression::Cond(cond_expr) => {
-          let mut cond_handle = ContextValueExecutor::try_from(*cond_expr.cond)?;
-          let mut left_handle = ContextValueExecutor::try_from(*cond_expr.left)?;
-          let mut right_handle = ContextValueExecutor::try_from(*cond_expr.right)?;
+          let cond_handle = ContextValueExecutor::try_from(*cond_expr.cond)?;
+          let left_handle = ContextValueExecutor::try_from(*cond_expr.left)?;
+          let right_handle = ContextValueExecutor::try_from(*cond_expr.right)?;
           (Box::new(move |ctx: &mut Context| {
             let cond_value = cond_handle(ctx);
             if cond_value.is_true() {
