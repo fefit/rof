@@ -41,5 +41,7 @@ pub enum TemplateError {
   #[error("")]
   UnkownEndBlock,
   #[error("")]
-  EmptyExpression
+  EmptyExpression,
+  #[error("")]
+  UnexpectedLoopKeyword,
 }

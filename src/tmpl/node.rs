@@ -11,9 +11,10 @@ use super::Template;
 
 #[derive(Debug, Default)]
 pub struct Text<'s> {
-  pub code: CowByteList<'s>,
   pub start_idx: usize,
   pub end_idx: usize,
+  pub code: CowByteList<'s>,
+  pub next_node: Option<Box<Block<'s>>>,
 }
 
 #[derive(Debug, Default)]
@@ -24,35 +25,57 @@ pub enum IfElseType {
   Else,
 }
 #[derive(Debug, Default)]
-pub struct IfElseBlock {
+pub struct IfElseBlock<'s> {
+  pub is_end: bool,
   pub start_idx: usize,
   pub r#type: IfElseType,
   pub executor: ContextValueExecutor,
-  pub next_node: Option<Box<IfElseBlock>>,
+  pub next_node: Option<Box<Block<'s>>>,
+  pub first_node: Option<Box<Block<'s>>>,
 }
 
+#[derive(Debug)]
 pub enum EndBlock {
   If,
   For,
 }
 
 #[derive(Debug, Default)]
-pub struct IfBlock<'s> {
-  pub executor: ContextValueExecutor,
-  pub first_node: Option<Box<Block<'s>>>,
-}
-
-#[derive(Debug, Default)]
 pub struct ForInBlock<'s> {
+  pub is_end: bool,
   pub start_idx: usize,
   pub executor: ContextValueExecutor,
   pub first_node: Option<Box<Block<'s>>>,
+  pub next_node: Option<Box<Block<'s>>>,
 }
 
 #[derive(Debug)]
-pub enum KeywordBlock {
+pub struct Keyword<'s> {
+  pub start_idx: usize,
+  pub r#type: LoopKeyword,
+  pub next_node: Option<Box<Block<'s>>>,
+}
+
+#[derive(Debug)]
+pub enum LoopKeyword {
   Break,
   Continue,
+}
+
+impl<'s> From<(LoopKeyword, usize)> for Keyword<'s> {
+  fn from((r#type, start_idx): (LoopKeyword, usize)) -> Self {
+    Keyword {
+      start_idx,
+      r#type,
+      next_node: None,
+    }
+  }
+}
+
+#[derive(Debug)]
+pub struct Include<'s> {
+  pub template: Rc<Template<'s>>,
+  pub next_node: Option<Box<Block<'s>>>,
 }
 /**
  * Code segment
@@ -62,10 +85,10 @@ pub enum Block<'s> {
   Text(Text<'s>),
   Assign(Assign<'s>),
   Output(Output<'s>),
-  Include(Rc<Template<'s>>),
-  IfElse(IfElseBlock),
+  Include(Include<'s>),
+  IfElseBlock(IfElseBlock<'s>),
   For(ForInBlock<'s>),
-  Keyword(KeywordBlock),
+  Keyword(Keyword<'s>),
 }
 
 impl<'s> Default for Block<'s> {
@@ -80,41 +103,122 @@ impl<'s> From<Text<'s>> for Block<'s> {
   }
 }
 
+impl<'s> From<Assign<'s>> for Block<'s> {
+  fn from(assign: Assign<'s>) -> Self {
+    Block::Assign(assign)
+  }
+}
+
+impl<'s> From<Output<'s>> for Block<'s> {
+  fn from(output: Output<'s>) -> Self {
+    Block::Output(output)
+  }
+}
+
+impl<'s> From<Keyword<'s>> for Block<'s> {
+  fn from(keyword: Keyword<'s>) -> Self {
+    Block::Keyword(keyword)
+  }
+}
+
+impl<'s> From<IfElseBlock<'s>> for Block<'s> {
+  fn from(ifelse_block: IfElseBlock<'s>) -> Self {
+    Block::IfElseBlock(ifelse_block)
+  }
+}
+
+#[inline]
+fn tran_option_block_into_owned(
+  option_block: Option<Box<Block<'_>>>,
+) -> Option<Box<Block<'static>>> {
+  option_block.map(|node| Box::new(node.into_owned()))
+}
+
+#[inline]
+fn get_linked_next_node<'a, 's>(
+  next_node: &'a mut Option<Box<Block<'s>>>,
+) -> &'a mut Option<Box<Block<'s>>> {
+  if let Some(next_node) = next_node {
+    next_node.get_mut_next_node()
+  } else {
+    next_node
+  }
+}
+
 impl<'s> Block<'s> {
+  // translate into static
   pub fn into_owned(self) -> Block<'static> {
     match self {
-      Block::Text(txt) => Block::Text(Text {
-        code: Cow::Owned(txt.code.into_owned()),
+      Block::Text(text) => Block::Text(Text {
+        code: Cow::Owned(text.code.into_owned()),
+        next_node: tran_option_block_into_owned(text.next_node),
         ..Default::default()
       }),
       Block::Assign(assign) => Block::Assign(Assign {
-        next_node: assign.next_node.map(|node| Box::new(node.into_owned())),
+        next_node: tran_option_block_into_owned(assign.next_node),
         ..assign
       }),
 
       Block::Output(output) => Block::Output(Output {
-        next_node: output.next_node.map(|node| Box::new(node.into_owned())),
+        next_node: tran_option_block_into_owned(output.next_node),
         ..output
       }),
-      Block::Include(sub_template) => {
+      Block::Include(include) => {
         let owned_sub_template =
-          if let Some(cur_template) = get_cached_template(&sub_template.pathbuf) {
+          if let Some(cur_template) = get_cached_template(&include.template.pathbuf) {
             cur_template
-          } else if let Ok(cur_template) = Rc::try_unwrap(sub_template) {
+          } else if let Ok(cur_template) = Rc::try_unwrap(include.template) {
             let cur_template = Rc::new(cur_template.into_owned());
             set_cached_template(cur_template.pathbuf.clone(), cur_template.clone());
             cur_template
           } else {
             panic!("get include template error")
           };
-        Block::Include(owned_sub_template)
+        Block::Include(Include {
+          template: owned_sub_template,
+          next_node: tran_option_block_into_owned(include.next_node),
+        })
       }
       Block::For(for_block) => Block::For(ForInBlock {
-        first_node: for_block.first_node.map(|node| Box::new(node.into_owned())),
+        first_node: tran_option_block_into_owned(for_block.first_node),
+        next_node: tran_option_block_into_owned(for_block.next_node),
         ..for_block
       }),
-      Block::IfElse(block) => Block::IfElse(block),
-      Block::Keyword(kw) => Block::Keyword(kw),
+      Block::IfElseBlock(ifelse_block) => Block::IfElseBlock(IfElseBlock {
+        first_node: tran_option_block_into_owned(ifelse_block.first_node),
+        next_node: tran_option_block_into_owned(ifelse_block.next_node),
+        ..ifelse_block
+      }),
+      Block::Keyword(keyword) => Block::Keyword(Keyword {
+        next_node: tran_option_block_into_owned(keyword.next_node),
+        ..keyword
+      }),
+    }
+  }
+  // get first node
+  pub fn get_mut_next_node(&mut self) -> &mut Option<Box<Block<'s>>> {
+    match self {
+      Block::IfElseBlock(ifelse_block) => {
+        let next_node = if ifelse_block.is_end {
+          &mut ifelse_block.next_node
+        } else {
+          &mut ifelse_block.first_node
+        };
+        get_linked_next_node(next_node)
+      }
+      Block::For(for_block) => {
+        let next_node = if for_block.is_end {
+          &mut for_block.next_node
+        } else {
+          &mut for_block.first_node
+        };
+        get_linked_next_node(next_node)
+      }
+      Block::Text(text) => get_linked_next_node(&mut text.next_node),
+      Block::Assign(assign) => get_linked_next_node(&mut assign.next_node),
+      Block::Output(output) => get_linked_next_node(&mut output.next_node),
+      Block::Include(include) => get_linked_next_node(&mut include.next_node),
+      Block::Keyword(keyword) => get_linked_next_node(&mut keyword.next_node),
     }
   }
 }
