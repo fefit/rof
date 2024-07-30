@@ -31,7 +31,7 @@ fn main() -> GenResult<()> {
   // println!("{:?}", executor(&mut ctx));
   // println!("最终的ctx==>{:?}", ctx);
 
-  Rof::parse_code(
+  let template = Rof::parse_code(
     r##"
     <div>
       {%result.name%}
@@ -46,5 +46,6 @@ fn main() -> GenResult<()> {
     {%/for%}
   "##,
   )?;
+  println!("template:{:?}", template);
   Ok(())
 }

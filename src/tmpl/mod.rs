@@ -7,6 +7,7 @@ use node::{
 };
 
 use crate::{
+  context::Context,
   error::TemplateError,
   expr::{
     typed::{BooleanLiteral, Keyword, KeywordType, TypedExpr},
@@ -126,6 +127,11 @@ impl<'s> Template<'s> {
       ..self
     }
   }
+  // render
+  pub(crate) fn render(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+    Ok(())
+  }
+  // get last block
   pub(crate) fn get_last_block(&mut self) -> Option<&mut Block<'s>> {
     self.block_chains.last_mut().or(self.blocks.last_mut())
   }
@@ -149,26 +155,82 @@ impl<'s> Template<'s> {
     }
     Ok(())
   }
+  // add end block
   pub(crate) fn set_end_block(&mut self, end_block: EndBlock) -> GenResult<()> {
-    println!("set end block{:?}", end_block);
-    Ok(())
+    match end_block {
+      EndBlock::For => {
+        if let Some(Block::ForInBlock(for_block)) = self.block_chains.last_mut() {
+          // set block end
+          for_block.is_end = true;
+          // pop the for block
+          let block = self.block_chains.pop().unwrap();
+          // add the for block to the blocks
+          if let Some(last_block) = self.get_last_block() {
+            (*last_block.get_mut_next_node()) = Some(Box::new(block));
+          } else {
+            self.blocks.push(block);
+          }
+          return Ok(());
+        }
+        Err(TemplateError::UnmatchedForBlock.into())
+      }
+      EndBlock::If => {
+        let mut next_ifelse_block: Option<Box<Block<'_>>> = None;
+        while let Some(Block::IfElseBlock(mut ifelse_block)) = self.block_chains.pop() {
+          // set end
+          ifelse_block.is_end = true;
+          // pop until meet the 'if' block
+          match ifelse_block.r#type {
+            IfElseType::If => {
+              // set next node
+              ifelse_block.next_node = next_ifelse_block;
+              // into block
+              let block = Block::from(ifelse_block);
+              // add the for block to the blocks
+              if let Some(last_block) = self.get_last_block() {
+                (*last_block.get_mut_next_node()) = Some(Box::new(block));
+              } else {
+                self.blocks.push(block);
+              }
+              return Ok(());
+            }
+            IfElseType::Elseif | IfElseType::Else => {
+              ifelse_block.next_node = next_ifelse_block;
+              next_ifelse_block = Some(Box::new(Block::from(ifelse_block)));
+            }
+          };
+        }
+        Err(TemplateError::UnexpectedIfEndBlock.into())
+      }
+    }
   }
   // if block
   pub(crate) fn set_if_block(&mut self, if_block: IfElseBlock<'s>) -> GenResult<()> {
-    println!("set if block:{:?}", if_block);
+    self.block_chains.push(Block::from(if_block));
     Ok(())
   }
-  // elseif block
+  // elseif/else block
   pub(crate) fn set_elif_block(&mut self, elif_block: IfElseBlock<'s>) -> GenResult<()> {
-    println!("set else if block:{:?}", elif_block);
-    Ok(())
-  }
-  // else block
-  pub(crate) fn set_else_block(&mut self, else_block: IfElseBlock<'s>) -> GenResult<()> {
-    Ok(())
+    if let Some(last_block) = self.block_chains.last_mut() {
+      if let Block::IfElseBlock(IfElseBlock {
+        r#type: IfElseType::If | IfElseType::Elseif,
+        ref mut is_end,
+        ..
+      }) = last_block
+      {
+        // end the prev if/ifelse
+        *is_end = true;
+        // add the block the chain
+        self.block_chains.push(Block::from(elif_block));
+        // return
+        return Ok(());
+      }
+    }
+    Err(TemplateError::UnmatchedIfElseBlock.into())
   }
   // for block
   pub(crate) fn set_for_block(&mut self, for_block: ForInBlock<'s>) -> GenResult<()> {
+    self.block_chains.push(Block::from(for_block));
     Ok(())
   }
   // add output block
@@ -184,8 +246,9 @@ impl<'s> Template<'s> {
   // for loop keyword: break/continue
   pub(crate) fn set_keyword_block(&mut self, keyword: KeywordNode<'s>) -> GenResult<()> {
     if let Some(last_block) = self.block_chains.last_mut() {
-      if matches!(last_block, Block::For(_)) {
+      if matches!(last_block, Block::ForInBlock(_)) {
         (*last_block.get_mut_next_node()) = Some(Box::new(keyword.into()));
+        return Ok(());
       }
     }
     Err(TemplateError::UnexpectedLoopKeyword.into())
@@ -251,7 +314,7 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                     TypedExpr::Keyword(keyword) => match keyword.r#type {
                       KeywordType::Else => {
                         let start_idx = typed_expr.start_index();
-                        template.set_else_block(IfElseBlock {
+                        template.set_elif_block(IfElseBlock {
                           r#type: node::IfElseType::Else,
                           is_end: false,
                           next_node: None,

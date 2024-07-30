@@ -1,9 +1,10 @@
 use std::{borrow::Cow, cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use crate::{
+  context::Context,
   expr::{typed::KeywordType, Expr},
   get_cached_template, set_cached_template,
-  types::{Byte, CowByteList},
+  types::{Byte, CowByteList, GenResult},
   value::ContextValueExecutor,
 };
 
@@ -87,7 +88,7 @@ pub enum Block<'s> {
   Output(Output<'s>),
   Include(Include<'s>),
   IfElseBlock(IfElseBlock<'s>),
-  For(ForInBlock<'s>),
+  ForInBlock(ForInBlock<'s>),
   Keyword(Keyword<'s>),
 }
 
@@ -124,6 +125,12 @@ impl<'s> From<Keyword<'s>> for Block<'s> {
 impl<'s> From<IfElseBlock<'s>> for Block<'s> {
   fn from(ifelse_block: IfElseBlock<'s>) -> Self {
     Block::IfElseBlock(ifelse_block)
+  }
+}
+
+impl<'s> From<ForInBlock<'s>> for Block<'s> {
+  fn from(for_block: ForInBlock<'s>) -> Self {
+    Block::ForInBlock(for_block)
   }
 }
 
@@ -179,7 +186,7 @@ impl<'s> Block<'s> {
           next_node: tran_option_block_into_owned(include.next_node),
         })
       }
-      Block::For(for_block) => Block::For(ForInBlock {
+      Block::ForInBlock(for_block) => Block::ForInBlock(ForInBlock {
         first_node: tran_option_block_into_owned(for_block.first_node),
         next_node: tran_option_block_into_owned(for_block.next_node),
         ..for_block
@@ -196,7 +203,7 @@ impl<'s> Block<'s> {
     }
   }
   // get first node
-  pub fn get_mut_next_node(&mut self) -> &mut Option<Box<Block<'s>>> {
+  pub(crate) fn get_mut_next_node(&mut self) -> &mut Option<Box<Block<'s>>> {
     match self {
       Block::IfElseBlock(ifelse_block) => {
         let next_node = if ifelse_block.is_end {
@@ -206,7 +213,7 @@ impl<'s> Block<'s> {
         };
         get_linked_next_node(next_node)
       }
-      Block::For(for_block) => {
+      Block::ForInBlock(for_block) => {
         let next_node = if for_block.is_end {
           &mut for_block.next_node
         } else {
@@ -220,6 +227,38 @@ impl<'s> Block<'s> {
       Block::Include(include) => get_linked_next_node(&mut include.next_node),
       Block::Keyword(keyword) => get_linked_next_node(&mut keyword.next_node),
     }
+  }
+  // render
+  pub(crate) fn render_block(&mut self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+    match self {
+      Block::Text(text) => {
+        result.extend_from_slice(&text.code);
+        if let Some(next_node) = text.next_node.as_mut() {
+          next_node.render_block(ctx, result)?;
+        }
+      }
+      Block::Assign(assign) => {
+        // set new variable
+        if let Some(next_node) = assign.next_node.as_mut() {
+          next_node.render_block(ctx, result)?;
+        }
+      }
+      Block::Output(output) => {
+        let handle = &mut output.executor;
+        let value = handle(ctx).to_string();
+        result.extend_from_slice(value.as_bytes());
+        if let Some(next_node) = output.next_node.as_mut() {
+          next_node.render_block(ctx, result)?;
+        }
+      }
+      Block::Include(include) => {
+        include.template.render(ctx, result)?;
+      }
+      Block::IfElseBlock(ifelse_block) => {}
+      Block::ForInBlock(for_block) => {}
+      Block::Keyword(keyword) => {}
+    };
+    Ok(())
   }
 }
 /**

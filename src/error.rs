@@ -42,6 +42,14 @@ pub enum TemplateError {
   UnkownEndBlock,
   #[error("")]
   EmptyExpression,
-  #[error("")]
+  #[error("unexpected loop keyword")]
   UnexpectedLoopKeyword,
+  #[error("unmatched elseif/else block")]
+  UnmatchedIfElseBlock,
+  #[error("unexpected /if block")]
+  UnexpectedIfEndBlock,
+  #[error("no for block but found the /for")]
+  UnmatchedForBlock,
+  #[error("unexpected /for block")]
+  UnexpectedForEndBlock,
 }
