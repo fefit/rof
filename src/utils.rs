@@ -53,9 +53,7 @@ pub fn find_bytes_pos_in(target: &[u8], search: &[u8]) -> Option<usize> {
       if byte == first_byte {
         let next_index = index + 1;
         let end_index = next_index + next_search_len;
-        if end_index < total
-          && next_search_bytes == &target[next_index..next_index + next_search_len]
-        {
+        if end_index <= total && next_search_bytes == &target[next_index..end_index] {
           return Some(index);
         }
       }

@@ -433,7 +433,7 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                       continue;
                     }
                   }
-                  return Err(TemplateError::UnpairdLeftDelimiter.into());
+                  return Err(e);
                 }
               }
             }

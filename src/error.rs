@@ -2,11 +2,11 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum ExprParseError {
-  #[error("")]
+  #[error("empty")]
   Empty,
   #[error("wrong utf8 charcter")]
   WrontUtf8Character,
-  #[error("")]
+  #[error("invalid string escape")]
   InvalidStringEscapeSequence,
   #[error("invalid number {0}")]
   InvalidNumberDigits(String),
@@ -24,9 +24,9 @@ pub enum ExprParseError {
   InvalidFunctionCall,
   #[error("{0} can only used for statement")]
   InvalidKeyword(String),
-  #[error("{0}")]
+  #[error("{0} invalid statement")]
   InvalidStatement(String),
-  #[error("")]
+  #[error("invalid object value")]
   InvalidObjectValue,
 }
 
@@ -38,13 +38,13 @@ pub enum ExprExecError {
 
 #[derive(Debug, Error)]
 pub enum TemplateError {
-  #[error("")]
+  #[error("unpaird left delimiter")]
   UnpairdLeftDelimiter,
-  #[error("")]
+  #[error("circle include")]
   CircleInclude,
-  #[error("")]
+  #[error("unkown end block")]
   UnkownEndBlock,
-  #[error("")]
+  #[error("empty expression")]
   EmptyExpression,
   #[error("unexpected loop keyword")]
   UnexpectedLoopKeyword,
