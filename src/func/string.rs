@@ -10,15 +10,14 @@ lazy_static! {
     // slice method
     fns.insert(
       "slice",
-      Arc::new(|this: &Option<RofValue>, args: &[RofValue]| {
-        println!("this:{:?}", this);
+      Arc::new(|this: &Option<RofValue>, args: Vec<RofValue>| {
         Value::from("great").into()
       }),
     );
     // includes method
     fns.insert(
       "includes",
-      Arc::new(|this: &Option<RofValue>, args: &[RofValue]| {
+      Arc::new(|this: &Option<RofValue>, args: Vec<RofValue>| {
         let dst = extract_this_string(this);
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {

@@ -10,6 +10,7 @@ use anyhow::Error;
 use crate::{
   context::Context,
   error::ExprExecError,
+  func::builtin::ROF_BUILTIN_FUNCS,
   types::{Byte, CowByteList},
   utils::byte_to_number,
   value::{
@@ -250,6 +251,27 @@ impl<'s> TypedExpr<'s> {
       Groups(gs) => gs.groups[0].start_index(),
     }
   }
+  pub fn is_valid_for_in(&self) -> bool {
+    if let TypedExpr::Expr(Expression::Binary(binary_expr)) = &self {
+      if matches!(binary_expr.op.otype, OperatorType::ForIn) {
+        match binary_expr.left.deref() {
+          TypedExpr::Ident(_) => {
+            return true;
+          }
+          TypedExpr::Groups(group_expr) => {
+            let groups = &group_expr.groups;
+            let count = groups.len();
+            return (count == 2 || count == 3)
+              && groups
+                .iter()
+                .all(|group_item| matches!(group_item, TypedExpr::Ident(_)));
+          }
+          _ => {}
+        };
+      }
+    }
+    false
+  }
 }
 
 enum TemplateStringSegment {
@@ -339,14 +361,25 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into(),
       },
       TypedExpr::Assign(assign) => {
-        let left_handle = ContextValueExecutor::try_from(*assign.left)?;
-        let right_handle = ContextValueExecutor::try_from(*assign.right)?;
-        (Box::new(move |ctx: &mut Context| {
-          let left_value = left_handle(ctx);
-          (*left_value.borrow_mut()) = right_handle(ctx).borrow().clone();
-          Value::String(String::from("")).into()
-        }) as ExecutorHandle)
-          .into()
+        if let TypedExpr::Ident(ident) = &assign.left.deref() {
+          let right_handle = ContextValueExecutor::try_from(*assign.right)?;
+          let name = ident.to_string();
+          (Box::new(move |ctx: &mut Context| {
+            let value = right_handle(ctx).borrow().clone().into();
+            ctx.set(&name, value);
+            Value::String(String::from("")).into()
+          }) as ExecutorHandle)
+            .into()
+        } else {
+          let left_handle = ContextValueExecutor::try_from(*assign.left)?;
+          let right_handle = ContextValueExecutor::try_from(*assign.right)?;
+          (Box::new(move |ctx: &mut Context| {
+            let left_value = left_handle(ctx);
+            (*left_value.borrow_mut()) = right_handle(ctx).borrow().clone();
+            Value::String(String::from("")).into()
+          }) as ExecutorHandle)
+            .into()
+        }
       }
       TypedExpr::Groups(group_exprs) => {
         let executors = group_exprs
@@ -425,80 +458,123 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           if is_optional && name.is_nullish() {
             return Value::Undefined.into();
           }
-          if let Some(cur_fn) = name.as_fn() {
-            let args = arg_handles
+          let get_runtime_args = |ctx: &mut Context| -> Vec<RofValue> {
+            arg_handles
               .iter()
               .map(|handle| handle(ctx))
-              .collect::<Vec<RofValue>>();
-            return cur_fn.exec(&args);
+              .collect::<Vec<RofValue>>()
+          };
+          // check if is function
+          if let Some(cur_fn) = name.as_fn() {
+            let args = get_runtime_args(ctx);
+            return cur_fn.exec(args);
           }
-          panic!("not a function");
+          // builtin functions
+          if let Value::Keyword(kt) = name.borrow().deref() {
+            let maybe_fn_name = match kt {
+              KeywordType::If => Some("if"),
+              KeywordType::Elseif => Some("elseif"),
+              KeywordType::Else => Some("else"),
+              KeywordType::For => Some("for"),
+              _ => None,
+            };
+            if let Some(fn_name) = maybe_fn_name {
+              let cur_fn = ROF_BUILTIN_FUNCS.get(fn_name).unwrap();
+              let args = get_runtime_args(ctx);
+              return cur_fn(&None, args);
+            }
+          }
+          panic!("{:?} is not a function", name);
         }) as ExecutorHandle)
           .into()
       }
       TypedExpr::Expr(expr) => match expr {
         Expression::Binary(binary_expr) => {
           let op = binary_expr.op;
-          let left_handle = ContextValueExecutor::try_from(*binary_expr.left)?;
-          let right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
-          (Box::new(move |ctx: &mut Context| {
-            let l = left_handle(ctx);
-            // && or || or ?? need stop the execution
-            if matches!(op.otype, OperatorType::LogicAnd) {
-              if l.is_true() {
-                right_handle(ctx)
-              } else {
-                l
+          if matches!(op.otype, OperatorType::ForIn) {
+            let right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
+            let mut args: Vec<RofValue> = vec![];
+            match binary_expr.left.deref() {
+              TypedExpr::Ident(ident) => {
+                args.push(RofValue::from(ident.to_string()));
               }
-            } else if matches!(op.otype, OperatorType::LogicOr) {
-              if l.is_false() {
-                right_handle(ctx)
-              } else {
-                l
+              TypedExpr::Groups(group_expr) => {
+                for group_item in &group_expr.groups {
+                  if let TypedExpr::Ident(ident) = group_item {
+                    args.push(RofValue::from(ident.to_string()));
+                  }
+                }
               }
-            } else if matches!(op.otype, OperatorType::NullishCoalescing) {
-              if l.is_nullish() {
-                right_handle(ctx)
-              } else {
-                l
-              }
-            } else if matches!(op.otype, OperatorType::Pipeline) {
-              // pipeline need set the value first
-              // then replace the '%' to left execution result lazy
-              ctx.set_pipe(l);
-              right_handle(ctx)
-            } else {
-              let r = right_handle(ctx);
-              match op.otype {
-                OperatorType::Addition => l + r,
-                OperatorType::Subtraction => l - r,
-                OperatorType::Multiplication => l * r,
-                OperatorType::Division => l / r,
-                OperatorType::Remainder => l % r,
-                OperatorType::Exponentiation => l.pow(r),
-                OperatorType::Equality => (l == r).into(),
-                OperatorType::Inequality => (l != r).into(),
-                OperatorType::GreaterThan => (l > r).into(),
-                OperatorType::GreaterThanOrEqual => (l >= r).into(),
-                OperatorType::LessThan => (l < r).into(),
-                OperatorType::LessThanOrEqual => (l <= r).into(),
-                OperatorType::BitAnd => l & r,
-                OperatorType::BitOr => l | r,
-                OperatorType::BitXor => l ^ r,
-                OperatorType::BitwiseLeftShift => l << r,
-                OperatorType::BitwiseRightShift => l >> r,
-                OperatorType::BitwiseUnsignRightShift => l.ushr(r),
-                OperatorType::StrictEquality => l.strict_eq(&r).into(),
-                OperatorType::StrictInequality => l.strict_not_eq(&r).into(),
-                OperatorType::Assign => {
-                  (*l.borrow_mut()) = r.borrow().clone();
+              _ => {}
+            };
+            (Box::new(move |ctx: &mut Context| {
+              let mut result = args.to_vec();
+              result.push(right_handle(ctx));
+              RofValue::from(Value::Array(result))
+            }) as ExecutorHandle)
+              .into()
+          } else {
+            let left_handle = ContextValueExecutor::try_from(*binary_expr.left)?;
+            let right_handle = ContextValueExecutor::try_from(*binary_expr.right)?;
+            (Box::new(move |ctx: &mut Context| {
+              let l = left_handle(ctx);
+              // && or || or ?? need stop the execution
+              if matches!(op.otype, OperatorType::LogicAnd) {
+                if l.is_true() {
+                  right_handle(ctx)
+                } else {
                   l
                 }
-                _ => l + r,
+              } else if matches!(op.otype, OperatorType::LogicOr) {
+                if l.is_false() {
+                  right_handle(ctx)
+                } else {
+                  l
+                }
+              } else if matches!(op.otype, OperatorType::NullishCoalescing) {
+                if l.is_nullish() {
+                  right_handle(ctx)
+                } else {
+                  l
+                }
+              } else if matches!(op.otype, OperatorType::Pipeline) {
+                // pipeline need set the value first
+                // then replace the '%' to left execution result lazy
+                ctx.set_pipe(l);
+                right_handle(ctx)
+              } else {
+                let r = right_handle(ctx);
+                match op.otype {
+                  OperatorType::Addition => l + r,
+                  OperatorType::Subtraction => l - r,
+                  OperatorType::Multiplication => l * r,
+                  OperatorType::Division => l / r,
+                  OperatorType::Remainder => l % r,
+                  OperatorType::Exponentiation => l.pow(r),
+                  OperatorType::Equality => (l == r).into(),
+                  OperatorType::Inequality => (l != r).into(),
+                  OperatorType::GreaterThan => (l > r).into(),
+                  OperatorType::GreaterThanOrEqual => (l >= r).into(),
+                  OperatorType::LessThan => (l < r).into(),
+                  OperatorType::LessThanOrEqual => (l <= r).into(),
+                  OperatorType::BitAnd => l & r,
+                  OperatorType::BitOr => l | r,
+                  OperatorType::BitXor => l ^ r,
+                  OperatorType::BitwiseLeftShift => l << r,
+                  OperatorType::BitwiseRightShift => l >> r,
+                  OperatorType::BitwiseUnsignRightShift => l.ushr(r),
+                  OperatorType::StrictEquality => l.strict_eq(&r).into(),
+                  OperatorType::StrictInequality => l.strict_not_eq(&r).into(),
+                  OperatorType::Assign => {
+                    (*l.borrow_mut()) = r.borrow().clone();
+                    l
+                  }
+                  _ => unreachable!("not supported operator:{:?}", op),
+                }
               }
-            }
-          }) as ExecutorHandle)
-            .into()
+            }) as ExecutorHandle)
+              .into()
+          }
         }
         Expression::Unary(unary_expr) => {
           let op = unary_expr.op;

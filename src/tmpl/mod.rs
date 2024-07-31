@@ -191,8 +191,8 @@ impl<'s> Template<'s> {
           // pop until meet the 'if' block
           match ifelse_block.r#type {
             IfElseType::If => {
-              // set next node
-              ifelse_block.next_node = next_ifelse_block;
+              // set feature node
+              ifelse_block.feature_node = next_ifelse_block;
               // into block
               let block = Block::from(ifelse_block);
               // add the for block to the blocks
@@ -204,7 +204,7 @@ impl<'s> Template<'s> {
               return Ok(());
             }
             IfElseType::Elseif | IfElseType::Else => {
-              ifelse_block.next_node = next_ifelse_block;
+              ifelse_block.feature_node = next_ifelse_block;
               next_ifelse_block = Some(Box::new(Block::from(ifelse_block)));
             }
           };
@@ -254,11 +254,17 @@ impl<'s> Template<'s> {
   }
   // for loop keyword: break/continue
   pub(crate) fn set_keyword_block(&mut self, keyword: KeywordNode<'s>) -> GenResult<()> {
-    if let Some(last_block) = self.block_chains.last_mut() {
-      if matches!(last_block, Block::ForInBlock(_)) {
-        (*last_block.get_mut_next_node()) = Some(Box::new(keyword.into()));
-        return Ok(());
+    let mut is_in_for_block = false;
+    for for_block in self.block_chains.iter_mut().rev() {
+      if matches!(for_block, Block::ForInBlock(_)) {
+        is_in_for_block = true;
+        break;
       }
+    }
+    if is_in_for_block {
+      let last_block = self.block_chains.last_mut().unwrap();
+      (*last_block.get_mut_next_node()) = Some(Box::new(keyword.into()));
+      return Ok(());
     }
     Err(TemplateError::UnexpectedLoopKeyword.into())
   }
@@ -328,13 +334,9 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                           is_end: false,
                           next_node: None,
                           first_node: None,
+                          feature_node: None,
                           start_idx,
-                          executor: TypedExpr::Bool(BooleanLiteral {
-                            start_idx,
-                            end_idx: start_idx + 4,
-                            value: true,
-                          })
-                          .try_into()?,
+                          executor: typed_expr.try_into()?,
                         })?;
                       }
                       KeywordType::Break => {
@@ -371,6 +373,7 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                           r#type: IfElseType::If,
                           next_node: None,
                           first_node: None,
+                          feature_node: None,
                         })?;
                       } else if matches!(
                         func.name.as_ref(),
@@ -386,6 +389,7 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                           r#type: IfElseType::Elseif,
                           next_node: None,
                           first_node: None,
+                          feature_node: None,
                         })?;
                       } else if matches!(
                         func.name.as_ref(),

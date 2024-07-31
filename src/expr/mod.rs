@@ -128,6 +128,7 @@ pub struct Expr<'s> {
   // after operand
   pub must_keyword_alone: bool,
   pub must_keyword_fn: bool,
+  pub must_for_in: bool,
   pub after_operand: bool,
   pub is_in_string: bool,
   pub smr_idx: u8,
@@ -155,6 +156,7 @@ impl<'s> Expr<'s> {
     Expr {
       must_keyword_alone: false,
       must_keyword_fn: false,
+      must_for_in: false,
       after_operand: false,
       is_in_string: false,
       stat: 0,
@@ -260,6 +262,7 @@ impl<'s> Expr<'s> {
             self.must_keyword_alone = true;
           } else if kw.must_fn() {
             self.must_keyword_fn = true;
+            self.must_for_in = matches!(kw.r#type, KeywordType::For);
           }
         }
       }
@@ -796,8 +799,24 @@ impl<'s> Expr<'s> {
       0 => Err(ExprParseError::Empty.into()),
       1 => {
         let cur_expr = &self.queue[0];
-        if self.must_keyword_fn && !matches!(cur_expr, TypedExpr::Fn(_)) {
-          Err(ExprParseError::InvalidKeyword(format!("{:?}", cur_expr)).into())
+        if self.must_keyword_fn {
+          match cur_expr {
+            TypedExpr::Fn(fn_expr) => {
+              if !fn_expr.args.is_empty() {
+                if self.must_for_in {
+                  // check for in statement
+                  if fn_expr.args.len() == 1 && fn_expr.args[0].is_valid_for_in() {
+                    return Ok(());
+                  }
+                } else {
+                  // if/elseif/else/include
+                  return Ok(());
+                }
+              }
+              Err(ExprParseError::InvalidStatement(format!("{:?}", cur_expr)).into())
+            }
+            _ => Err(ExprParseError::InvalidKeyword(format!("{:?}", cur_expr)).into()),
+          }
         } else {
           Ok(())
         }

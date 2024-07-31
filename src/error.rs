@@ -24,6 +24,8 @@ pub enum ExprParseError {
   InvalidFunctionCall,
   #[error("{0} can only used for statement")]
   InvalidKeyword(String),
+  #[error("{0}")]
+  InvalidStatement(String),
 }
 
 #[derive(Error, Debug)]
@@ -52,4 +54,12 @@ pub enum TemplateError {
   UnmatchedForBlock,
   #[error("unexpected /for block")]
   UnexpectedForEndBlock,
+}
+
+#[derive(Debug, Error)]
+pub enum ForInLoopLogic {
+  #[error("")]
+  ShouldBreak,
+  #[error("")]
+  ShouldContinue,
 }

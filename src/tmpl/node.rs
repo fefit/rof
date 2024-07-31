@@ -1,11 +1,12 @@
-use std::{borrow::Cow, cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{borrow::Cow, cell::RefCell, ops::Deref, path::PathBuf, rc::Rc, sync::Arc};
 
 use crate::{
   context::Context,
+  error::ForInLoopLogic,
   expr::{typed::KeywordType, Expr},
   get_cached_template, set_cached_template,
   types::{Byte, CowByteList, GenResult},
-  value::ContextValueExecutor,
+  value::{ContextValueExecutor, RofValue, Value},
 };
 
 use super::Template;
@@ -32,6 +33,7 @@ pub struct IfElseBlock<'s> {
   pub r#type: IfElseType,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
+  pub feature_node: Option<Box<Block<'s>>>,
   pub first_node: Option<Box<Block<'s>>>,
 }
 
@@ -192,6 +194,7 @@ impl<'s> Block<'s> {
         ..for_block
       }),
       Block::IfElseBlock(ifelse_block) => Block::IfElseBlock(IfElseBlock {
+        feature_node: tran_option_block_into_owned(ifelse_block.feature_node),
         first_node: tran_option_block_into_owned(ifelse_block.first_node),
         next_node: tran_option_block_into_owned(ifelse_block.next_node),
         ..ifelse_block
@@ -238,6 +241,9 @@ impl<'s> Block<'s> {
         }
       }
       Block::Assign(assign) => {
+        // set scope value
+        let handle = &assign.executor;
+        handle(ctx);
         // set new variable
         if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, result)?;
@@ -254,9 +260,120 @@ impl<'s> Block<'s> {
       Block::Include(include) => {
         include.template.render_to(ctx, result)?;
       }
-      Block::IfElseBlock(ifelse_block) => {}
-      Block::ForInBlock(for_block) => {}
-      Block::Keyword(keyword) => {}
+      Block::IfElseBlock(ifelse_block) => {
+        // add scope first
+        ctx.push_scope();
+        let handle = &ifelse_block.executor;
+        if handle(ctx).is_true() {
+          // render child nodes
+          if let Some(first_node) = &ifelse_block.first_node {
+            first_node.render_block(ctx, result)?;
+          }
+          // pop the scope values
+          ctx.pop_scope();
+        } else if let Some(if_feature) = &ifelse_block.feature_node {
+          // pop the scope values before render next feature
+          ctx.pop_scope();
+          // render the feature node
+          if_feature.render_block(ctx, result)?;
+        } else {
+          // pop the scope values after if end
+          ctx.pop_scope();
+        }
+        // always render next sibling nodes
+        if let Some(next_node) = &ifelse_block.next_node {
+          next_node.render_block(ctx, result)?;
+        }
+      }
+      Block::ForInBlock(for_block) => {
+        // first check if has child block
+        if for_block.first_node.is_none() {
+          return Ok(());
+        }
+        // add scope
+        ctx.push_scope();
+        // get for args
+        let handle = &for_block.executor;
+        let args = handle(ctx);
+        // loop
+        let data = match args.borrow().deref() {
+          Value::Array(for_arr) => {
+            if let Some(loop_target) = for_arr.last() {
+              if loop_target.is_iterable() {
+                let set_loop_var: Box<dyn Fn(&mut Context, Vec<RofValue>, usize)> =
+                  match for_arr.len() {
+                    2 => {
+                      let value_name = for_arr[0].as_str().unwrap();
+                      Box::new(
+                        move |ctx: &mut Context, mut values: Vec<RofValue>, _: usize| {
+                          ctx.set(&value_name, values.remove(0));
+                        },
+                      )
+                    }
+                    3 => {
+                      let value_name = for_arr[0].as_str().unwrap();
+                      let key_name = for_arr[1].as_str().unwrap();
+                      Box::new(
+                        move |ctx: &mut Context, mut values: Vec<RofValue>, _: usize| {
+                          ctx.set(&value_name, values.remove(0));
+                          ctx.set(&key_name, values.remove(0));
+                        },
+                      )
+                    }
+                    4 => {
+                      let value_name = for_arr[0].as_str().unwrap();
+                      let key_name = for_arr[1].as_str().unwrap();
+                      let index_name = for_arr[2].as_str().unwrap();
+                      Box::new(
+                        move |ctx: &mut Context, mut values: Vec<RofValue>, index: usize| {
+                          ctx.set(&value_name, values.remove(0));
+                          ctx.set(&key_name, values.remove(0));
+                          ctx.set(&index_name, RofValue::from(index));
+                        },
+                      )
+                    }
+                    _ => panic!("wrong parameters in for"),
+                  };
+                let first_node = for_block.first_node.as_ref().unwrap();
+                for (index, args) in loop_target.into_iter().enumerate() {
+                  set_loop_var(ctx, args, index);
+                  if let Err(e) = first_node.render_block(ctx, result) {
+                    if let Some(err) = e.downcast_ref::<ForInLoopLogic>() {
+                      match err {
+                        ForInLoopLogic::ShouldBreak => {
+                          break;
+                        }
+                        ForInLoopLogic::ShouldContinue => {
+                          // do nothing, start the next render
+                          continue;
+                        }
+                      };
+                    } else {
+                      ctx.pop_scope();
+                      return Err(e);
+                    }
+                  }
+                }
+              }
+            }
+            Ok(())
+          }
+          _ => Ok(()),
+        };
+        // pop the scope
+        ctx.pop_scope();
+        // render next sibling node
+        if let Some(next_node) = &for_block.next_node {
+          next_node.render_block(ctx, result)?;
+        }
+        return data;
+      }
+      Block::Keyword(keyword) => {
+        return match keyword.r#type {
+          LoopKeyword::Break => Err(ForInLoopLogic::ShouldBreak.into()),
+          LoopKeyword::Continue => Err(ForInLoopLogic::ShouldContinue.into()),
+        }
+      }
     };
     Ok(())
   }

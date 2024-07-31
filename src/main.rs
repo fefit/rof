@@ -1,4 +1,9 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, HashMap},
+  rc::Rc,
+  time::Instant,
+};
 
 use rof::{
   context::Context,
@@ -30,7 +35,7 @@ fn main() -> GenResult<()> {
   // ctx.set_data(Value::Object(data).into());
   // println!("{:?}", executor(&mut ctx));
   // println!("最终的ctx==>{:?}", ctx);
-
+  let start_time = Instant::now();
   let template = Rof::parse_code(
     r##"
     <div>
@@ -40,19 +45,39 @@ fn main() -> GenResult<()> {
       <span>a>0</span>
     {%elseif(a == 0)%}
       <span>a==0</span>  
+    {%else%}
+      just a < 0
     {%/if%}
-    {%for(item in list)%}
-      {%break%}
+    {%test_a = "haha"%}
+    {%for((item, key, index) in list)%}
+      abcdef=>{%item%}=>{%key%}=>{%index%}
+      {%if(index >= 1)%}
+        ~~~~index > 1
+        {%break%}
+        古代诗歌深刻理解
+      {%else%}
+        @@index not > 1
+      {%/if%}
+      两个出现
+    {%/for%}
+    {%for(ch in list.detail)%}
+      char:{%ch%}
+      {%test_a%}
     {%/for%}
   "##,
   )?;
-  println!("template:{:?}", template);
   let mut ctx = Context::default();
-  let mut data = HashMap::new();
-  data.insert(String::from("a"), RofValue::from(1));
+  let mut data = BTreeMap::new();
+  let mut list = BTreeMap::new();
+  list.insert(String::from("id"), RofValue::from(1));
+  list.insert(String::from("name"), RofValue::from("great"));
+  list.insert(String::from("detail"), RofValue::from("埃戈士铠甲"));
+  data.insert(String::from("a"), RofValue::from(-1));
   data.insert(String::from("b"), RofValue::from(2));
+  data.insert(String::from("list"), Value::Object(list).into());
   ctx.set_data(Value::Object(data).into());
   let result = template.render(&mut ctx)?;
+  println!("render time:{:?}微妙", start_time.elapsed().as_micros());
   println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())
 }

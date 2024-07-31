@@ -1,11 +1,12 @@
 use core::f64;
 use std::{
   cell::{Ref, RefCell, RefMut},
-  collections::HashMap,
+  collections::{btree_map, hash_map, BTreeMap, HashMap},
   fmt::Debug,
   ops::{Deref, DerefMut, Not},
   rc::Rc,
   sync::Arc,
+  vec,
 };
 
 use crate::{
@@ -26,7 +27,7 @@ pub enum Value {
   Float(f64),
   String(String),
   Array(Vec<RofValue>),
-  Object(HashMap<String, RofValue>),
+  Object(BTreeMap<String, RofValue>),
   Keyword(KeywordType),
   Function(Function),
 }
@@ -51,7 +52,7 @@ impl Value {
   }
 }
 
-pub type FuncHandle = Arc<dyn Fn(&Option<RofValue>, &[RofValue]) -> RofValue + Send + Sync>;
+pub type FuncHandle = Arc<dyn Fn(&Option<RofValue>, Vec<RofValue>) -> RofValue + Send + Sync>;
 #[derive(Clone)]
 pub struct Function {
   pub this: Option<RofValue>,
@@ -65,7 +66,7 @@ impl Debug for Function {
 }
 
 impl Function {
-  pub fn exec(&self, args: &[RofValue]) -> RofValue {
+  pub fn exec(&self, args: Vec<RofValue>) -> RofValue {
     let handle = &self.handle;
     handle(&self.this, args)
   }
@@ -119,6 +120,12 @@ impl RofValue {
   }
   pub fn is_false(&self) -> bool {
     self.borrow().deref().is_false()
+  }
+  pub fn is_iterable(&self) -> bool {
+    matches!(
+      self.borrow().deref(),
+      Value::Array(_) | Value::Object(_) | Value::String(_)
+    )
   }
   // as methods
   pub fn as_fn(&self) -> Option<Ref<Function>> {
@@ -184,6 +191,56 @@ impl RofValue {
       _ => None,
     };
     maybe_value
+  }
+}
+
+pub enum RofValueIntoIter {
+  String(std::vec::IntoIter<char>),
+  Object(btree_map::IntoIter<String, RofValue>),
+  Array(std::vec::IntoIter<RofValue>),
+}
+
+impl Iterator for RofValueIntoIter {
+  type Item = Vec<RofValue>;
+  fn next(&mut self) -> Option<Self::Item> {
+    match self {
+      RofValueIntoIter::Object(obj_iter) => {
+        if let Some((key, value)) = obj_iter.next() {
+          Some(vec![value.clone(), RofValue::from(key.clone())])
+        } else {
+          None
+        }
+      }
+      RofValueIntoIter::Array(arr_iter) => {
+        if let Some((index, value)) = arr_iter.enumerate().next() {
+          Some(vec![value.clone(), RofValue::from(index)])
+        } else {
+          None
+        }
+      }
+      RofValueIntoIter::String(str_iter) => {
+        if let Some((index, ch)) = str_iter.enumerate().next() {
+          Some(vec![RofValue::from(ch), RofValue::from(index)])
+        } else {
+          None
+        }
+      }
+    }
+  }
+}
+
+impl<'a> IntoIterator for &'a RofValue {
+  type IntoIter = RofValueIntoIter;
+  type Item = Vec<RofValue>;
+  fn into_iter(self) -> Self::IntoIter {
+    return match self.borrow().deref() {
+      Value::Array(arr) => RofValueIntoIter::Array(arr.clone().into_iter()),
+      Value::Object(obj) => RofValueIntoIter::Object(obj.clone().into_iter()),
+      Value::String(str) => {
+        RofValueIntoIter::String(str.chars().collect::<Vec<char>>().into_iter())
+      }
+      _ => panic!("{:?} is not iterable", self),
+    };
   }
 }
 
@@ -319,6 +376,18 @@ impl From<&str> for Value {
   }
 }
 
+impl From<char> for Value {
+  fn from(value: char) -> Self {
+    Value::from(value.to_string())
+  }
+}
+
+impl From<&char> for Value {
+  fn from(value: &char) -> Self {
+    Value::from(value.to_string())
+  }
+}
+
 // array
 impl<T: Into<Value>> From<Vec<T>> for Value {
   fn from(value: Vec<T>) -> Self {
@@ -341,5 +410,15 @@ impl<T: Into<Value>> From<HashMap<String, T>> for Value {
         .map(|v| (v.0, RofValue::from(v.1)))
         .collect(),
     )
+  }
+}
+
+// function
+impl From<FuncHandle> for Value {
+  fn from(func: FuncHandle) -> Self {
+    Value::Function(Function {
+      this: None,
+      handle: func,
+    })
   }
 }
