@@ -1,6 +1,6 @@
 use std::{
   cell::{Ref, RefCell},
-  collections::HashMap,
+  collections::{BTreeMap, HashMap},
   ops::{Deref, DerefMut},
   rc::Rc,
 };
@@ -10,6 +10,7 @@ use anyhow::Error;
 use crate::{
   context::Context,
   error::ExprExecError,
+  expr::token::IToken,
   func::builtin::ROF_BUILTIN_FUNCS,
   types::{Byte, CowByteList},
   utils::byte_to_number,
@@ -21,7 +22,9 @@ use crate::{
 
 use super::{
   op::{Operator, OperatorType},
-  token::{set_escape_bytes_value, EscapeCharacter, StringToken, TemplateStringToken},
+  token::{
+    set_escape_bytes_value, EscapeCharacter, Object, ObjectToken, StringToken, TemplateStringToken,
+  },
 };
 
 /**
@@ -223,8 +226,9 @@ pub enum TypedExpr<'s> {
   Keyword(Keyword),
   Assign(Assignment<'s>),
   Fn(FunctionCall<'s>),
-  Object(ObjectVisitor<'s>),
-  Member(MemberVisitor<'s>),
+  ObjectVisitor(ObjectVisitor<'s>),
+  MemberVisitor(MemberVisitor<'s>),
+  Object(Object<'s>),
   Expr(Expression<'s>),
   Groups(ExpressionGroups<'s>),
 }
@@ -241,14 +245,15 @@ impl<'s> TypedExpr<'s> {
       Keyword(kw) => kw.start_idx,
       Assign(assign) => assign.left.start_index(),
       Fn(fn_call) => fn_call.name.start_index(),
-      Object(obj) => obj.object.start_index(),
-      Member(member) => member.object.start_index(),
+      ObjectVisitor(obj_vis) => obj_vis.object.start_index(),
+      MemberVisitor(mem_vis) => mem_vis.object.start_index(),
       Expr(expr) => match expr {
         Expression::Binary(bin) => bin.left.start_index(),
         Expression::Unary(unary) => unary.right.start_index(),
         Expression::Cond(cond) => cond.left.start_index(),
       },
       Groups(gs) => gs.groups[0].start_index(),
+      Object(obj) => obj.start_index(),
     }
   }
   pub fn is_valid_for_in(&self) -> bool {
@@ -396,7 +401,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         }) as ExecutorHandle)
           .into()
       }
-      TypedExpr::Member(mem_vis) => {
+      TypedExpr::MemberVisitor(mem_vis) => {
         let obj_handle = ContextValueExecutor::try_from(*mem_vis.object)?;
         let key_handle = ContextValueExecutor::try_from(*mem_vis.key)?;
         let is_optional = mem_vis.optional;
@@ -427,7 +432,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         }) as ExecutorHandle)
           .into()
       }
-      TypedExpr::Object(obj_vis) => {
+      TypedExpr::ObjectVisitor(obj_vis) => {
         let obj_handle = ContextValueExecutor::try_from(*obj_vis.object)?;
         let key = RofValue::from(obj_vis.key);
         let is_optional = obj_vis.optional;
@@ -666,6 +671,10 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             .into()
         }
       },
+      TypedExpr::Object(obj) => {
+        (Box::new(move |ctx: &mut Context| RofValue::from(Value::Undefined)) as ExecutorHandle)
+          .into()
+      }
     };
     Ok(value_executor)
   }

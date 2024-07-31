@@ -26,6 +26,8 @@ pub enum ExprParseError {
   InvalidKeyword(String),
   #[error("{0}")]
   InvalidStatement(String),
+  #[error("")]
+  InvalidObjectValue,
 }
 
 #[derive(Error, Debug)]

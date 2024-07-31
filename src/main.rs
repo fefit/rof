@@ -36,36 +36,7 @@ fn main() -> GenResult<()> {
   // println!("{:?}", executor(&mut ctx));
   // println!("最终的ctx==>{:?}", ctx);
   let start_time = Instant::now();
-  let template = Rof::parse_code(
-    r##"
-    <div>
-      {%b%}
-    </div>
-    {%if(a > 0)%}
-      <span>a>0</span>
-    {%elseif(a == 0)%}
-      <span>a==0</span>  
-    {%else%}
-      just a < 0
-    {%/if%}
-    {%test_a = "haha"%}
-    {%for((item, key, index) in list)%}
-      abcdef=>{%item%}=>{%key%}=>{%index%}
-      {%if(index >= 1)%}
-        ~~~~index > 1
-        {%break%}
-        古代诗歌深刻理解
-      {%else%}
-        @@index not > 1
-      {%/if%}
-      两个出现
-    {%/for%}
-    {%for(ch in list.detail)%}
-      char:{%ch%}
-      {%test_a%}
-    {%/for%}
-  "##,
-  )?;
+  let template = Rof::parse_code(r##"{%`abc${a}`%}"##)?;
   let mut ctx = Context::default();
   let mut data = BTreeMap::new();
   let mut list = BTreeMap::new();

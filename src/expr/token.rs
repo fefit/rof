@@ -5,18 +5,20 @@ use super::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
+  error::ExprParseError,
   types::{Byte, CowByteList, GenResult},
   utils::{byte_to_number, digits_to_number},
 };
 use anyhow::Ok;
 use num_enum::TryFromPrimitive;
-use std::{borrow::Cow, fmt::Debug};
+use std::{borrow::Cow, collections::BTreeMap, fmt::Debug};
 
 pub enum TokenType {
   String,
   Number,
   Ident,
   Spaces,
+  Object,
   Op,
 }
 
@@ -466,6 +468,60 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
 impl<'s> TemplateStringToken<'s> {
   pub fn get_expr_index(&self, index: usize) -> Option<usize> {
     self.exprs.get(index).map(|expr| expr.0)
+  }
+}
+
+#[derive(Debug)]
+pub enum ObjectKey<'s> {
+  Static(CowByteList<'s>),
+  Dynamic(Box<TypedExpr<'s>>),
+}
+
+pub type Object<'s> = ObjectToken<'s>;
+#[derive(Default, Debug)]
+pub struct ObjectToken<'s> {
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub key: Option<ObjectKey<'s>>,
+  pub value: Vec<(ObjectKey<'s>, TypedExpr<'s>)>,
+}
+
+impl<'s> IToken<'s> for ObjectToken<'s> {
+  fn set_end(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
+  }
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
+  }
+  fn has_end_symbol(&self) -> bool {
+    true
+  }
+  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+    match content {
+      LexicalContent::Bytes(bytes) => {
+        if self.key.is_none() {
+          self.key = Some(ObjectKey::Static(Cow::Borrowed(bytes)));
+        } else {
+          return Err(ExprParseError::InvalidObjectValue.into());
+        }
+      }
+      LexicalContent::Expression(expr) => {
+        if self.key.is_some() {
+          let key = std::mem::take(&mut self.key).unwrap();
+          self.value.push((key, expr));
+        }
+      }
+    };
+    Ok(())
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::Object
+  }
+  fn start_index(&self) -> usize {
+    self.start_idx
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    TypedExpr::Object(*self)
   }
 }
 /**

@@ -5,9 +5,11 @@ use super::{
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
   error::ExprParseError,
-  expr::op::{find_operator_index, Operator, OPERATORS},
-  expr::token::{LexicalContent, TemplateStringToken},
-  expr::ExprOptions,
+  expr::{
+    op::{find_operator_index, Operator, OPERATORS},
+    token::{LexicalContent, ObjectToken, TemplateStringToken},
+    ExprOptions,
+  },
   types::{Byte, GenResult},
   utils::{is_identifier, is_identifier_beginning},
 };
@@ -28,7 +30,9 @@ const SMR_NUM_JUDGE: u8 = 2;
 const SMR_SPACE_JUDGE: u8 = 3;
 const SMR_IDENT_JUDGE: u8 = 4;
 const SMR_OP_JUDGE: u8 = 5;
-const SMR_JUDGE_ERR: u8 = 6;
+const SMR_OBJ_JUDGE: u8 = 6;
+// const SMR_ARR_JUDGE: u8 = 7;
+const SMR_JUDGE_ERR: u8 = 7;
 pub const SMR_JUDGE_INITIAL: u8 = SMR_STR_JUDGE;
 // string token
 const SMR_STR_PROCESS: u8 = 11;
@@ -51,6 +55,11 @@ const SMR_SPACE_PROCESS: u8 = 31;
 const SMR_IDENT_PROCESS: u8 = 41;
 // operator token
 const SMR_OP_PROCESS: u8 = 51;
+// object token
+const SMR_OBJ_WAIT_KEY: u8 = 61;
+const SMR_OBJ_KEY: u8 = 62;
+const SMR_OBJ_WAIT_VALUE: u8 = 63;
+
 
 // mark bytes
 #[derive(Clone, Copy, IntoPrimitive, TryFromPrimitive)]
@@ -259,6 +268,21 @@ lazy_static! {
             expr.process_handle(code, token)
           }
         }
+      }
+    }));
+    // object
+    handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
+      if expr.cur_byte == b'{' {
+        // set new token
+        expr.set_new_token(token, Box::new(ObjectToken{
+          start_idx: expr.cur_idx,
+          ..Default::default()
+        }))?;
+        Ok(())
+      } else {
+        // try next handle
+        expr.smr_idx += 1;
+        expr.process_handle(code, token)
       }
     }));
     // error

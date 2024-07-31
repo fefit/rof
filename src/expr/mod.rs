@@ -138,6 +138,7 @@ pub struct Expr<'s> {
   pub cur_idx: usize,
   pub mark_byte: Byte,
   pub cur_byte: Byte,
+  pub judge_bytes: Vec<Byte>,
   pub cache_idx: Option<usize>,
   pub nest_expr: Option<(Box<Expr<'s>>, Token<'s>)>,
   pub queue: Vec<TypedExpr<'s>>,
@@ -165,6 +166,7 @@ impl<'s> Expr<'s> {
       cache_idx: None,
       cur_byte: b'\0',
       mark_byte: b'\0',
+      judge_bytes: vec![],
       smr_idx: SMR_JUDGE_INITIAL,
       smr_cache_idx: SMR_JUDGE_INITIAL,
       nest_expr: None,
@@ -556,7 +558,7 @@ impl<'s> Expr<'s> {
         if op.assign
           && !matches!(
             &cur_expr,
-            TypedExpr::Ident(_) | TypedExpr::Object(_) | TypedExpr::Member(_)
+            TypedExpr::Ident(_) | TypedExpr::ObjectVisitor(_) | TypedExpr::MemberVisitor(_)
           )
         {
           // wrong unary
@@ -649,7 +651,7 @@ impl<'s> Expr<'s> {
                     // wrong
                   }
                   1 => {
-                    self.queue.push(TypedExpr::Member(MemberVisitor {
+                    self.queue.push(TypedExpr::MemberVisitor(MemberVisitor {
                       optional,
                       object: Box::new(typed_expr),
                       key: Box::new(groups.pop().unwrap()),
@@ -658,7 +660,7 @@ impl<'s> Expr<'s> {
                   }
                   _ => {
                     groups.reverse();
-                    self.queue.push(TypedExpr::Member(MemberVisitor {
+                    self.queue.push(TypedExpr::MemberVisitor(MemberVisitor {
                       optional,
                       object: Box::new(typed_expr),
                       key: Box::new(TypedExpr::Groups(ExpressionGroups { groups })),
@@ -688,10 +690,10 @@ impl<'s> Expr<'s> {
               if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
                 let typed_expr = if op.assign {
                   match &left_expr {
-                    TypedExpr::Ident(_) | TypedExpr::Member(_) => {
+                    TypedExpr::Ident(_) | TypedExpr::MemberVisitor(_) => {
                       // ident and member access
                     }
-                    TypedExpr::Object(obj) => {
+                    TypedExpr::ObjectVisitor(obj) => {
                       // object
                       if obj.optional {
                         return Err(
@@ -738,7 +740,7 @@ impl<'s> Expr<'s> {
                         );
                       }
                     };
-                    TypedExpr::Object(ObjectVisitor {
+                    TypedExpr::ObjectVisitor(ObjectVisitor {
                       object: Box::new(left_expr),
                       key,
                       optional: is_optional_chaining,
