@@ -503,32 +503,62 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
           let end_byte = end_byte.unwrap();
           let is_key = end_byte == b':';
           if is_key {
-            match expr {
-              TypedExpr::String(_)
-              | TypedExpr::Bool(_)
-              | TypedExpr::Number(_)
-              | TypedExpr::Keyword(_)
-              | TypedExpr::Ident(_) => self.key = Some(expr),
+            let key = match expr {
+              TypedExpr::String(_) => expr,
+              TypedExpr::Ident(ident) => TypedExpr::String(StringToken {
+                start_idx: ident.start_idx,
+                end_idx: ident.end_idx,
+                quote: b'"',
+                segments: vec![(EscapeCharacter::None, ident.value.clone())],
+              }),
+              TypedExpr::Bool(bl) => TypedExpr::String(StringToken {
+                start_idx: bl.start_idx,
+                end_idx: bl.end_idx,
+                quote: b'"',
+                segments: vec![(
+                  EscapeCharacter::None,
+                  Cow::Owned(bl.to_string().as_bytes().to_vec()),
+                )],
+              }),
+              TypedExpr::Keyword(kw) => TypedExpr::String(StringToken {
+                start_idx: kw.start_idx,
+                end_idx: kw.end_idx,
+                quote: b'"',
+                segments: vec![(
+                  EscapeCharacter::None,
+                  Cow::Owned(kw.to_string().as_bytes().to_vec()),
+                )],
+              }),
+              TypedExpr::Number(num) => TypedExpr::String(StringToken {
+                start_idx: num.start_idx,
+                end_idx: num.end_idx,
+                quote: b'"',
+                segments: vec![(
+                  EscapeCharacter::None,
+                  Cow::Owned(num.to_string().as_bytes().to_vec()),
+                )],
+              }),
               _ => return Err(ExprParseError::InvalidObjectKey.into()),
             };
+            self.key = Some(key);
+          } else if let TypedExpr::Ident(ident) = &expr {
+            let kv = (
+              TypedExpr::String(StringToken {
+                start_idx: ident.start_idx,
+                end_idx: ident.end_idx,
+                quote: b'"',
+                segments: vec![(EscapeCharacter::None, ident.value.clone())],
+              }),
+              expr,
+            );
+            self.value.push(kv);
           } else {
-            match expr {
-              TypedExpr::Ident(ident) => self.value.push((
-                TypedExpr::String(StringToken {
-                  start_idx: ident.start_idx,
-                  end_idx: ident.end_idx,
-                  quote: b'"',
-                  segments: vec![(EscapeCharacter::None, ident.value.clone())],
-                }),
-                expr,
-              )),
-              _ => {}
-            };
+            return Err(ExprParseError::InvalidObjectKey.into());
           }
         }
+        Ok(())
       }
-    };
-    Ok(())
+    }
   }
   fn r#type(&self) -> TokenType {
     TokenType::Object

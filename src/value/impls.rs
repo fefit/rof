@@ -20,7 +20,21 @@ impl ToString for RofValue {
       Value::Int(num) => num.to_string(),
       Value::Float(num) => num.to_string(),
       Value::String(str) => str.clone(),
-      Value::Array(arr) => arr.iter().map(|item| item.to_string()).collect::<String>(),
+      Value::Array(arr) => {
+        let total = arr.len();
+        if total == 0 {
+          String::from("")
+        } else if total == 1 {
+          arr[0].to_string()
+        } else {
+          let mut res = arr[0].to_string();
+          for item in &arr[1..] {
+            res.push(',');
+            res.push_str(&item.to_string());
+          }
+          res
+        }
+      }
       Value::Object(_) => String::from("[object Object]"),
       Value::Keyword(_) => panic!("unexpected keyword token"),
       Value::Function(_) => String::from("function(){ [native code] }"),

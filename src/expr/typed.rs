@@ -64,10 +64,26 @@ pub struct NumberLiteral {
   pub start_idx: usize,
   pub end_idx: usize,
 }
+
+impl ToString for NumberLiteral {
+  fn to_string(&self) -> String {
+    self.value.to_string()
+  }
+}
+
 #[derive(Debug)]
 pub enum NumberValue {
   Int(i64),
   Float(f64),
+}
+
+impl ToString for NumberValue {
+  fn to_string(&self) -> String {
+    match self {
+      NumberValue::Int(int) => int.to_string(),
+      NumberValue::Float(float) => float.to_string(),
+    }
+  }
 }
 /**
  * Boolean literal
@@ -141,6 +157,12 @@ impl Keyword {
       self.r#type,
       KeywordType::Break | KeywordType::Continue | KeywordType::Else
     )
+  }
+}
+
+impl ToString for Keyword {
+  fn to_string(&self) -> String {
+    self.r#type.to_string()
   }
 }
 /**
@@ -681,12 +703,40 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         }
       },
       TypedExpr::Object(obj) => {
-        (Box::new(move |ctx: &mut Context| RofValue::from(Value::Undefined)) as ExecutorHandle)
+        let obj = obj
+          .fields
+          .into_iter()
+          .map(|(key, value)| {
+            (
+              ContextValueExecutor::try_from(key).unwrap(),
+              ContextValueExecutor::try_from(value).unwrap(),
+            )
+          })
+          .collect::<Vec<(ContextValueExecutor, ContextValueExecutor)>>();
+        (Box::new(move |ctx: &mut Context| {
+          let mut map = BTreeMap::new();
+          for (key_handle, value_handle) in &obj {
+            map.insert(key_handle(ctx).to_string(), value_handle(ctx));
+          }
+          RofValue::from(Value::Object(map))
+        }) as ExecutorHandle)
           .into()
       }
-      TypedExpr::Array(arr) => (Box::new(move |ctx: &mut Context| RofValue::from(Value::Undefined))
-        as ExecutorHandle)
-        .into(),
+      TypedExpr::Array(arr) => {
+        let arr = arr
+          .items
+          .into_iter()
+          .map(|typed_expr| ContextValueExecutor::try_from(typed_expr).unwrap())
+          .collect::<Vec<ContextValueExecutor>>();
+        (Box::new(move |ctx: &mut Context| {
+          let items = arr
+            .iter()
+            .map(|handle| handle(ctx))
+            .collect::<Vec<RofValue>>();
+          RofValue::from(Value::Array(items))
+        }) as ExecutorHandle)
+          .into()
+      }
     };
     Ok(value_executor)
   }

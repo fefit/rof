@@ -60,6 +60,7 @@ pub enum OperatorType {
   Conditional,             // … ? …
   Colon,                   // … ? … : …
   ForIn,                   // … in …
+  Arrow,                   // … => …
 }
 
 lazy_static! {
@@ -111,7 +112,7 @@ lazy_static! {
       ..Default::default()
     }
   };
-  pub static ref OPERATORS: [Operator; 37] = {
+  pub static ref OPERATORS: [Operator; 38] = {
     [
       Operator {
         last: true,
@@ -256,6 +257,14 @@ lazy_static! {
         symbols: b"=".to_vec(),
         otype: OperatorType::Assign,
         priority: 2,
+        ..Default::default()
+      },
+      Operator {
+        last: true,
+        symbols: b"=>".to_vec(),
+        priority: 2,
+        rtl: true,
+        otype: OperatorType::Arrow,
         ..Default::default()
       },
       Operator {

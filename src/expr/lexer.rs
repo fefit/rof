@@ -519,14 +519,15 @@ lazy_static! {
           // set the expr in template string
           let cur_expr = expr.pop_nest_expr()?;
           let next_idx = cur_idx + 1;
+          // add content
+          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte))?;
           // set end of the expr if meet the end symbol
           if let Some(end_byte) = token.end_symbol(){
             if end_byte == cur_byte {
               token.set_end(next_idx);
+              expr.end_token(token)?;
             }
           }
-          // add content
-          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte))?;
           // continue the expr parsing
           expr.smr_idx = expr.smr_cache_idx;
           expr.mark_idx = next_idx;

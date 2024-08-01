@@ -36,7 +36,7 @@ fn main() -> GenResult<()> {
   // println!("{:?}", executor(&mut ctx));
   // println!("最终的ctx==>{:?}", ctx);
   let start_time = Instant::now();
-  let template = Rof::parse_code(r##"{%[1,2,3]%}"##)?;
+  let template = Rof::parse_code(r##"{%a => a.item%}"##)?;
   let mut ctx = Context::default();
   let mut data = BTreeMap::new();
   let mut list = BTreeMap::new();

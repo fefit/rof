@@ -129,6 +129,7 @@ pub struct Expr<'s> {
   pub must_keyword_alone: bool,
   pub must_keyword_fn: bool,
   pub must_for_in: bool,
+  pub must_arrow_fn: bool,
   pub after_operand: bool,
   pub is_in_string: bool,
   pub smr_idx: u8,
@@ -158,6 +159,7 @@ impl<'s> Expr<'s> {
       must_keyword_alone: false,
       must_keyword_fn: false,
       must_for_in: false,
+      must_arrow_fn: false,
       after_operand: false,
       is_in_string: false,
       stat: 0,
@@ -483,6 +485,14 @@ impl<'s> Expr<'s> {
     if expr_options.no_conditional && matches!(op.otype, OperatorType::Conditional) {
       return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
+    // check if empty group
+    if self.must_arrow_fn {
+      if matches!(op.otype, OperatorType::Arrow) {
+        self.must_arrow_fn = false;
+      } else {
+        return Err(ExprParseError::UnexpectedOperator(")".to_string()).into());
+      }
+    }
     let op_idx = self.cache_idx.expect("operator index must set");
     let op_token_stack = &mut self.op_token_stack;
     let mut optional_flag = false;
@@ -645,10 +655,12 @@ impl<'s> Expr<'s> {
             }
             if group_items_count == 0 {
               // empty round bracket pair
-              return Err(ExprParseError::UnexpectedOperator(String::from(")")).into());
-            } else if group_items_count == 1 {
-              // ignore the group
+              self.must_arrow_fn = true;
+              self
+                .queue
+                .push(TypedExpr::Groups(ExpressionGroups { groups: vec![] }));
             } else {
+              // groups
               let groups = self.queue.split_off(self.queue.len() - group_items_count);
               self
                 .queue
@@ -814,6 +826,10 @@ impl<'s> Expr<'s> {
       return Err(
         ExprParseError::UnexpectedOperator(format!("{:?}", self.op_token_stack[0])).into(),
       );
+    }
+    // check if has empty group
+    if self.must_arrow_fn {
+      return Err(ExprParseError::UnexpectedOperator(")".to_string()).into());
     }
     match self.queue.len() {
       0 => Err(ExprParseError::Empty.into()),
