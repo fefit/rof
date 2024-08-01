@@ -1,7 +1,7 @@
 use super::{
   lexer::MarkByte,
   op::Operator,
-  typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, TypedExpr},
+  typed::{BooleanLiteral, Identifier, Keyword, NumberLiteral, NumberValue, Object, TypedExpr},
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::Ok;
 use num_enum::TryFromPrimitive;
-use std::{borrow::Cow, collections::BTreeMap, fmt::Debug};
+use std::{borrow::Cow, collections::BTreeMap, fmt::Debug, rc::Rc};
 
 pub enum TokenType {
   String,
@@ -19,6 +19,7 @@ pub enum TokenType {
   Ident,
   Spaces,
   Object,
+  Array,
   Op,
 }
 
@@ -30,8 +31,8 @@ pub enum LexicalContent<'s> {
 pub trait IToken<'s>: Debug + 's {
   fn start_index(&self) -> usize;
   fn set_end(&mut self, _end_idx: usize) {}
-  fn has_end_symbol(&self) -> bool {
-    false
+  fn end_symbol(&self) -> Option<Byte> {
+    None
   }
   fn is_end(&self) -> bool {
     false
@@ -396,8 +397,8 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn is_end(&self) -> bool {
     self.end_idx > self.start_idx
   }
-  fn has_end_symbol(&self) -> bool {
-    true
+  fn end_symbol(&self) -> Option<Byte> {
+    Some(self.quote)
   }
   fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
@@ -439,8 +440,8 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn is_end(&self) -> bool {
     self.end_idx > self.start_idx
   }
-  fn has_end_symbol(&self) -> bool {
-    true
+  fn end_symbol(&self) -> Option<Byte> {
+    Some(b'`')
   }
   fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     match content {
@@ -471,19 +472,12 @@ impl<'s> TemplateStringToken<'s> {
   }
 }
 
-#[derive(Debug)]
-pub enum ObjectKey<'s> {
-  Static(CowByteList<'s>),
-  Dynamic(Box<TypedExpr<'s>>),
-}
-
-pub type Object<'s> = ObjectToken<'s>;
 #[derive(Default, Debug)]
 pub struct ObjectToken<'s> {
   pub start_idx: usize,
   pub end_idx: usize,
-  pub key: Option<ObjectKey<'s>>,
-  pub value: Vec<(ObjectKey<'s>, TypedExpr<'s>)>,
+  pub key: Option<TypedExpr<'s>>,
+  pub value: Vec<(TypedExpr<'s>, TypedExpr<'s>)>,
 }
 
 impl<'s> IToken<'s> for ObjectToken<'s> {
@@ -493,22 +487,44 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
   fn is_end(&self) -> bool {
     self.end_idx > self.start_idx
   }
-  fn has_end_symbol(&self) -> bool {
-    true
+  fn end_symbol(&self) -> Option<Byte> {
+    Some(b'}')
   }
-  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+  fn add_content(&mut self, content: LexicalContent<'s>, end_byte: Option<u8>) -> GenResult<()> {
     match content {
       LexicalContent::Bytes(bytes) => {
-        if self.key.is_none() {
-          self.key = Some(ObjectKey::Static(Cow::Borrowed(bytes)));
-        } else {
-          return Err(ExprParseError::InvalidObjectValue.into());
-        }
+        unreachable!("unexpected object key or value bytes:{:?}", bytes)
       }
       LexicalContent::Expression(expr) => {
         if self.key.is_some() {
           let key = std::mem::take(&mut self.key).unwrap();
           self.value.push((key, expr));
+        } else {
+          let end_byte = end_byte.unwrap();
+          let is_key = end_byte == b':';
+          if is_key {
+            match expr {
+              TypedExpr::String(_)
+              | TypedExpr::Bool(_)
+              | TypedExpr::Number(_)
+              | TypedExpr::Keyword(_)
+              | TypedExpr::Ident(_) => self.key = Some(expr),
+              _ => return Err(ExprParseError::InvalidObjectKey.into()),
+            };
+          } else {
+            match expr {
+              TypedExpr::Ident(ident) => self.value.push((
+                TypedExpr::String(StringToken {
+                  start_idx: ident.start_idx,
+                  end_idx: ident.end_idx,
+                  quote: b'"',
+                  segments: vec![(EscapeCharacter::None, ident.value.clone())],
+                }),
+                expr,
+              )),
+              _ => {}
+            };
+          }
         }
       }
     };
@@ -521,7 +537,53 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
     self.start_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::Object(*self)
+    TypedExpr::Object(Object {
+      fields: self.value,
+      start_idx: self.start_idx,
+      end_idx: self.end_idx,
+    })
+  }
+}
+
+/**
+ * ArrayToken
+ */
+pub type Array<'s> = ArrayToken<'s>;
+
+#[derive(Debug, Default)]
+pub struct ArrayToken<'s> {
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub items: Vec<TypedExpr<'s>>,
+}
+
+impl<'s> IToken<'s> for ArrayToken<'s> {
+  fn set_end(&mut self, end_idx: usize) {
+    self.end_idx = end_idx;
+  }
+  fn is_end(&self) -> bool {
+    self.end_idx > self.start_idx
+  }
+  fn end_symbol(&self) -> Option<Byte> {
+    Some(b']')
+  }
+  fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
+    match content {
+      LexicalContent::Bytes(bytes) => unreachable!("unexpected array item bytes:{:?}", bytes),
+      LexicalContent::Expression(expr) => {
+        self.items.push(expr);
+      }
+    };
+    Ok(())
+  }
+  fn r#type(&self) -> TokenType {
+    TokenType::Array
+  }
+  fn start_index(&self) -> usize {
+    self.start_idx
+  }
+  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+    TypedExpr::Array(*self)
   }
 }
 /**

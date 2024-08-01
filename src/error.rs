@@ -28,6 +28,8 @@ pub enum ExprParseError {
   InvalidStatement(String),
   #[error("invalid object value")]
   InvalidObjectValue,
+  #[error("invalid object key")]
+  InvalidObjectKey
 }
 
 #[derive(Error, Debug)]

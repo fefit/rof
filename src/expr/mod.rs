@@ -2,6 +2,7 @@ use std::{borrow::Cow, sync::Mutex};
 
 use anyhow::Ok;
 use lazy_static::lazy_static;
+use lexer::SMR_NEST_EXPR_PARSE;
 
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
@@ -117,7 +118,6 @@ pub struct ExprOptions {
   pub no_assign: bool,
   pub strict_equal: bool,
   pub no_conditional: bool,
-  pub for_in_operator: bool,
 }
 
 /**
@@ -138,9 +138,9 @@ pub struct Expr<'s> {
   pub cur_idx: usize,
   pub mark_byte: Byte,
   pub cur_byte: Byte,
-  pub judge_bytes: Vec<Byte>,
   pub cache_idx: Option<usize>,
   pub nest_expr: Option<(Box<Expr<'s>>, Token<'s>)>,
+  pub nest_expr_end_bytes: &'static [Byte],
   pub queue: Vec<TypedExpr<'s>>,
   pub op_token_stack: Vec<OperatorToken>,
 }
@@ -166,10 +166,10 @@ impl<'s> Expr<'s> {
       cache_idx: None,
       cur_byte: b'\0',
       mark_byte: b'\0',
-      judge_bytes: vec![],
       smr_idx: SMR_JUDGE_INITIAL,
       smr_cache_idx: SMR_JUDGE_INITIAL,
       nest_expr: None,
+      nest_expr_end_bytes: &GLOBAL_EMPTY_BYTES,
       queue: vec![],
       op_token_stack: vec![],
     }
@@ -231,6 +231,22 @@ impl<'s> Expr<'s> {
     let prev_token = std::mem::replace(prev_token, new_token);
     // push previous token to queue
     self.add_to_queue(prev_token)
+  }
+
+  #[inline]
+  fn set_nest_expr(&mut self, end_bytes: &'static [Byte], judge_smr_idx: u8) {
+    self.nest_expr = Some((
+      Box::new(Expr::new()),
+      Box::<SpacesToken<'_>>::default() as Token<'_>,
+    ));
+    self.smr_idx = SMR_NEST_EXPR_PARSE;
+    self.smr_cache_idx = judge_smr_idx;
+    self.nest_expr_end_bytes = end_bytes;
+  }
+
+  #[inline]
+  fn pop_nest_expr(&mut self) -> GenResult<TypedExpr<'s>> {
+    std::mem::take(&mut self.nest_expr).unwrap().0.typed()
   }
 
   // add token to queue
@@ -296,7 +312,9 @@ impl<'s> Expr<'s> {
   // process current byte
   #[inline]
   fn process_handle(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
-    let handle = LEXER_HANDLES.get(&self.smr_idx).expect("");
+    let handle = LEXER_HANDLES
+      .get(&self.smr_idx)
+      .expect("not found the lexer handle");
     handle(self, code, token)?;
     Ok(())
   }
@@ -780,7 +798,7 @@ impl<'s> Expr<'s> {
   pub(crate) fn end(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
     // if last token has an end symbol(string/template string)
     // but it's not end, the token is unclosed
-    if token.has_end_symbol() && !token.is_end() {
+    if token.end_symbol().is_some() && !token.is_end() {
       self.is_in_string = matches!(token.r#type(), TokenType::String);
       return Err(ExprParseError::UnclosedToken(format!("{:?}", token)).into());
     }

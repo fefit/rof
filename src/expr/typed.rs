@@ -23,7 +23,7 @@ use crate::{
 use super::{
   op::{Operator, OperatorType},
   token::{
-    set_escape_bytes_value, EscapeCharacter, Object, ObjectToken, StringToken, TemplateStringToken,
+    set_escape_bytes_value, Array, EscapeCharacter, ObjectToken, StringToken, TemplateStringToken,
   },
 };
 
@@ -213,6 +213,13 @@ pub enum Expression<'s> {
   Cond(ConditionalExpression<'s>),
 }
 
+#[derive(Debug)]
+pub struct Object<'s> {
+  pub start_idx: usize,
+  pub end_idx: usize,
+  pub fields: Vec<(TypedExpr<'s>, TypedExpr<'s>)>,
+}
+
 /**
  *
  */
@@ -229,6 +236,7 @@ pub enum TypedExpr<'s> {
   ObjectVisitor(ObjectVisitor<'s>),
   MemberVisitor(MemberVisitor<'s>),
   Object(Object<'s>),
+  Array(Array<'s>),
   Expr(Expression<'s>),
   Groups(ExpressionGroups<'s>),
 }
@@ -253,7 +261,8 @@ impl<'s> TypedExpr<'s> {
         Expression::Cond(cond) => cond.left.start_index(),
       },
       Groups(gs) => gs.groups[0].start_index(),
-      Object(obj) => obj.start_index(),
+      Object(obj) => obj.start_idx,
+      Array(arr) => arr.start_index(),
     }
   }
   pub fn is_valid_for_in(&self) -> bool {
@@ -675,6 +684,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         (Box::new(move |ctx: &mut Context| RofValue::from(Value::Undefined)) as ExecutorHandle)
           .into()
       }
+      TypedExpr::Array(arr) => (Box::new(move |ctx: &mut Context| RofValue::from(Value::Undefined))
+        as ExecutorHandle)
+        .into(),
     };
     Ok(value_executor)
   }

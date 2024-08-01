@@ -3,11 +3,14 @@ use super::{
   Expr,
 };
 use crate::{
-  constants::GLOBAL_EMPTY_BYTES,
+  constants::{
+    ARRAY_END_BYTES, GLOBAL_EMPTY_BYTES, OBJECT_DYNKEY_END_BYTES, OBJECT_STATIC_END_BYTES,
+    OBJECT_VALUE_END_BYTES, TEMP_STR_END_BYTES,
+  },
   error::ExprParseError,
   expr::{
     op::{find_operator_index, Operator, OPERATORS},
-    token::{LexicalContent, ObjectToken, TemplateStringToken},
+    token::{ArrayToken, LexicalContent, ObjectToken, TemplateStringToken},
     ExprOptions,
   },
   types::{Byte, GenResult},
@@ -29,11 +32,13 @@ const SMR_STR_JUDGE: u8 = 1;
 const SMR_NUM_JUDGE: u8 = 2;
 const SMR_SPACE_JUDGE: u8 = 3;
 const SMR_IDENT_JUDGE: u8 = 4;
-const SMR_OP_JUDGE: u8 = 5;
-const SMR_OBJ_JUDGE: u8 = 6;
-// const SMR_ARR_JUDGE: u8 = 7;
-const SMR_JUDGE_ERR: u8 = 7;
+const SMR_OBJ_JUDGE: u8 = 5;
+const SMR_ARR_JUDGE: u8 = 6;
+const SMR_OP_JUDGE: u8 = 7;
+const SMR_JUDGE_ERR: u8 = 8;
 pub const SMR_JUDGE_INITIAL: u8 = SMR_STR_JUDGE;
+// nest expr
+pub const SMR_NEST_EXPR_PARSE: u8 = 10;
 // string token
 const SMR_STR_PROCESS: u8 = 11;
 const SMR_STR_TRANSLATE: u8 = 12;
@@ -42,7 +47,6 @@ const SMR_STR_UNI_TYPE_CHECK: u8 = 14;
 const SMR_STR_UNICODE_NORMAL: u8 = 15;
 const SMR_STR_UNICODE_AWARE: u8 = 16;
 const SMR_TEM_STR_PROCESS: u8 = 18;
-const SMR_TEM_STR_EXPR: u8 = 19;
 // number token
 const SMR_NUM_PROCESS: u8 = 21;
 const SMR_NUM_ZERO_BEGIN: u8 = 22;
@@ -53,14 +57,15 @@ const SMR_NUM_RADIX: u8 = 25;
 const SMR_SPACE_PROCESS: u8 = 31;
 // identifier token
 const SMR_IDENT_PROCESS: u8 = 41;
-// operator token
-const SMR_OP_PROCESS: u8 = 51;
 // object token
-const SMR_OBJ_WAIT_KEY: u8 = 61;
-const SMR_OBJ_KEY: u8 = 62;
-const SMR_OBJ_WAIT_VALUE: u8 = 63;
-
-
+const SMR_OBJ_WAIT_KEY: u8 = 51;
+const SMR_OBJ_KEY_END: u8 = 52;
+const SMR_OBJ_KEY_COLON: u8 = 53;
+const SMR_OBJ_VALUE_END: u8 = 54;
+// array token
+const SMR_ARR_END: u8 = 61;
+// operator token
+const SMR_OP_PROCESS: u8 = 71;
 // mark bytes
 #[derive(Clone, Copy, IntoPrimitive, TryFromPrimitive)]
 #[repr(u8)]
@@ -213,6 +218,46 @@ lazy_static! {
         expr.process_handle(code, token)
       }
     }));
+    // object
+    handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
+      if expr.cur_byte == b'{' {
+        if !expr.after_operand{
+          // set new object token
+          expr.set_new_token(token, Box::new(ObjectToken{
+            start_idx: expr.cur_idx,
+            ..Default::default()
+          }))?;
+          expr.smr_idx = SMR_OBJ_WAIT_KEY;
+          Ok(())
+        } else {
+          Err(ExprParseError::UnexpectedToken("{".to_string()).into())
+        }
+      } else {
+        // try next handle
+        expr.smr_idx += 1;
+        expr.process_handle(code, token)
+      }
+    }));
+     /* array */
+     handles.insert(SMR_ARR_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      // check if array start '['
+      // if after an operand, '[' should take as member visitor
+      if !expr.after_operand && expr.cur_byte == b'['  {
+        // set new array token
+        expr.set_new_token(token, Box::new(ArrayToken{
+          start_idx: expr.cur_idx,
+          ..Default::default()
+        }))?;
+        // parse items
+        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
+        // return
+        Ok(())
+      } else {
+        // try next handle
+        expr.smr_idx += 1;
+        expr.process_handle(code, token)
+      }
+    }));
     // judge if is operator
     handles.insert(SMR_OP_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
       // operators
@@ -268,21 +313,6 @@ lazy_static! {
             expr.process_handle(code, token)
           }
         }
-      }
-    }));
-    // object
-    handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
-      if expr.cur_byte == b'{' {
-        // set new token
-        expr.set_new_token(token, Box::new(ObjectToken{
-          start_idx: expr.cur_idx,
-          ..Default::default()
-        }))?;
-        Ok(())
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
       }
     }));
     // error
@@ -462,9 +492,7 @@ lazy_static! {
             // add content
             expr.add_content_to_token(code, token, expr.mark_idx, cache_idx, None)?;
             // set nest expr
-            let nest_expr = Expr::new();
-            expr.nest_expr = Some((Box::new(nest_expr), Box::<SpacesToken<'_>>::default() as Token<'_>));
-            expr.smr_idx = SMR_TEM_STR_EXPR;
+            expr.set_nest_expr(&TEMP_STR_END_BYTES, SMR_TEM_STR_PROCESS);
           }
           expr.cache_idx = None;
         }
@@ -472,24 +500,37 @@ lazy_static! {
       Ok(())
     }));
     // template string expression
-    handles.insert(SMR_TEM_STR_EXPR, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      if let Some((nest_expr, nest_token)) = &mut expr.nest_expr{
-        nest_expr.cur_idx = expr.cur_idx;
-        nest_expr.cur_byte = expr.cur_byte;
+    handles.insert(SMR_NEST_EXPR_PARSE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      if let Some((nest_expr, nest_token)) = &mut expr.nest_expr {
+        let cur_idx = expr.cur_idx;
+        let cur_byte = expr.cur_byte;
+        nest_expr.cur_idx = cur_idx;
+        nest_expr.cur_byte = cur_byte;
         if let Err(err) = nest_expr.process_handle(code, nest_token){
-          // the error must be unkown token error and the byte must be '}'
-          if expr.cur_byte != b'}' || nest_expr.smr_idx != SMR_JUDGE_ERR {
+          // if byte is '}', then the error must be the last judge step SMR_JUDGE_ERR
+          // otherwise if the byte is ',' or ':' or ']', all or them are operator, then the error is SMR_OP_JUDGE
+          let last_smr_index = if expr.cur_byte == b'}' { SMR_JUDGE_ERR } else { SMR_OP_JUDGE };
+          if !expr.nest_expr_end_bytes.contains(&expr.cur_byte) || nest_expr.smr_idx != last_smr_index {
             return Err(err);
           }
           nest_expr.smr_idx = SMR_JUDGE_INITIAL;
           // check if the end of the template string literal
           nest_expr.end(code, nest_token)?;
           // set the expr in template string
-          let cur_expr = std::mem::take(&mut expr.nest_expr).unwrap().0.typed()?;
-          token.add_content(LexicalContent::Expression(cur_expr), None)?;
-          // continue the template string parsing
-          expr.smr_idx = SMR_TEM_STR_PROCESS;
-          expr.mark_idx = expr.cur_idx + 1;
+          let cur_expr = expr.pop_nest_expr()?;
+          let next_idx = cur_idx + 1;
+          // set end of the expr if meet the end symbol
+          if let Some(end_byte) = token.end_symbol(){
+            if end_byte == cur_byte {
+              token.set_end(next_idx);
+            }
+          }
+          // add content
+          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte))?;
+          // continue the expr parsing
+          expr.smr_idx = expr.smr_cache_idx;
+          expr.mark_idx = next_idx;
+          expr.mark_byte = cur_byte;
         }
         // return
         return Ok(());
@@ -620,7 +661,7 @@ lazy_static! {
         Ok(())
       } else {
         // return error when not digit
-        Err(ExprParseError::UnrecognizedToken(String::from("")).into())
+        Err(ExprParseError::UnrecognizedToken(String::from("number")).into())
       }
     }));
     handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -647,7 +688,7 @@ lazy_static! {
           // return
           return Ok(());
         }
-        Err(ExprParseError::UnrecognizedToken(String::from("")).into())
+        Err(ExprParseError::UnrecognizedToken(String::from("exponention")).into())
       }
     }));
     handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -708,6 +749,91 @@ lazy_static! {
         expr.process_handle(code, token)
       }
     }));
+     /* object */
+     handles.insert(SMR_OBJ_WAIT_KEY, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      // object key
+      let cur_byte = expr.cur_byte;
+      if cur_byte == b'}' {
+        // end of the object
+        token.set_end(expr.cur_idx + 1);
+        expr.smr_idx = SMR_JUDGE_INITIAL;
+        Ok(())
+      } else if cur_byte.is_ascii_whitespace() {
+        Ok(())
+      } else {
+        expr.mark_idx = expr.cur_idx;
+        // set nest expr
+        let smr_cache_idx = SMR_OBJ_KEY_END;
+        if cur_byte == b'['{
+          // dynamic key
+          expr.set_nest_expr(&OBJECT_DYNKEY_END_BYTES, smr_cache_idx);
+          Ok(())
+        } else {
+          // static key
+          expr.set_nest_expr(&OBJECT_STATIC_END_BYTES, smr_cache_idx);
+          expr.process_handle(code, token)
+        }
+      }
+    }));
+    handles.insert(SMR_OBJ_KEY_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      // object key end
+      let mark_byte = expr.mark_byte;
+      if mark_byte == b']'{
+        expr.smr_idx = SMR_OBJ_KEY_COLON;
+      } else if mark_byte == b','{
+        expr.smr_idx = SMR_OBJ_WAIT_KEY;
+      } else if mark_byte == b'}' {
+        expr.smr_idx = SMR_JUDGE_INITIAL;
+      } else if mark_byte == b':'{
+        // object value
+        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
+      } else {
+        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+      }
+      expr.process_handle(code, token)
+    }));
+    handles.insert(SMR_OBJ_KEY_COLON, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
+      // object dynamic key end
+      let cur_byte = expr.cur_byte;
+      if cur_byte == b':'{
+        // the key is end
+        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
+        // start the value parse
+        return Ok(());
+      }
+      if cur_byte.is_ascii_whitespace(){
+        // ignore whitespaces
+        return Ok(())
+      }
+      Err(ExprParseError::InvalidObjectKey.into())
+    }));
+    handles.insert(SMR_OBJ_VALUE_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      // object value end
+      let mark_byte = expr.mark_byte;
+      if mark_byte == b','{
+        expr.smr_idx = SMR_OBJ_WAIT_KEY;
+      } else if mark_byte == b'}' {
+        // jump initial
+        expr.smr_idx = SMR_JUDGE_INITIAL;
+      } else {
+        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+      }
+      expr.process_handle(code, token)
+    }));
+    /* array */
+    handles.insert(SMR_ARR_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      let mark_byte = expr.mark_byte;
+      if mark_byte == b',' {
+        // array item end
+        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
+      } else if mark_byte == b']' {
+        // back to the initial
+        expr.smr_idx = SMR_JUDGE_INITIAL;
+      } else {
+        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+      }
+      expr.process_handle(code, token)
+    }));
     /* operator */
     handles.insert(SMR_OP_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       let op_idx = expr.cache_idx.expect("operator index must exist");
@@ -755,6 +881,7 @@ lazy_static! {
       expr.smr_idx = SMR_JUDGE_INITIAL;
       expr.process_handle(code, token)
     }));
+
     /* return */
     handles
   };
