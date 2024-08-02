@@ -16,7 +16,7 @@ use crate::{
   types::{Byte, GenResult},
   utils::{detect_if_endblock, find_bytes_pos_in},
   value::ContextValueExecutor,
-  ROF_CONFIG,
+  RofOptions,
 };
 
 pub mod node;
@@ -107,8 +107,7 @@ impl IncludeChains {
  */
 #[derive(Debug, Default)]
 pub struct Template<'s> {
-  pub pathbuf: PathBuf,
-  pub include_pathbuf: Vec<PathBuf>,
+  pub path: PathBuf,
   pub blocks: Vec<Block<'s>>,
   pub(crate) block_chains: Vec<Block<'s>>,
 }
@@ -270,13 +269,15 @@ impl<'s> Template<'s> {
   }
 }
 
-impl<'s> TryFrom<&'s [u8]> for Template<'s> {
+impl<'s> TryFrom<(&'s [u8], RofOptions)> for Template<'s> {
   type Error = Error;
-  fn try_from(code: &'s [u8]) -> Result<Self, Self::Error> {
-    let config = ROF_CONFIG.lock().unwrap();
-    let mut template = Template::default();
-    let ld = config.left_delimiter.as_ref().unwrap().as_bytes();
-    let rd = config.right_delimiter.as_ref().unwrap().as_bytes();
+  fn try_from((code, options): (&'s [u8], RofOptions)) -> Result<Self, Self::Error> {
+    let mut template = Template {
+      path: options.template_dir.unwrap(),
+      ..Default::default()
+    };
+    let ld = options.left_delimiter.as_ref().unwrap().as_bytes();
+    let rd = options.right_delimiter.as_ref().unwrap().as_bytes();
     let ld_len = ld.len();
     let rd_len = rd.len();
     let mut start_index = 0;
@@ -422,14 +423,14 @@ impl<'s> TryFrom<&'s [u8]> for Template<'s> {
                   break;
                 }
                 Err(e) => {
-                  if expr.is_in_string {
+                  if expr.is_wait_end {
                     if let Some(next_rd_idx) = find_bytes_pos_in(left_code, rd) {
                       let bt_rd_size = rd_len + next_rd_idx;
                       rd_idx += bt_rd_size;
                       left_code = &left_code[bt_rd_size..];
                       seg = &next_code[..rd_idx];
                       // reset expr status
-                      expr.is_in_string = false;
+                      expr.is_wait_end = false;
                       continue;
                     }
                   }

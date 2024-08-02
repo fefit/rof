@@ -29,13 +29,19 @@ pub enum ExprParseError {
   #[error("invalid object value")]
   InvalidObjectValue,
   #[error("invalid object key")]
-  InvalidObjectKey
+  InvalidObjectKey,
+  #[error("")]
+  UnexpectedFuncParameters,
 }
 
 #[derive(Error, Debug)]
 pub enum ExprExecError {
   #[error("{0} is not a function")]
   NotFunction(String),
+  #[error("")]
+  FuncParameterNotIdent,
+  #[error("")]
+  ArrayMethodNonFuncArg
 }
 
 #[derive(Debug, Error)]

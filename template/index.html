@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test the rof template</title>
+  </head>
+  <body>
+    <header>
+      {%include("inc/header.html", { title: "title from index.html" })%}
+    </header>
+    <body>
+      {%list = ["hello", "rof"]%} {%for(item in list)%} {%item%} {%/for%}
+    </body>
+  </body>
+</html>

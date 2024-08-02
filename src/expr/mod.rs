@@ -131,7 +131,7 @@ pub struct Expr<'s> {
   pub must_for_in: bool,
   pub must_arrow_fn: bool,
   pub after_operand: bool,
-  pub is_in_string: bool,
+  pub is_wait_end: bool,
   pub smr_idx: u8,
   pub smr_cache_idx: u8,
   pub stat: u8,
@@ -161,7 +161,7 @@ impl<'s> Expr<'s> {
       must_for_in: false,
       must_arrow_fn: false,
       after_operand: false,
-      is_in_string: false,
+      is_wait_end: false,
       stat: 0,
       cur_idx: 0,
       mark_idx: 0,
@@ -633,6 +633,7 @@ impl<'s> Expr<'s> {
                 args.reverse();
                 self.queue.push(TypedExpr::Fn(FunctionCall {
                   optional: op_token.flag,
+                  anonymous: false,
                   name: Box::new(typed_expr),
                   args,
                 }));
@@ -749,6 +750,37 @@ impl<'s> Expr<'s> {
                     left: Box::new(left_expr),
                     right: Box::new(right_expr),
                   })
+                } else if matches!(op_type, OperatorType::Arrow) {
+                  // arrow function
+                  let start_idx = left_expr.start_index();
+                  let mut params = match left_expr {
+                    TypedExpr::Groups(group_expr) => {
+                      let mut cur_params = vec![];
+                      for group in group_expr.groups {
+                        if let TypedExpr::Ident(_) = group {
+                          cur_params.push(group);
+                        } else {
+                          return Err(ExprParseError::UnexpectedFuncParameters.into());
+                        }
+                      }
+                      cur_params
+                    }
+                    TypedExpr::Ident(_) => {
+                      vec![left_expr]
+                    }
+                    _ => return Err(ExprParseError::UnexpectedOperator("=>".to_string()).into()),
+                  };
+                  params.push(right_expr);
+                  TypedExpr::Fn(FunctionCall {
+                    anonymous: true,
+                    optional: false,
+                    name: Box::new(TypedExpr::Keyword(Keyword {
+                      r#type: KeywordType::Undefined,
+                      start_idx,
+                      end_idx: start_idx,
+                    })),
+                    args: params,
+                  })
                 } else {
                   let is_optional_chaining = matches!(op_type, OperatorType::OptionalChaining);
                   if is_optional_chaining || matches!(op_type, OperatorType::MemberAccess) {
@@ -811,7 +843,7 @@ impl<'s> Expr<'s> {
     // if last token has an end symbol(string/template string)
     // but it's not end, the token is unclosed
     if token.end_symbol().is_some() && !token.is_end() {
-      self.is_in_string = matches!(token.r#type(), TokenType::String);
+      self.is_wait_end = true;
       return Err(ExprParseError::UnclosedToken(format!("{:?}", token)).into());
     }
     self.cur_idx += 1;

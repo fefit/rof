@@ -50,6 +50,12 @@ impl<T: Into<Value>> From<T> for RofValue {
   }
 }
 
+impl From<Vec<RofValue>> for RofValue {
+  fn from(arr: Vec<RofValue>) -> Self {
+    RofValue::from(Value::Array(arr))
+  }
+}
+
 pub fn str_to_number_value(cur_str: &str) -> RofValue {
   if cur_str.is_empty() {
     0.into()

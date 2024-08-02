@@ -36,7 +36,8 @@ fn main() -> GenResult<()> {
   // println!("{:?}", executor(&mut ctx));
   // println!("最终的ctx==>{:?}", ctx);
   let start_time = Instant::now();
-  let template = Rof::parse_code(r##"{%a => a.item%}"##)?;
+  let rof = Rof::new(Default::default());
+
   let mut ctx = Context::default();
   let mut data = BTreeMap::new();
   let mut list = BTreeMap::new();
@@ -47,7 +48,7 @@ fn main() -> GenResult<()> {
   data.insert(String::from("b"), RofValue::from(2));
   data.insert(String::from("list"), Value::Object(list).into());
   ctx.set_data(Value::Object(data).into());
-  let result = template.render(&mut ctx)?;
+  let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}微妙", start_time.elapsed().as_micros());
   println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())

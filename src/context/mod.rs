@@ -2,12 +2,15 @@ use std::{
   cell::{Ref, RefCell},
   collections::HashMap,
   ops::Deref,
+  path::PathBuf,
   rc::Rc,
 };
 
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
+  tmpl::Template,
   value::{RofValue, Value},
+  RofOptions,
 };
 pub mod scope;
 #[derive(Debug)]
@@ -15,6 +18,7 @@ pub struct Context {
   pub data: RofValue,
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
+  pub(crate) rof_options: RofOptions,
 }
 
 impl Default for Context {
@@ -29,6 +33,7 @@ impl Context {
       data: RofValue::from(Value::Undefined),
       pipe: RofValue::from(Value::Undefined),
       scopes: vec![HashMap::new()],
+      rof_options: Default::default(),
     }
   }
   pub fn set_data(&mut self, data: RofValue) {
@@ -52,8 +57,8 @@ impl Context {
     // if not found in user defined data
     // check if global function
     if data.is_none() {
-      if let Some(func) = ROF_GLOBAL_FUNCS.get(name) {
-        return Some(RofValue::from(func.clone()));
+      if let Some(func) = ROF_GLOBAL_FUNCS.with(|fns| fns.get(name).cloned()) {
+        return Some(RofValue::from(func));
       }
     }
     data
@@ -70,5 +75,13 @@ impl Context {
   pub fn set(&mut self, name: &str, value: RofValue) {
     let last_scope = self.scopes.last_mut().expect("the root scope must exist");
     last_scope.insert(String::from(name), value);
+  }
+  //
+  pub(crate) fn set_rof_options(&mut self, rof_options: RofOptions) {
+    self.rof_options = rof_options;
+  }
+  // get template dir
+  pub(crate) fn get_rof_options(&mut self) -> &RofOptions {
+    &self.rof_options
   }
 }

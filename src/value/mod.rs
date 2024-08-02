@@ -12,7 +12,7 @@ use std::{
 use crate::{
   context::Context,
   expr::typed::{Keyword, KeywordType, TypedExpr},
-  func::string::STRING_PROTO_FUNCS,
+  func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
 };
 
 pub mod impls;
@@ -52,7 +52,7 @@ impl Value {
   }
 }
 
-pub type FuncHandle = Arc<dyn Fn(&Option<RofValue>, Vec<RofValue>) -> RofValue + Send + Sync>;
+pub type FuncHandle = Rc<dyn Fn(&Option<RofValue>, Vec<RofValue>, &mut Context) -> RofValue>;
 #[derive(Clone)]
 pub struct Function {
   pub this: Option<RofValue>,
@@ -66,9 +66,9 @@ impl Debug for Function {
 }
 
 impl Function {
-  pub fn exec(&self, args: Vec<RofValue>) -> RofValue {
+  pub fn exec(&self, args: Vec<RofValue>, ctx: &mut Context) -> RofValue {
     let handle = &self.handle;
-    handle(&self.this, args)
+    handle(&self.this, args, ctx)
   }
 }
 
@@ -84,6 +84,18 @@ pub fn extract_this_string(this: &Option<RofValue>) -> Ref<String> {
         return str;
       }
       panic!("");
+    });
+  }
+  panic!("can't call prototype method");
+}
+
+pub fn extract_this_array(this: &Option<RofValue>) -> Ref<Vec<RofValue>> {
+  if let Some(this_value) = this {
+    return Ref::map(this_value.borrow(), |v| {
+      if let Value::Array(arr) = v {
+        return arr;
+      }
+      panic!("call an array prototype method with a non array value");
     });
   }
   panic!("can't call prototype method");
@@ -127,6 +139,12 @@ impl RofValue {
       Value::Array(_) | Value::Object(_) | Value::String(_)
     )
   }
+  pub fn is_array(&self) -> bool {
+    matches!(self.borrow().deref(), Value::Array(_))
+  }
+  pub fn is_fn(&self) -> bool {
+    matches!(self.borrow().deref(), Value::Function(_))
+  }
   // as methods
   pub fn as_fn(&self) -> Option<Ref<Function>> {
     Ref::filter_map(self.borrow(), |value| {
@@ -164,6 +182,24 @@ impl RofValue {
             None
           }
         }
+        Value::String(name) => {
+          // static attributes
+          if name == "length" {
+            return Some(arr.len().into());
+          }
+          // prototype methods
+          if let Some(proto_handle) = ARRAY_PROTO_FUNCS.with(|fns| fns.get(name.as_str()).cloned())
+          {
+            return Some(
+              Value::Function(Function {
+                this: Some(self.clone()),
+                handle: proto_handle,
+              })
+              .into(),
+            );
+          }
+          None
+        }
         _ => None,
       },
       Value::String(str) => match key.borrow().deref() {
@@ -174,11 +210,12 @@ impl RofValue {
             return Some(Value::from(len).into());
           }
           // prototype methods
-          if let Some(proto_handle) = STRING_PROTO_FUNCS.get(name.as_str()) {
+          if let Some(proto_handle) = STRING_PROTO_FUNCS.with(|fns| fns.get(name.as_str()).cloned())
+          {
             return Some(
               Value::Function(Function {
                 this: Some(self.clone()),
-                handle: proto_handle.clone(),
+                handle: proto_handle,
               })
               .into(),
             );
@@ -246,26 +283,20 @@ impl<'a> IntoIterator for &'a RofValue {
 
 pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut Context) -> RofValue>;
 // dynamic value
-pub struct ContextValueExecutor {
-  handle: ExecutorHandle,
-}
-
-impl Deref for ContextValueExecutor {
-  type Target = ExecutorHandle;
-  fn deref(&self) -> &Self::Target {
-    &self.handle
-  }
-}
-
-impl DerefMut for ContextValueExecutor {
-  fn deref_mut(&mut self) -> &mut Self::Target {
-    &mut self.handle
-  }
+pub enum ContextValueExecutor {
+  Raw(RofValue),
+  Dynamic(ExecutorHandle),
 }
 
 impl From<ExecutorHandle> for ContextValueExecutor {
   fn from(handle: ExecutorHandle) -> Self {
-    ContextValueExecutor { handle }
+    Self::Dynamic(handle)
+  }
+}
+
+impl From<RofValue> for ContextValueExecutor {
+  fn from(value: RofValue) -> Self {
+    Self::Raw(value)
   }
 }
 
@@ -277,8 +308,15 @@ impl Debug for ContextValueExecutor {
 
 impl Default for ContextValueExecutor {
   fn default() -> Self {
-    ContextValueExecutor {
-      handle: Box::new(|_: &mut Context| RofValue::from(Value::Undefined)),
+    ContextValueExecutor::Raw(RofValue::from(Value::Undefined))
+  }
+}
+
+impl ContextValueExecutor {
+  pub(crate) fn exec(&self, ctx: &mut Context) -> RofValue {
+    match self {
+      Self::Raw(value) => value.clone(),
+      Self::Dynamic(handle) => handle(ctx),
     }
   }
 }

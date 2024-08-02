@@ -1,23 +1,23 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 use lazy_static::lazy_static;
 
 use crate::value::{extract_this_string, FuncHandle, RofValue, Value};
 
-lazy_static! {
-  pub static ref STRING_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
+thread_local! {
+  pub static STRING_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // slice method
     fns.insert(
       "slice",
-      Arc::new(|this: &Option<RofValue>, args: Vec<RofValue>| {
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| {
         Value::from("great").into()
       }),
     );
     // includes method
     fns.insert(
       "includes",
-      Arc::new(|this: &Option<RofValue>, args: Vec<RofValue>| {
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| {
         let dst = extract_this_string(this);
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {

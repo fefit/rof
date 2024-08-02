@@ -75,11 +75,6 @@ impl<'s> From<(LoopKeyword, usize)> for Keyword<'s> {
   }
 }
 
-#[derive(Debug)]
-pub struct Include<'s> {
-  pub template: Rc<Template<'s>>,
-  pub next_node: Option<Box<Block<'s>>>,
-}
 /**
  * Code segment
  */
@@ -88,7 +83,6 @@ pub enum Block<'s> {
   Text(Text<'s>),
   Assign(Assign<'s>),
   Output(Output<'s>),
-  Include(Include<'s>),
   IfElseBlock(IfElseBlock<'s>),
   ForInBlock(ForInBlock<'s>),
   Keyword(Keyword<'s>),
@@ -172,22 +166,6 @@ impl<'s> Block<'s> {
         next_node: tran_option_block_into_owned(output.next_node),
         ..output
       }),
-      Block::Include(include) => {
-        let owned_sub_template =
-          if let Some(cur_template) = get_cached_template(&include.template.pathbuf) {
-            cur_template
-          } else if let Ok(cur_template) = Rc::try_unwrap(include.template) {
-            let cur_template = Rc::new(cur_template.into_owned());
-            set_cached_template(cur_template.pathbuf.clone(), cur_template.clone());
-            cur_template
-          } else {
-            panic!("get include template error")
-          };
-        Block::Include(Include {
-          template: owned_sub_template,
-          next_node: tran_option_block_into_owned(include.next_node),
-        })
-      }
       Block::ForInBlock(for_block) => Block::ForInBlock(ForInBlock {
         first_node: tran_option_block_into_owned(for_block.first_node),
         next_node: tran_option_block_into_owned(for_block.next_node),
@@ -227,7 +205,6 @@ impl<'s> Block<'s> {
       Block::Text(text) => get_linked_next_node(&mut text.next_node),
       Block::Assign(assign) => get_linked_next_node(&mut assign.next_node),
       Block::Output(output) => get_linked_next_node(&mut output.next_node),
-      Block::Include(include) => get_linked_next_node(&mut include.next_node),
       Block::Keyword(keyword) => get_linked_next_node(&mut keyword.next_node),
     }
   }
@@ -242,29 +219,26 @@ impl<'s> Block<'s> {
       }
       Block::Assign(assign) => {
         // set scope value
-        let handle = &assign.executor;
-        handle(ctx);
+        let executor = &assign.executor;
+        executor.exec(ctx);
         // set new variable
         if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, result)?;
         }
       }
       Block::Output(output) => {
-        let handle = &output.executor;
-        let value = handle(ctx).to_string();
+        let executor = &output.executor;
+        let value = executor.exec(ctx).to_string();
         result.extend_from_slice(value.as_bytes());
         if let Some(next_node) = &output.next_node {
           next_node.render_block(ctx, result)?;
         }
       }
-      Block::Include(include) => {
-        include.template.render_to(ctx, result)?;
-      }
       Block::IfElseBlock(ifelse_block) => {
         // add scope first
         ctx.push_scope();
-        let handle = &ifelse_block.executor;
-        if handle(ctx).is_true() {
+        let executor = &ifelse_block.executor;
+        if executor.exec(ctx).is_true() {
           // render child nodes
           if let Some(first_node) = &ifelse_block.first_node {
             first_node.render_block(ctx, result)?;
@@ -293,8 +267,8 @@ impl<'s> Block<'s> {
         // add scope
         ctx.push_scope();
         // get for args
-        let handle = &for_block.executor;
-        let args = handle(ctx);
+        let executor = &for_block.executor;
+        let args = executor.exec(ctx);
         // loop
         let data = match args.borrow().deref() {
           Value::Array(for_arr) => {
