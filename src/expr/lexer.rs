@@ -11,7 +11,6 @@ use crate::{
   expr::{
     op::{find_operator_index, Operator, OPERATORS},
     token::{ArrayToken, LexicalContent, ObjectToken, TemplateStringToken},
-    ExprOptions,
   },
   types::{Byte, GenResult},
   utils::{is_identifier, is_identifier_beginning},

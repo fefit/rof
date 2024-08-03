@@ -1,25 +1,22 @@
 use core::f64;
 use std::{
   cell::RefCell,
-  cmp::Ordering,
   fmt::Display,
   ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
   rc::Rc,
-  sync::{Arc, Mutex},
 };
 
 use super::{RofValue, Value};
 
-// to string
-impl ToString for RofValue {
-  fn to_string(&self) -> String {
-    match self.borrow().deref() {
+impl Display for RofValue {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let display_string = match self.borrow().deref() {
       Value::Undefined => String::from("undefined"),
       Value::Null => String::from("null"),
       Value::Bool(bl) => bl.to_string(),
       Value::Int(num) => num.to_string(),
       Value::Float(num) => num.to_string(),
-      Value::String(str) => str.clone(),
+      Value::String(str) => str.to_string(),
       Value::Array(arr) => {
         let total = arr.len();
         if total == 0 {
@@ -36,9 +33,10 @@ impl ToString for RofValue {
         }
       }
       Value::Object(_) => String::from("[object Object]"),
-      Value::Keyword(_) => panic!("unexpected keyword token"),
       Value::Function(_) => String::from("function(){ [native code] }"),
-    }
+      Value::Keyword(_) => panic!("unexpected keyword token"),
+    };
+    write!(f, "{}", display_string)
   }
 }
 
@@ -103,7 +101,7 @@ impl ToNumber for RofValue {
       Value::Null => 0.into(),
       Value::Bool(bl) => (if *bl { 1 } else { 0 }).into(),
       Value::String(cur_str) => str_to_number_value(cur_str),
-      Value::Keyword(kw) => panic!("unexpected keyword token"),
+      Value::Keyword(kw) => panic!("unexpected keyword token:{:?}", kw),
       _ => str_to_number_value(&self.to_string()),
     }
   }
@@ -250,7 +248,7 @@ impl Add for RofValue {
     match (self.borrow().deref(), rhs.borrow().deref()) {
       (Value::String(a), Value::String(b)) => {
         let mut a = a.clone();
-        a.push_str(&b);
+        a.push_str(b);
         a.into()
       }
       (Value::String(a), _) => {

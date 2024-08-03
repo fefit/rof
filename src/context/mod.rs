@@ -1,14 +1,8 @@
-use std::{
-  cell::{Ref, RefCell},
-  collections::HashMap,
-  ops::Deref,
-  path::PathBuf,
-  rc::Rc,
-};
+use std::{collections::HashMap, ops::Deref};
 
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
-  tmpl::Template,
+  types::Byte,
   value::{RofValue, Value},
   RofOptions,
 };
@@ -19,6 +13,7 @@ pub struct Context {
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
   pub(crate) rof_options: RofOptions,
+  pub(crate) include_data: Vec<Byte>,
 }
 
 impl Default for Context {
@@ -34,6 +29,7 @@ impl Context {
       pipe: RofValue::from(Value::Undefined),
       scopes: vec![HashMap::new()],
       rof_options: Default::default(),
+      include_data: vec![],
     }
   }
   pub fn set_data(&mut self, data: RofValue) {
@@ -76,12 +72,19 @@ impl Context {
     let last_scope = self.scopes.last_mut().expect("the root scope must exist");
     last_scope.insert(String::from(name), value);
   }
-  //
+  // set rof options
   pub(crate) fn set_rof_options(&mut self, rof_options: RofOptions) {
     self.rof_options = rof_options;
   }
-  // get template dir
+  // get rof options
   pub(crate) fn get_rof_options(&mut self) -> &RofOptions {
     &self.rof_options
+  }
+  // include data
+  pub(crate) fn set_include_data(&mut self, include_data: Vec<Byte>) {
+    self.include_data = include_data;
+  }
+  pub(crate) fn get_include_data(&mut self) -> Vec<Byte> {
+    std::mem::take(&mut self.include_data)
   }
 }

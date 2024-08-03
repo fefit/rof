@@ -228,8 +228,12 @@ impl<'s> Block<'s> {
       }
       Block::Output(output) => {
         let executor = &output.executor;
-        let value = executor.exec(ctx).to_string();
-        result.extend_from_slice(value.as_bytes());
+        let value = executor.exec(ctx);
+        if output.is_include {
+          result.extend(ctx.get_include_data());
+        } else {
+          result.extend_from_slice(&value.borrow().deref().as_bytes());
+        }
         if let Some(next_node) = &output.next_node {
           next_node.render_block(ctx, result)?;
         }
@@ -366,6 +370,7 @@ pub struct Assign<'s> {
  */
 #[derive(Debug, Default)]
 pub struct Output<'s> {
+  pub is_include: bool,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
 }

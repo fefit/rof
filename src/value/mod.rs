@@ -1,5 +1,6 @@
 use core::f64;
 use std::{
+  borrow::Cow,
   cell::{Ref, RefCell, RefMut},
   collections::{btree_map, hash_map, BTreeMap, HashMap},
   fmt::Debug,
@@ -10,9 +11,14 @@ use std::{
 };
 
 use crate::{
+  constants::{
+    FALSE_BYTES, FUNCTION_TOSTRING_BYTES, GLOBAL_EMPTY_BYTES, NULL_BYTES, OBJECT_TOSTRING_BYTES,
+    TRUE_BYTES, UNDEFINED_BYTES,
+  },
   context::Context,
   expr::typed::{Keyword, KeywordType, TypedExpr},
   func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
+  types::Byte,
 };
 
 pub mod impls;
@@ -48,6 +54,34 @@ impl Value {
       Value::Float(num) => Some(*num),
       Value::Int(num) => Some(*num as f64),
       _ => None,
+    }
+  }
+  pub fn as_bytes(&self) -> Cow<'_, [u8]> {
+    match self {
+      Value::Undefined => Cow::Borrowed(UNDEFINED_BYTES),
+      Value::Null => Cow::Borrowed(NULL_BYTES),
+      Value::Bool(bl) => Cow::Borrowed(if *bl { TRUE_BYTES } else { FALSE_BYTES }),
+      Value::Int(num) => Cow::Owned(num.to_string().as_bytes().to_vec()),
+      Value::Float(num) => Cow::Owned(num.to_string().as_bytes().to_vec()),
+      Value::String(str) => Cow::Borrowed(str.as_bytes()),
+      Value::Array(arr) => {
+        let total = arr.len();
+        if total == 0 {
+          Cow::Borrowed(&GLOBAL_EMPTY_BYTES)
+        } else {
+          let mut bytes = arr[0].borrow().deref().as_bytes().to_vec();
+          if total > 1 {
+            for item in &arr[1..] {
+              bytes.push(b',');
+              bytes.extend_from_slice(&item.borrow().deref().as_bytes());
+            }
+          }
+          Cow::Owned(bytes)
+        }
+      }
+      Value::Object(_) => Cow::Borrowed(OBJECT_TOSTRING_BYTES),
+      Value::Function(_) => Cow::Borrowed(FUNCTION_TOSTRING_BYTES),
+      Value::Keyword(_) => panic!("unexpected keyword token"),
     }
   }
 }

@@ -1,26 +1,34 @@
-use std::{borrow::Cow, collections::HashMap, path::PathBuf};
-
-use anyhow::Error;
-use node::{
-  Assign, Block, EndBlock, ForInBlock, IfElseBlock, IfElseType, Keyword as KeywordNode,
-  LoopKeyword, Output, Text,
-};
-
 use crate::{
   context::Context,
   error::TemplateError,
   expr::{
-    typed::{BooleanLiteral, Keyword, KeywordType, TypedExpr},
+    typed::{Keyword, KeywordType, TypedExpr},
     Expr,
   },
-  types::{Byte, GenResult},
+  types::GenResult,
   utils::{detect_if_endblock, find_bytes_pos_in},
-  value::ContextValueExecutor,
   RofOptions,
 };
+use anyhow::Error;
+use lazy_static::lazy_static;
+use node::{
+  Assign, Block, EndBlock, ForInBlock, IfElseBlock, IfElseType, Keyword as KeywordNode,
+  LoopKeyword, Output, Text,
+};
+use std::{borrow::Cow, collections::HashMap, path::PathBuf, sync::Mutex};
+
+lazy_static! {
+  pub static ref ROF_INCLUDE_CHAINS: Mutex<IncludeChains> = Mutex::new(IncludeChains::default());
+}
 
 pub mod node;
 
+pub fn set_include_chain(cur_path: &PathBuf, inc_path: &PathBuf) -> GenResult<()> {
+  let mut include_chains = ROF_INCLUDE_CHAINS.lock().unwrap();
+  include_chains.add_include(cur_path, inc_path)
+}
+
+#[derive(Debug, Default)]
 pub struct IncludeChains {
   ids: HashMap<u32, PathBuf>,
   deps: HashMap<u32, Vec<u32>>,
@@ -354,60 +362,57 @@ impl<'s> TryFrom<(&'s [u8], RofOptions)> for Template<'s> {
                       }
                       _ => {
                         template.set_output_block(Output {
+                          is_include: false,
                           executor: typed_expr.try_into()?,
                           next_node: None,
                         })?;
                       }
                     },
                     TypedExpr::Fn(func) => {
-                      if matches!(
-                        func.name.as_ref(),
-                        TypedExpr::Keyword(Keyword {
-                          r#type: KeywordType::If,
-                          ..
-                        })
-                      ) {
-                        template.set_if_block(IfElseBlock {
-                          is_end: false,
-                          start_idx: typed_expr.start_index(),
-                          executor: typed_expr.try_into()?,
-                          r#type: IfElseType::If,
-                          next_node: None,
-                          first_node: None,
-                          feature_node: None,
-                        })?;
-                      } else if matches!(
-                        func.name.as_ref(),
-                        TypedExpr::Keyword(Keyword {
-                          r#type: KeywordType::Elseif,
-                          ..
-                        })
-                      ) {
-                        template.set_elif_block(IfElseBlock {
-                          is_end: false,
-                          start_idx: typed_expr.start_index(),
-                          executor: typed_expr.try_into()?,
-                          r#type: IfElseType::Elseif,
-                          next_node: None,
-                          first_node: None,
-                          feature_node: None,
-                        })?;
-                      } else if matches!(
-                        func.name.as_ref(),
-                        TypedExpr::Keyword(Keyword {
-                          r#type: KeywordType::For,
-                          ..
-                        })
-                      ) {
-                        template.set_for_block(ForInBlock {
-                          is_end: false,
-                          start_idx: typed_expr.start_index(),
-                          executor: typed_expr.try_into()?,
-                          first_node: None,
-                          next_node: None,
-                        })?;
+                      if let TypedExpr::Keyword(Keyword { r#type: kt, .. }) = func.name.as_ref() {
+                        match kt {
+                          KeywordType::If => {
+                            template.set_if_block(IfElseBlock {
+                              is_end: false,
+                              start_idx: typed_expr.start_index(),
+                              executor: typed_expr.try_into()?,
+                              r#type: IfElseType::If,
+                              next_node: None,
+                              first_node: None,
+                              feature_node: None,
+                            })?;
+                          }
+                          KeywordType::Elseif => {
+                            template.set_elif_block(IfElseBlock {
+                              is_end: false,
+                              start_idx: typed_expr.start_index(),
+                              executor: typed_expr.try_into()?,
+                              r#type: IfElseType::Elseif,
+                              next_node: None,
+                              first_node: None,
+                              feature_node: None,
+                            })?;
+                          }
+                          KeywordType::For => {
+                            template.set_for_block(ForInBlock {
+                              is_end: false,
+                              start_idx: typed_expr.start_index(),
+                              executor: typed_expr.try_into()?,
+                              first_node: None,
+                              next_node: None,
+                            })?;
+                          }
+                          _ => {
+                            template.set_output_block(Output {
+                              is_include: matches!(kt, KeywordType::Include),
+                              executor: typed_expr.try_into()?,
+                              next_node: None,
+                            })?;
+                          }
+                        };
                       } else {
                         template.set_output_block(Output {
+                          is_include: false,
                           executor: typed_expr.try_into()?,
                           next_node: None,
                         })?;
@@ -415,6 +420,7 @@ impl<'s> TryFrom<(&'s [u8], RofOptions)> for Template<'s> {
                     }
                     _ => {
                       template.set_output_block(Output {
+                        is_include: false,
                         executor: typed_expr.try_into()?,
                         next_node: None,
                       })?;

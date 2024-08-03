@@ -1,13 +1,11 @@
-use std::{collections::HashMap, ops::Deref, rc::Rc, sync::Arc};
-
-use lazy_static::lazy_static;
-use path_absolutize::Absolutize;
-
 use crate::{
   context::Context,
-  value::{extract_this_string, FuncHandle, RofValue, Value},
-  Rof, RofOptions,
+  expr::typed::KeywordType,
+  value::{FuncHandle, RofValue, Value},
+  Rof,
 };
+use path_absolutize::Absolutize;
+use std::{collections::HashMap, ops::Deref, rc::Rc};
 
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: HashMap<&'static str, FuncHandle> = {
@@ -39,7 +37,7 @@ thread_local! {
     fns.insert("for", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _|{
       args.remove(0)
     }));
-    //
+    // include
     fns.insert("include", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut Context|{
       match args.remove(0).borrow().deref(){
         Value::String(file_path) => {
@@ -48,10 +46,11 @@ thread_local! {
           let cur_template = Rof::parse_template(inc_tmpl_file, rof_options).unwrap();
           let mut cur_context = Context::new();
           if !args.is_empty(){
-            ctx.set_data(args.remove(0));
+            cur_context.set_data(args.remove(0));
           }
           let data = cur_template.render(&mut cur_context).unwrap();
-          RofValue::from(std::str::from_utf8(&data).unwrap().to_string())
+          ctx.set_include_data(data);
+          RofValue::from(Value::Keyword(KeywordType::Include))
         },
         _ => panic!("unexpected include file path")
       }
