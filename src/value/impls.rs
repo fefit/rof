@@ -1,10 +1,14 @@
 use core::f64;
 use std::{
   cell::RefCell,
-  fmt::Display,
+  fmt::{Debug, Display},
   ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
   rc::Rc,
 };
+
+use dyn_clone::{clone_trait_object, DynClone};
+
+use crate::types::GenResult;
 
 use super::{RofValue, Value};
 
@@ -34,6 +38,7 @@ impl Display for RofValue {
       }
       Value::Object(_) => String::from("[object Object]"),
       Value::Function(_) => String::from("function(){ [native code] }"),
+      Value::Extend(ext_value) => ext_value.to_string(),
       Value::Keyword(_) => panic!("unexpected keyword token"),
     };
     write!(f, "{}", display_string)
@@ -47,6 +52,12 @@ impl<T: Into<Value>> From<T> for RofValue {
     }
   }
 }
+
+pub trait RofDynValue: ToString + ToNumber + Debug + DynClone {
+  fn get(&self, key: &RofValue) -> Option<RofValue>;
+}
+
+clone_trait_object!(RofDynValue);
 
 impl From<Vec<RofValue>> for RofValue {
   fn from(arr: Vec<RofValue>) -> Self {
@@ -82,7 +93,9 @@ impl ToPrimitive for RofValue {
       Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::String(_) => self.clone(),
       Value::Null => 0.into(),
       Value::Undefined => f64::NAN.into(),
-      Value::Object(_) | Value::Array(_) | Value::Function(_) => self.to_string().into(),
+      Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::Extend(_) => {
+        self.to_string().into()
+      }
       Value::Keyword(_) => panic!("unexpected keyword token"),
     }
   }
@@ -102,6 +115,7 @@ impl ToNumber for RofValue {
       Value::Bool(bl) => (if *bl { 1 } else { 0 }).into(),
       Value::String(cur_str) => str_to_number_value(cur_str),
       Value::Keyword(kw) => panic!("unexpected keyword token:{:?}", kw),
+      Value::Extend(ext_value) => ext_value.to_number(),
       _ => str_to_number_value(&self.to_string()),
     }
   }
@@ -120,6 +134,7 @@ impl PartialEq for RofValue {
       (a, Value::Null | Value::Undefined) => matches!(a, Value::Null | Value::Undefined),
       (Value::Object(a), Value::Object(b)) => std::ptr::eq(a, b),
       (Value::Array(a), Value::Array(b)) => std::ptr::eq(a, b),
+      (Value::Extend(a), Value::Extend(b)) => std::ptr::eq(a, b),
       (Value::Bool(a), _) => RofValue::from(if *a { 1 } else { 0 }).eq(other),
       (_, Value::Bool(b)) => self.eq(&RofValue::from(if *b { 1 } else { 0 })),
       (Value::String(a), Value::Int(_) | Value::Float(_)) => {
@@ -167,6 +182,7 @@ impl StrictEq for RofValue {
       (Value::Object(a), Value::Object(b)) => std::ptr::eq(a, b),
       (Value::Array(a), Value::Array(b)) => std::ptr::eq(a, b),
       (Value::Function(a), Value::Function(b)) => std::ptr::eq(a, b),
+      (Value::Extend(a), Value::Extend(b)) => std::ptr::eq(a, b),
       _ => false,
     }
   }

@@ -2,13 +2,14 @@ use core::f64;
 use std::{
   borrow::Cow,
   cell::{Ref, RefCell, RefMut},
-  collections::{btree_map, hash_map, BTreeMap, HashMap},
+  collections::{btree_map, BTreeMap, HashMap},
   fmt::Debug,
-  ops::{Deref, DerefMut, Not},
+  ops::Deref,
   rc::Rc,
-  sync::Arc,
   vec,
 };
+
+use impls::RofDynValue;
 
 use crate::{
   constants::{
@@ -16,11 +17,13 @@ use crate::{
     TRUE_BYTES, UNDEFINED_BYTES,
   },
   context::RofContext,
-  expr::typed::{Keyword, KeywordType, TypedExpr},
+  error::CallProtoFn,
+  expr::typed::KeywordType,
   func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
-  types::{Byte, GenResult},
+  types::GenResult,
 };
 
+pub mod extend;
 pub mod impls;
 
 #[derive(Debug, Default, Clone)]
@@ -36,6 +39,7 @@ pub enum Value {
   Object(BTreeMap<String, RofValue>),
   Keyword(KeywordType),
   Function(Function),
+  Extend(Box<dyn RofDynValue>),
 }
 
 impl Value {
@@ -81,6 +85,7 @@ impl Value {
       }
       Value::Object(_) => Cow::Borrowed(OBJECT_TOSTRING_BYTES),
       Value::Function(_) => Cow::Borrowed(FUNCTION_TOSTRING_BYTES),
+      Value::Extend(ext_value) => Cow::Owned(ext_value.to_string().as_bytes().to_vec()),
       Value::Keyword(_) => panic!("unexpected keyword token"),
     }
   }
@@ -112,28 +117,32 @@ pub struct RofValue {
   value: Rc<RefCell<Value>>,
 }
 
-pub fn extract_this_string(this: &Option<RofValue>) -> Ref<String> {
+pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<Ref<String>> {
   if let Some(this_value) = this {
-    return Ref::map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.borrow(), |v| {
       if let Value::String(str) = v {
-        return str;
+        return Some(str);
       }
-      panic!("");
-    });
+      None
+    })
+    .map_err(|_| CallProtoFn::StringProtoThisArg.into())
+  } else {
+    Err(CallProtoFn::StringProtoThisArg.into())
   }
-  panic!("can't call prototype method");
 }
 
-pub fn extract_this_array(this: &Option<RofValue>) -> Ref<Vec<RofValue>> {
+pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue>>> {
   if let Some(this_value) = this {
-    return Ref::map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.borrow(), |v| {
       if let Value::Array(arr) = v {
-        return arr;
+        return Some(arr);
       }
-      panic!("call an array prototype method with a non array value");
-    });
+      None
+    })
+    .map_err(|_| CallProtoFn::StringProtoThisArg.into())
+  } else {
+    Err(CallProtoFn::ArrayProtoThisArg.into())
   }
-  panic!("can't call prototype method");
 }
 
 impl RofValue {
@@ -263,6 +272,7 @@ impl RofValue {
         }
         _ => None,
       },
+      Value::Extend(ext_value) => ext_value.get(key),
       Value::Null => None,
       _ => None,
     };

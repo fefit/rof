@@ -41,7 +41,7 @@ pub enum ExprExecError {
   #[error("")]
   FuncParameterNotIdent,
   #[error("")]
-  ArrayMethodNonFuncArg
+  ArrayMethodNonFuncArg,
 }
 
 #[derive(Debug, Error)]
@@ -72,4 +72,18 @@ pub enum ForInLoopLogic {
   ShouldBreak,
   #[error("")]
   ShouldContinue,
+}
+
+#[derive(Debug, Error)]
+pub enum CallProtoFn {
+  #[error("")]
+  StringProtoThisArg,
+  #[error("")]
+  ArrayProtoThisArg,
+}
+
+#[derive(Debug, Error)]
+pub enum RuntimeError {
+  #[error("")]
+  CallMethodArgs,
 }

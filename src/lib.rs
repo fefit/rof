@@ -1,20 +1,8 @@
-use std::{
-  borrow::Borrow,
-  cell::RefCell,
-  collections::HashMap,
-  env::current_dir,
-  fs::File,
-  io::Read,
-  path::{Path, PathBuf},
-  rc::Rc,
-  sync::{Arc, Mutex},
-};
+use std::{cell::RefCell, collections::HashMap, fs::File, io::Read, path::PathBuf, rc::Rc};
 
 use context::RofContext;
-use lazy_static::lazy_static;
-use path_absolutize::Absolutize;
 use tmpl::Template;
-use types::{Byte, ByteList, GenResult};
+use types::{Byte, GenResult};
 use utils::{get_absolute_path, get_work_dir};
 
 pub type RefTemplate = Rc<Template<'static>>;
@@ -95,10 +83,10 @@ impl Rof {
       // read the template file
       // cache the template
       let mut code = vec![];
-      let mut file = File::open(&abs_tmpl_file)?;
+      let mut file = File::open(abs_tmpl_file)?;
       file.read_to_end(&mut code)?;
       // generate the template
-      let template = Rof::parse_code(&code, &options)?;
+      let template = Rof::parse_code(&code, options)?;
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       set_cached_template(abs_tmpl_file.clone(), template);

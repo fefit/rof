@@ -1,20 +1,17 @@
 use std::{
-  cell::{Ref, RefCell},
-  collections::{BTreeMap, HashMap},
+  collections::BTreeMap,
+  fmt::Display,
   ops::{Deref, DerefMut},
   rc::Rc,
-  sync::Arc,
 };
 
 use anyhow::{Context, Error};
 
 use crate::{
   context::RofContext,
-  error::ExprExecError,
   expr::token::IToken,
   func::builtin::ROF_BUILTIN_FUNCS,
-  types::{Byte, CowByteList, GenResult},
-  utils::byte_to_number,
+  types::{CowByteList, GenResult},
   value::{
     impls::{BitNot, Pow, StrictEq, StrictNotEq, ToNumber, UnaryPlus, Ushr},
     ContextValueExecutor, ExecutorHandle, Function, RofValue, Value,
@@ -23,9 +20,7 @@ use crate::{
 
 use super::{
   op::{Operator, OperatorType},
-  token::{
-    set_escape_bytes_value, Array, EscapeCharacter, ObjectToken, StringToken, TemplateStringToken,
-  },
+  token::{set_escape_bytes_value, Array, StringToken, TemplateStringToken},
 };
 
 /**
@@ -38,9 +33,9 @@ pub struct Identifier<'s> {
   pub end_idx: usize,
 }
 
-impl<'s> ToString for Identifier<'s> {
-  fn to_string(&self) -> String {
-    std::str::from_utf8(&self.value).unwrap().to_string()
+impl<'s> Display for Identifier<'s> {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{}", std::str::from_utf8(&self.value).unwrap())
   }
 }
 /**
@@ -66,9 +61,12 @@ pub struct NumberLiteral {
   pub end_idx: usize,
 }
 
-impl ToString for NumberLiteral {
-  fn to_string(&self) -> String {
-    self.value.to_string()
+impl Display for NumberLiteral {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self.value {
+      NumberValue::Int(int) => write!(f, "{}", int),
+      NumberValue::Float(float) => write!(f, "{}", float),
+    }
   }
 }
 
@@ -78,14 +76,6 @@ pub enum NumberValue {
   Float(f64),
 }
 
-impl ToString for NumberValue {
-  fn to_string(&self) -> String {
-    match self {
-      NumberValue::Int(int) => int.to_string(),
-      NumberValue::Float(float) => float.to_string(),
-    }
-  }
-}
 /**
  * Boolean literal
  */
@@ -96,9 +86,9 @@ pub struct BooleanLiteral {
   pub end_idx: usize,
 }
 
-impl ToString for BooleanLiteral {
-  fn to_string(&self) -> String {
-    String::from(if self.value { "true" } else { "false" })
+impl Display for BooleanLiteral {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{}", if self.value { "true" } else { "false" })
   }
 }
 /**
@@ -118,8 +108,8 @@ pub enum KeywordType {
   PipeTopic,
 }
 
-impl ToString for KeywordType {
-  fn to_string(&self) -> String {
+impl Display for KeywordType {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     let value = match self {
       KeywordType::Break => "break",
       KeywordType::Undefined => "undefined",
@@ -133,7 +123,7 @@ impl ToString for KeywordType {
       KeywordType::Include => "include",
       KeywordType::PipeTopic => unimplemented!(""),
     };
-    String::from(value)
+    write!(f, "{}", value)
   }
 }
 #[derive(Debug)]
@@ -161,9 +151,9 @@ impl Keyword {
   }
 }
 
-impl ToString for Keyword {
-  fn to_string(&self) -> String {
-    self.r#type.to_string()
+impl Display for Keyword {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{}", self.r#type)
   }
 }
 /**

@@ -1,10 +1,8 @@
-use std::{collections::HashMap, rc::Rc, sync::Arc};
-
-use lazy_static::lazy_static;
+use std::{collections::HashMap, rc::Rc};
 
 use crate::{
   types::GenResult,
-  value::{extract_this_string, FuncHandle, RofValue, Value},
+  value::{extract_this_string, FuncHandle, RofValue},
 };
 
 thread_local! {
@@ -21,10 +19,10 @@ thread_local! {
     fns.insert(
       "includes",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
-        let dst = extract_this_string(this);
+        let cur_str = extract_this_string(this)?;
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {
-            return Ok(RofValue::from(dst.contains(search.as_str())));
+            return Ok(RofValue::from(cur_str.contains(search.as_str())));
           }
         }
         Ok(RofValue::from(false))

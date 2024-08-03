@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::Ok;
 use num_enum::TryFromPrimitive;
-use std::{borrow::Cow, collections::BTreeMap, fmt::Debug, rc::Rc};
+use std::{borrow::Cow, fmt::Debug};
 
 pub enum TokenType {
   String,

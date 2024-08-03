@@ -6,7 +6,7 @@ use crate::{
   value::{RofValue, Value},
   RofOptions,
 };
-pub mod scope;
+
 #[derive(Debug)]
 pub struct RofContext {
   pub data: RofValue,
@@ -41,25 +41,21 @@ impl RofContext {
     self.pipe = value;
   }
   pub fn get(&self, name: &str) -> Option<RofValue> {
+    if name == "$" {
+      return Some(self.data.clone());
+    }
     // get from template scope first
     for scope in self.scopes.iter().rev() {
       if let Some(value) = scope.get(name) {
         return Some(value.clone());
       }
     }
-    // check if user defined
-    let data = match &self.data.borrow().deref() {
-      Value::Object(obj) => obj.get(name).cloned(),
-      _ => None,
-    };
     // if not found in user defined data
     // check if global function
-    if data.is_none() {
-      if let Some(func) = ROF_GLOBAL_FUNCS.with(|fns| fns.get(name).cloned()) {
-        return Some(RofValue::from(func));
-      }
+    if let Some(func) = ROF_GLOBAL_FUNCS.with(|fns| fns.get(name).cloned()) {
+      return Some(RofValue::from(func));
     }
-    data
+    None
   }
   // add new scope
   pub fn push_scope(&mut self) {

@@ -10,8 +10,9 @@
       {%include("inc/header.html", { title: "title from index.html" })%}
     </header>
     <body>
-      {%list = ["hello", "rof"]%} {%for(item in list)%} {%item%} {%/for%}
-      <div>a + b = {%a + b%}</div>
+      <div>{%$.list.detail%}</div>
+      {%arr = ["hello", "rof"]%} {%for(item in arr)%} {%item%} {%/for%}
+      <div>a + b = {%$.a + $.b%}</div>
     </body>
   </body>
 </html>

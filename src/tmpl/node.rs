@@ -1,15 +1,11 @@
-use std::{borrow::Cow, cell::RefCell, ops::Deref, path::PathBuf, rc::Rc, sync::Arc};
+use std::{borrow::Cow, ops::Deref};
 
 use crate::{
   context::RofContext,
   error::ForInLoopLogic,
-  expr::{typed::KeywordType, Expr},
-  get_cached_template, set_cached_template,
-  types::{Byte, CowByteList, GenResult},
+  types::{CowByteList, GenResult},
   value::{ContextValueExecutor, RofValue, Value},
 };
-
-use super::Template;
 
 #[derive(Debug, Default)]
 pub struct Text<'s> {
@@ -220,7 +216,7 @@ impl<'s> Block<'s> {
       Block::Assign(assign) => {
         // set scope value
         let executor = &assign.executor;
-        executor.exec(ctx);
+        executor.exec(ctx)?;
         // set new variable
         if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, result)?;

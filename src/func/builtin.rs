@@ -5,9 +5,8 @@ use crate::{
   types::GenResult,
   utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
-  Rof, RofOptions,
+  Rof,
 };
-use path_absolutize::Absolutize;
 use std::{collections::HashMap, ops::Deref, rc::Rc};
 
 thread_local! {
