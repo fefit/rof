@@ -1,8 +1,9 @@
 use std::{collections::HashMap, ops::Deref, rc::Rc, sync::Arc};
 
 use crate::{
-  context::Context,
+  context::RofContext,
   error::ExprExecError,
+  types::GenResult,
   value::{extract_this_array, extract_this_string, FuncHandle, RofValue, Value},
 };
 
@@ -12,20 +13,22 @@ thread_local! {
     // map method
     fns.insert(
       "map",
-      Rc::new(|this: &Option<RofValue>, params: Vec<RofValue>, ctx: &mut Context| {
+      Rc::new(|this: &Option<RofValue>, params: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if params.is_empty() {
           panic!("");
         }
         if let Value::Function(fn_handle) = params[0].borrow().deref(){
           let arr = extract_this_array(this);
-          return RofValue::from(arr.iter().enumerate().map(|(index, value)|{
+          let mut new_arr = Vec::with_capacity(arr.len());
+          for (index, value) in arr.iter().enumerate(){
             let args = vec![
               value.clone(),
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            fn_handle.exec(args, ctx)
-          }).collect::<Vec<RofValue>>());
+            new_arr.push(fn_handle.exec(args, ctx)?);
+          }
+          return Ok(RofValue::from(new_arr));
         } else {
           panic!("map not a function")
         }
@@ -34,14 +37,14 @@ thread_local! {
     // includes method
     fns.insert(
       "includes",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| {
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
         let dst = extract_this_string(this);
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {
-            return Value::from(dst.contains(search.as_str())).into();
+            return Ok(Value::from(dst.contains(search.as_str())).into());
           }
         }
-        Value::from(false).into()
+        Ok(Value::from(false).into())
       }),
     );
     fns

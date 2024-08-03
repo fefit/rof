@@ -6,14 +6,14 @@ use std::{
   sync::Arc,
 };
 
-use anyhow::Error;
+use anyhow::{Context, Error};
 
 use crate::{
-  context::Context,
+  context::RofContext,
   error::ExprExecError,
   expr::token::IToken,
   func::builtin::ROF_BUILTIN_FUNCS,
-  types::{Byte, CowByteList},
+  types::{Byte, CowByteList, GenResult},
   utils::byte_to_number,
   value::{
     impls::{BitNot, Pow, StrictEq, StrictNotEq, ToNumber, UnaryPlus, Ushr},
@@ -369,49 +369,58 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             ));
           }
         }
-        (Box::new(move |ctx: &mut Context| {
-          let result = str_executors
-            .iter()
-            .map(|seg| match seg {
-              TemplateStringSegment::Raw(str) => str.clone(),
-              TemplateStringSegment::Dynamic(executor) => executor.exec(ctx).to_string(),
-            })
-            .collect::<String>();
-          RofValue::from(result)
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let mut result = String::new();
+          for seg in &str_executors {
+            match seg {
+              TemplateStringSegment::Raw(str) => result.push_str(str),
+              TemplateStringSegment::Dynamic(executor) => {
+                result.push_str(&executor.exec(ctx)?.to_string())
+              }
+            };
+          }
+          Ok(RofValue::from(result))
         }) as ExecutorHandle)
           .into()
       }
       TypedExpr::Keyword(kw) => match kw.r#type {
         KeywordType::Undefined => {
-          (Box::new(|_: &mut Context| Value::Undefined.into()) as ExecutorHandle).into()
+          (Box::new(|_: &mut RofContext| -> GenResult<RofValue> { Ok(Value::Undefined.into()) })
+            as ExecutorHandle)
+            .into()
         }
         KeywordType::Null => {
-          (Box::new(|_: &mut Context| Value::Null.into()) as ExecutorHandle).into()
+          (Box::new(|_: &mut RofContext| -> GenResult<RofValue> { Ok(Value::Null.into()) })
+            as ExecutorHandle)
+            .into()
         }
         KeywordType::PipeTopic => {
-          (Box::new(|ctx: &mut Context| ctx.pipe.clone()) as ExecutorHandle).into()
+          (Box::new(|ctx: &mut RofContext| -> GenResult<RofValue> { Ok(ctx.pipe.clone()) })
+            as ExecutorHandle)
+            .into()
         }
-        kw_type => (Box::new(move |_: &mut Context| Value::Keyword(kw_type.clone()).into())
-          as ExecutorHandle)
+        kw_type => (Box::new(move |_: &mut RofContext| -> GenResult<RofValue> {
+          Ok(Value::Keyword(kw_type.clone()).into())
+        }) as ExecutorHandle)
           .into(),
       },
       TypedExpr::Assign(assign) => {
         if let TypedExpr::Ident(ident) = &assign.left.deref() {
           let right_executor = ContextValueExecutor::try_from(*assign.right)?;
           let name = ident.to_string();
-          (Box::new(move |ctx: &mut Context| {
-            let value = right_executor.exec(ctx).borrow().clone().into();
-            ctx.set(&name, value);
-            Value::String(String::from("")).into()
+          (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+            let value = right_executor.exec(ctx)?;
+            ctx.set(&name, value.clone());
+            Ok(value)
           }) as ExecutorHandle)
             .into()
         } else {
           let left_executor = ContextValueExecutor::try_from(*assign.left)?;
           let right_executor = ContextValueExecutor::try_from(*assign.right)?;
-          (Box::new(move |ctx: &mut Context| {
-            let left_value = left_executor.exec(ctx);
-            (*left_value.borrow_mut()) = right_executor.exec(ctx).borrow().clone();
-            left_value
+          (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+            let left_value = left_executor.exec(ctx)?;
+            (*left_value.borrow_mut()) = right_executor.exec(ctx)?.borrow().clone();
+            Ok(left_value)
           }) as ExecutorHandle)
             .into()
         }
@@ -422,12 +431,12 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into_iter()
           .map(|expr| ContextValueExecutor::try_from(expr).unwrap())
           .collect::<Vec<ContextValueExecutor>>();
-        (Box::new(move |ctx: &mut Context| {
-          let mut value = Value::Undefined.into();
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let mut value = RofValue::undefined();
           for executor in executors.iter() {
-            value = executor.exec(ctx);
+            value = executor.exec(ctx)?;
           }
-          value
+          Ok(value)
         }) as ExecutorHandle)
           .into()
       }
@@ -435,30 +444,32 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         let obj_executor = ContextValueExecutor::try_from(*mem_vis.object)?;
         let key_executor = ContextValueExecutor::try_from(*mem_vis.key)?;
         let is_optional = mem_vis.optional;
-        (Box::new(move |ctx: &mut Context| {
-          let obj = obj_executor.exec(ctx);
-          let key = key_executor.exec(ctx);
-          if is_optional {
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let obj = obj_executor.exec(ctx)?;
+          let key = key_executor.exec(ctx)?;
+          let value = if is_optional {
             if obj.is_nullish() {
-              Value::Undefined.into()
+              RofValue::undefined()
             } else {
               let value = obj.get(&key);
-              value.unwrap_or(Value::Undefined.into())
+              value.unwrap_or(RofValue::undefined())
             }
           } else {
-            obj.get(&key).unwrap()
-          }
+            obj.get(&key).context("")?
+          };
+          Ok(value)
         }) as ExecutorHandle)
           .into()
       }
       TypedExpr::Ident(ident) => {
         let name = std::str::from_utf8(&ident.value).unwrap().to_string();
-        (Box::new(move |ctx: &mut Context| {
-          if let Some(value) = ctx.get(&name) {
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let value = if let Some(value) = ctx.get(&name) {
             value
           } else {
-            Value::Undefined.into()
-          }
+            RofValue::undefined()
+          };
+          Ok(value)
         }) as ExecutorHandle)
           .into()
       }
@@ -466,16 +477,16 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         let obj_executor = ContextValueExecutor::try_from(*obj_vis.object)?;
         let key = RofValue::from(obj_vis.key);
         let is_optional = obj_vis.optional;
-        (Box::new(move |ctx: &mut Context| {
-          let obj = obj_executor.exec(ctx);
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let obj = obj_executor.exec(ctx)?;
           if is_optional {
             if obj.is_nullish() {
-              Value::Undefined.into()
+              Ok(RofValue::undefined())
             } else {
-              obj.get(&key).unwrap_or(Value::Undefined.into())
+              Ok(obj.get(&key).unwrap_or(RofValue::undefined()))
             }
           } else {
-            obj.get(&key).unwrap()
+            obj.get(&key).context("")
           }
         }) as ExecutorHandle)
           .into()
@@ -496,7 +507,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           RofValue::from(Value::Function(Function {
             this: None,
             handle: Rc::new(
-              move |_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut Context| {
+              move |_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut RofContext| {
                 ctx.push_scope();
                 for name in &params {
                   if args.is_empty() {
@@ -514,26 +525,28 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
         } else {
           let name_executor = ContextValueExecutor::try_from(*fn_call.name)?;
-          let arg_executors = fn_call
-            .args
-            .into_iter()
-            .map(|cur_arg| ContextValueExecutor::try_from(cur_arg).unwrap())
-            .collect::<Vec<ContextValueExecutor>>();
+          let args_len = fn_call.args.len();
+          let mut arg_executors = Vec::with_capacity(args_len);
+          for cur_arg in fn_call.args {
+            arg_executors.push(ContextValueExecutor::try_from(cur_arg)?);
+          }
           let is_optional = fn_call.optional;
-          (Box::new(move |ctx: &mut Context| {
-            let name = name_executor.exec(ctx);
+          (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+            let name = name_executor.exec(ctx)?;
             if is_optional && name.is_nullish() {
-              return Value::Undefined.into();
+              return Ok(RofValue::undefined());
             }
-            let get_runtime_args = |ctx: &mut Context| -> Vec<RofValue> {
-              arg_executors
-                .iter()
-                .map(|executor| executor.exec(ctx))
-                .collect::<Vec<RofValue>>()
+
+            let get_runtime_args = |ctx: &mut RofContext| -> GenResult<Vec<RofValue>> {
+              let mut runtime_args = Vec::with_capacity(args_len);
+              for executor in &arg_executors {
+                runtime_args.push(executor.exec(ctx)?);
+              }
+              Ok(runtime_args)
             };
             // check if is function
             if let Some(cur_fn) = name.as_fn() {
-              let args = get_runtime_args(ctx);
+              let args = get_runtime_args(ctx)?;
               return cur_fn.exec(args, ctx);
             }
             // builtin functions
@@ -547,9 +560,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 _ => None,
               };
               if let Some(fn_name) = maybe_fn_name {
+                let args = get_runtime_args(ctx)?;
                 return ROF_BUILTIN_FUNCS.with(|fns| {
                   let cur_fn = fns.get(fn_name).unwrap();
-                  let args = get_runtime_args(ctx);
                   cur_fn(&None, args, ctx)
                 });
               }
@@ -578,33 +591,33 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               }
               _ => {}
             };
-            (Box::new(move |ctx: &mut Context| {
+            (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
               let mut result = args.to_vec();
-              result.push(right_executor.exec(ctx));
-              RofValue::from(Value::Array(result))
+              result.push(right_executor.exec(ctx)?);
+              Ok(RofValue::from(Value::Array(result)))
             }) as ExecutorHandle)
               .into()
           } else {
             let left_executor = ContextValueExecutor::try_from(*binary_expr.left)?;
             let right_executor = ContextValueExecutor::try_from(*binary_expr.right)?;
-            (Box::new(move |ctx: &mut Context| {
-              let l = left_executor.exec(ctx);
+            (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+              let l = left_executor.exec(ctx)?;
               // && or || or ?? need stop the execution
-              if matches!(op.otype, OperatorType::LogicAnd) {
+              let value = if matches!(op.otype, OperatorType::LogicAnd) {
                 if l.is_true() {
-                  right_executor.exec(ctx)
+                  right_executor.exec(ctx)?
                 } else {
                   l
                 }
               } else if matches!(op.otype, OperatorType::LogicOr) {
                 if l.is_false() {
-                  right_executor.exec(ctx)
+                  right_executor.exec(ctx)?
                 } else {
                   l
                 }
               } else if matches!(op.otype, OperatorType::NullishCoalescing) {
                 if l.is_nullish() {
-                  right_executor.exec(ctx)
+                  right_executor.exec(ctx)?
                 } else {
                   l
                 }
@@ -612,9 +625,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 // pipeline need set the value first
                 // then replace the '%' to left execution result lazy
                 ctx.set_pipe(l);
-                right_executor.exec(ctx)
+                right_executor.exec(ctx)?
               } else {
-                let r = right_executor.exec(ctx);
+                let r = right_executor.exec(ctx)?;
                 match op.otype {
                   OperatorType::Addition => l + r,
                   OperatorType::Subtraction => l - r,
@@ -642,7 +655,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   }
                   _ => unreachable!("not supported operator:{:?}", op),
                 }
-              }
+              };
+              Ok(value)
             }) as ExecutorHandle)
               .into()
           }
@@ -650,75 +664,76 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         Expression::Unary(unary_expr) => {
           let op = unary_expr.op;
           let right_executor = ContextValueExecutor::try_from(*unary_expr.right)?;
-          (Box::new(move |ctx: &mut Context| {
-            let v = right_executor.exec(ctx);
-            match op.otype {
-              OperatorType::UnaryNegation => -v,
-              OperatorType::LogicNot => !v,
-              OperatorType::BitNot => v.bitnot(),
+          (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+            let value = right_executor.exec(ctx)?;
+            let value = match op.otype {
+              OperatorType::UnaryNegation => -value,
+              OperatorType::LogicNot => !value,
+              OperatorType::BitNot => value.bitnot(),
               OperatorType::PrefixIncrement => {
-                let v = v.to_number();
-                return match v.borrow_mut().deref_mut() {
+                let value = value.to_number();
+                return match value.borrow_mut().deref_mut() {
                   Value::Int(a) => {
                     *a += 1;
-                    (*a).into()
+                    Ok((*a).into())
                   }
                   Value::Float(a) => {
                     *a += 1.0;
-                    (*a).into()
+                    Ok((*a).into())
                   }
                   _ => unreachable!(""),
                 };
               }
               OperatorType::PrefixDecrement => {
-                let v = v.to_number();
-                return match v.borrow_mut().deref_mut() {
+                let value = value.to_number();
+                return match value.borrow_mut().deref_mut() {
                   Value::Int(a) => {
                     *a -= 1;
-                    (*a).into()
+                    Ok((*a).into())
                   }
                   Value::Float(a) => {
                     *a -= 1.0;
-                    (*a).into()
+                    Ok((*a).into())
                   }
                   _ => unreachable!(""),
                 };
               }
               OperatorType::PostfixIncrement => {
-                let v = v.to_number();
-                return match v.borrow_mut().deref_mut() {
+                let value = value.to_number();
+                return match value.borrow_mut().deref_mut() {
                   Value::Int(a) => {
-                    let v = (*a).into();
+                    let value = (*a).into();
                     *a += 1;
-                    v
+                    Ok(value)
                   }
                   Value::Float(a) => {
-                    let v = (*a).into();
+                    let value = (*a).into();
                     *a += 1.0;
-                    v
+                    Ok(value)
                   }
                   _ => unreachable!(""),
                 };
               }
               OperatorType::PostfixDecrement => {
-                let v = v.to_number();
-                return match v.borrow_mut().deref_mut() {
+                let value = value.to_number();
+                return match value.borrow_mut().deref_mut() {
                   Value::Int(a) => {
-                    let v = (*a).into();
+                    let value = (*a).into();
                     *a -= 1;
-                    v
+                    Ok(value)
                   }
                   Value::Float(a) => {
-                    let v = (*a).into();
+                    let value = (*a).into();
                     *a -= 1.0;
-                    v
+                    Ok(value)
                   }
                   _ => unreachable!(""),
                 };
               }
-              OperatorType::UnaryPlus => v.unary_plus(),
+              OperatorType::UnaryPlus => value.unary_plus(),
               _ => unreachable!(),
-            }
+            };
+            Ok(value)
           }) as ExecutorHandle)
             .into()
         }
@@ -726,8 +741,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           let cond_executor = ContextValueExecutor::try_from(*cond_expr.cond)?;
           let left_executor = ContextValueExecutor::try_from(*cond_expr.left)?;
           let right_executor = ContextValueExecutor::try_from(*cond_expr.right)?;
-          (Box::new(move |ctx: &mut Context| {
-            let cond_value = cond_executor.exec(ctx);
+          (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+            let cond_value = cond_executor.exec(ctx)?;
             if cond_value.is_true() {
               left_executor.exec(ctx)
             } else {
@@ -748,27 +763,31 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             )
           })
           .collect::<Vec<(ContextValueExecutor, ContextValueExecutor)>>();
-        (Box::new(move |ctx: &mut Context| {
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
           let mut map = BTreeMap::new();
           for (key_executor, value_executor) in &obj {
-            map.insert(key_executor.exec(ctx).to_string(), value_executor.exec(ctx));
+            map.insert(
+              key_executor.exec(ctx)?.to_string(),
+              value_executor.exec(ctx)?,
+            );
           }
-          RofValue::from(Value::Object(map))
+          Ok(RofValue::from(Value::Object(map)))
         }) as ExecutorHandle)
           .into()
       }
       TypedExpr::Array(arr) => {
-        let arr = arr
-          .items
-          .into_iter()
-          .map(|typed_expr| ContextValueExecutor::try_from(typed_expr).unwrap())
-          .collect::<Vec<ContextValueExecutor>>();
-        (Box::new(move |ctx: &mut Context| {
-          let items = arr
-            .iter()
-            .map(|executor| executor.exec(ctx))
-            .collect::<Vec<RofValue>>();
-          RofValue::from(Value::Array(items))
+        let items = arr.items;
+        let count = items.len();
+        let mut arr_executors = Vec::with_capacity(count);
+        for typed_expr in items {
+          arr_executors.push(ContextValueExecutor::try_from(typed_expr)?);
+        }
+        (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
+          let mut items = Vec::with_capacity(count);
+          for executor in &arr_executors {
+            items.push(executor.exec(ctx)?);
+          }
+          Ok(RofValue::from(Value::Array(items)))
         }) as ExecutorHandle)
           .into()
       }

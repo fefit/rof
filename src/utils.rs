@@ -1,4 +1,9 @@
-use std::cmp::Ordering;
+use std::{
+  cmp::Ordering,
+  path::{Path, PathBuf},
+};
+
+use path_absolutize::Absolutize;
 
 use crate::{
   error::TemplateError,
@@ -94,4 +99,26 @@ pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
     }
   }
   Err(TemplateError::UnkownEndBlock.into())
+}
+
+pub fn get_absolute_path<T: Into<PathBuf>>(tmpl_file: T, base_dir: &Path) -> PathBuf {
+  let tmpl_file = tmpl_file.into();
+  if !tmpl_file.is_absolute() {
+    base_dir
+      .join(tmpl_file)
+      .absolutize()
+      .expect("")
+      .to_path_buf()
+  } else {
+    tmpl_file
+  }
+}
+
+pub fn get_work_dir() -> PathBuf {
+  Path::new(".")
+    .absolutize()
+    .expect(
+      "Rof get current work directory failed, you should set an absolute root directory for it.",
+    )
+    .to_path_buf()
 }

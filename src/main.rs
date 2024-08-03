@@ -6,7 +6,7 @@ use std::{
 };
 
 use rof::{
-  context::Context,
+  context::RofContext,
   expr::Expr,
   types::GenResult,
   value::{ContextValueExecutor, RofValue, Value},
@@ -20,7 +20,7 @@ fn main() -> GenResult<()> {
   // expr.parse(sen)?;
   // println!("expr:{:?}", expr);
   // let mut executor = ContextValueExecutor::try_from(expr.queue.remove(0))?;
-  // let mut ctx = Context::default();
+  // let mut ctx = RofContext::default();
   // let mut data = HashMap::new();
   // let mut test_data = HashMap::new();
   // test_data.insert(
@@ -38,7 +38,7 @@ fn main() -> GenResult<()> {
   let start_time = Instant::now();
   let rof = Rof::new(Default::default());
 
-  let mut ctx = Context::default();
+  let mut ctx = RofContext::default();
   let mut data = BTreeMap::new();
   let mut list = BTreeMap::new();
   list.insert(String::from("id"), RofValue::from(1));

@@ -15,10 +15,10 @@ use crate::{
     FALSE_BYTES, FUNCTION_TOSTRING_BYTES, GLOBAL_EMPTY_BYTES, NULL_BYTES, OBJECT_TOSTRING_BYTES,
     TRUE_BYTES, UNDEFINED_BYTES,
   },
-  context::Context,
+  context::RofContext,
   expr::typed::{Keyword, KeywordType, TypedExpr},
   func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
-  types::Byte,
+  types::{Byte, GenResult},
 };
 
 pub mod impls;
@@ -86,7 +86,8 @@ impl Value {
   }
 }
 
-pub type FuncHandle = Rc<dyn Fn(&Option<RofValue>, Vec<RofValue>, &mut Context) -> RofValue>;
+pub type FuncHandle =
+  Rc<dyn Fn(&Option<RofValue>, Vec<RofValue>, &mut RofContext) -> GenResult<RofValue>>;
 #[derive(Clone)]
 pub struct Function {
   pub this: Option<RofValue>,
@@ -100,7 +101,7 @@ impl Debug for Function {
 }
 
 impl Function {
-  pub fn exec(&self, args: Vec<RofValue>, ctx: &mut Context) -> RofValue {
+  pub fn exec(&self, args: Vec<RofValue>, ctx: &mut RofContext) -> GenResult<RofValue> {
     let handle = &self.handle;
     handle(&self.this, args, ctx)
   }
@@ -136,6 +137,10 @@ pub fn extract_this_array(this: &Option<RofValue>) -> Ref<Vec<RofValue>> {
 }
 
 impl RofValue {
+  // static methods
+  pub fn undefined() -> RofValue {
+    RofValue::from(Value::Undefined)
+  }
   // borrow value
   pub fn borrow(&self) -> Ref<Value> {
     self.value.borrow()
@@ -315,7 +320,7 @@ impl<'a> IntoIterator for &'a RofValue {
   }
 }
 
-pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut Context) -> RofValue>;
+pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut RofContext) -> GenResult<RofValue>>;
 // dynamic value
 pub enum ContextValueExecutor {
   Raw(RofValue),
@@ -347,9 +352,9 @@ impl Default for ContextValueExecutor {
 }
 
 impl ContextValueExecutor {
-  pub(crate) fn exec(&self, ctx: &mut Context) -> RofValue {
+  pub(crate) fn exec(&self, ctx: &mut RofContext) -> GenResult<RofValue> {
     match self {
-      Self::Raw(value) => value.clone(),
+      Self::Raw(value) => Ok(value.clone()),
       Self::Dynamic(handle) => handle(ctx),
     }
   }

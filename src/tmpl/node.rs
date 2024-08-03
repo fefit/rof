@@ -1,7 +1,7 @@
 use std::{borrow::Cow, cell::RefCell, ops::Deref, path::PathBuf, rc::Rc, sync::Arc};
 
 use crate::{
-  context::Context,
+  context::RofContext,
   error::ForInLoopLogic,
   expr::{typed::KeywordType, Expr},
   get_cached_template, set_cached_template,
@@ -209,7 +209,7 @@ impl<'s> Block<'s> {
     }
   }
   // render
-  pub(crate) fn render_block(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+  pub(crate) fn render_block(&self, ctx: &mut RofContext, result: &mut Vec<u8>) -> GenResult<()> {
     match self {
       Block::Text(text) => {
         result.extend_from_slice(&text.code);
@@ -228,7 +228,7 @@ impl<'s> Block<'s> {
       }
       Block::Output(output) => {
         let executor = &output.executor;
-        let value = executor.exec(ctx);
+        let value = executor.exec(ctx)?;
         if output.is_include {
           result.extend(ctx.get_include_data());
         } else {
@@ -242,7 +242,7 @@ impl<'s> Block<'s> {
         // add scope first
         ctx.push_scope();
         let executor = &ifelse_block.executor;
-        if executor.exec(ctx).is_true() {
+        if executor.exec(ctx)?.is_true() {
           // render child nodes
           if let Some(first_node) = &ifelse_block.first_node {
             first_node.render_block(ctx, result)?;
@@ -272,18 +272,18 @@ impl<'s> Block<'s> {
         ctx.push_scope();
         // get for args
         let executor = &for_block.executor;
-        let args = executor.exec(ctx);
+        let args = executor.exec(ctx)?;
         // loop
         let data = match args.borrow().deref() {
           Value::Array(for_arr) => {
             if let Some(loop_target) = for_arr.last() {
               if loop_target.is_iterable() {
-                let set_loop_var: Box<dyn Fn(&mut Context, Vec<RofValue>, usize)> =
+                let set_loop_var: Box<dyn Fn(&mut RofContext, Vec<RofValue>, usize)> =
                   match for_arr.len() {
                     2 => {
                       let value_name = for_arr[0].as_str().unwrap();
                       Box::new(
-                        move |ctx: &mut Context, mut values: Vec<RofValue>, _: usize| {
+                        move |ctx: &mut RofContext, mut values: Vec<RofValue>, _: usize| {
                           ctx.set(&value_name, values.remove(0));
                         },
                       )
@@ -292,7 +292,7 @@ impl<'s> Block<'s> {
                       let value_name = for_arr[0].as_str().unwrap();
                       let key_name = for_arr[1].as_str().unwrap();
                       Box::new(
-                        move |ctx: &mut Context, mut values: Vec<RofValue>, _: usize| {
+                        move |ctx: &mut RofContext, mut values: Vec<RofValue>, _: usize| {
                           ctx.set(&value_name, values.remove(0));
                           ctx.set(&key_name, values.remove(0));
                         },
@@ -303,7 +303,7 @@ impl<'s> Block<'s> {
                       let key_name = for_arr[1].as_str().unwrap();
                       let index_name = for_arr[2].as_str().unwrap();
                       Box::new(
-                        move |ctx: &mut Context, mut values: Vec<RofValue>, index: usize| {
+                        move |ctx: &mut RofContext, mut values: Vec<RofValue>, index: usize| {
                           ctx.set(&value_name, values.remove(0));
                           ctx.set(&key_name, values.remove(0));
                           ctx.set(&index_name, RofValue::from(index));

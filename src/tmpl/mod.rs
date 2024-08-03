@@ -1,5 +1,5 @@
 use crate::{
-  context::Context,
+  context::RofContext,
   error::TemplateError,
   expr::{
     typed::{Keyword, KeywordType, TypedExpr},
@@ -35,11 +35,11 @@ pub struct IncludeChains {
 }
 
 impl IncludeChains {
-  pub fn calc_circle_include(&self, cur_id: u32, inc_id: u32) -> GenResult<()> {
+  pub(crate) fn calc_circle_include(&self, cur_id: u32, inc_id: u32) -> GenResult<()> {
     // calc if inc_id includes cur_id
     let mut chains = vec![vec![inc_id]];
     loop {
-      let mut next_chains: Vec<Vec<u32>> = vec![vec![]];
+      let mut next_chains: Vec<Vec<u32>> = vec![];
       for cur_chain in &chains {
         let last_id = cur_chain.last().unwrap();
         if let Some(inc_ids) = self.deps.get(last_id) {
@@ -65,6 +65,9 @@ impl IncludeChains {
     Ok(())
   }
   pub fn add_include(&mut self, cur_path: &PathBuf, inc_path: &PathBuf) -> GenResult<()> {
+    if cur_path == inc_path {
+      return Err(TemplateError::CircleInclude.into());
+    }
     let mut cur_id: Option<u32> = None;
     let mut inc_id: Option<u32> = None;
     // generate id to pathbuf hashmap
@@ -115,7 +118,6 @@ impl IncludeChains {
  */
 #[derive(Debug, Default)]
 pub struct Template<'s> {
-  pub path: PathBuf,
   pub blocks: Vec<Block<'s>>,
   pub(crate) block_chains: Vec<Block<'s>>,
 }
@@ -135,13 +137,13 @@ impl<'s> Template<'s> {
     }
   }
   // render
-  pub fn render(&self, ctx: &mut Context) -> GenResult<Vec<u8>> {
+  pub fn render(&self, ctx: &mut RofContext) -> GenResult<Vec<u8>> {
     let mut result = vec![];
     self.render_to(ctx, &mut result)?;
     Ok(result)
   }
   // render to vector
-  pub(crate) fn render_to(&self, ctx: &mut Context, result: &mut Vec<u8>) -> GenResult<()> {
+  pub(crate) fn render_to(&self, ctx: &mut RofContext, result: &mut Vec<u8>) -> GenResult<()> {
     for block in &self.blocks {
       block.render_block(ctx, result)?;
     }
@@ -277,15 +279,12 @@ impl<'s> Template<'s> {
   }
 }
 
-impl<'s> TryFrom<(&'s [u8], RofOptions)> for Template<'s> {
+impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
   type Error = Error;
-  fn try_from((code, options): (&'s [u8], RofOptions)) -> Result<Self, Self::Error> {
-    let mut template = Template {
-      path: options.template_dir.unwrap(),
-      ..Default::default()
-    };
-    let ld = options.left_delimiter.as_ref().unwrap().as_bytes();
-    let rd = options.right_delimiter.as_ref().unwrap().as_bytes();
+  fn try_from((code, options): (&'s [u8], &RofOptions)) -> Result<Self, Self::Error> {
+    let mut template = Template::default();
+    let ld = options.left_delimiter.as_bytes();
+    let rd = options.right_delimiter.as_bytes();
     let ld_len = ld.len();
     let rd_len = rd.len();
     let mut start_index = 0;

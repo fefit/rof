@@ -1,8 +1,11 @@
 use crate::{
-  context::Context,
+  context::RofContext,
   expr::typed::KeywordType,
+  tmpl::set_include_chain,
+  types::GenResult,
+  utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
-  Rof,
+  Rof, RofOptions,
 };
 use path_absolutize::Absolutize;
 use std::{collections::HashMap, ops::Deref, rc::Rc};
@@ -10,11 +13,11 @@ use std::{collections::HashMap, ops::Deref, rc::Rc};
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: HashMap<&'static str, FuncHandle> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
-    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut Context|{
+    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
-        return RofValue::from(last_arg.is_true());
+        return Ok(RofValue::from(last_arg.is_true()));
       }
-      RofValue::from(false)
+      Ok(RofValue::from(false))
     });
     // if method
     fns.insert(
@@ -29,28 +32,42 @@ thread_local! {
     // else
     fns.insert(
       "else",
-      Rc::new(|_: &Option<RofValue>, _: Vec<RofValue>, _|{
-        RofValue::from(true)
+      Rc::new(|_: &Option<RofValue>, _: Vec<RofValue>, _| -> GenResult<RofValue> {
+        Ok(RofValue::from(true))
       }),
     );
     // for
-    fns.insert("for", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _|{
-      args.remove(0)
+    fns.insert("for", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _| -> GenResult<RofValue> {
+      Ok(args.remove(0))
     }));
     // include
-    fns.insert("include", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut Context|{
+    fns.insert("include", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue> {
       match args.remove(0).borrow().deref(){
         Value::String(file_path) => {
-          let rof_options = ctx.get_rof_options();
-          let inc_tmpl_file = rof_options.template_dir.as_ref().unwrap().join(file_path).absolutize().expect("can't get include file path").to_path_buf();
-          let cur_template = Rof::parse_template(inc_tmpl_file, rof_options).unwrap();
-          let mut cur_context = Context::new();
+          // get info from context
+          let rof_options = ctx.get_rof_options().clone();
+          let parent_tmpl_file = ctx.get_template_path().clone();
+          // paths
+          let parent_tmpl_dir = parent_tmpl_file.parent().unwrap();
+          let cur_tmpl_file = get_absolute_path(file_path, parent_tmpl_dir);
+          // check include chains
+          set_include_chain(&parent_tmpl_file, &cur_tmpl_file)?;
+          // parse the include template file
+          let cur_template = Rof::parse_template(&cur_tmpl_file, &rof_options)?;
+          // set the include template file's context
+          let mut cur_context = RofContext::new();
           if !args.is_empty(){
             cur_context.set_data(args.remove(0));
           }
-          let data = cur_template.render(&mut cur_context).unwrap();
+          // save template info to context
+          cur_context.set_rof_options(rof_options);
+          cur_context.set_template_path(cur_tmpl_file);
+          // render the include template
+          let data = cur_template.render(&mut cur_context)?;
+          // cache the return data into context
           ctx.set_include_data(data);
-          RofValue::from(Value::Keyword(KeywordType::Include))
+          // return a temp value
+          Ok(RofValue::from(Value::Keyword(KeywordType::Include)))
         },
         _ => panic!("unexpected include file path")
       }

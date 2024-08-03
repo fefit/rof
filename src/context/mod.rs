@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Deref};
+use std::{collections::HashMap, ops::Deref, path::PathBuf};
 
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
@@ -8,27 +8,29 @@ use crate::{
 };
 pub mod scope;
 #[derive(Debug)]
-pub struct Context {
+pub struct RofContext {
   pub data: RofValue,
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
+  pub(crate) template_path: PathBuf,
   pub(crate) rof_options: RofOptions,
   pub(crate) include_data: Vec<Byte>,
 }
 
-impl Default for Context {
+impl Default for RofContext {
   fn default() -> Self {
-    Context::new()
+    RofContext::new()
   }
 }
 
-impl Context {
+impl RofContext {
   pub fn new() -> Self {
     Self {
       data: RofValue::from(Value::Undefined),
       pipe: RofValue::from(Value::Undefined),
       scopes: vec![HashMap::new()],
       rof_options: Default::default(),
+      template_path: Default::default(),
       include_data: vec![],
     }
   }
@@ -79,6 +81,14 @@ impl Context {
   // get rof options
   pub(crate) fn get_rof_options(&mut self) -> &RofOptions {
     &self.rof_options
+  }
+  // set template path
+  pub(crate) fn set_template_path(&mut self, template_path: PathBuf) {
+    self.template_path = template_path;
+  }
+  // get template path
+  pub(crate) fn get_template_path(&mut self) -> &PathBuf {
+    &self.template_path
   }
   // include data
   pub(crate) fn set_include_data(&mut self, include_data: Vec<Byte>) {

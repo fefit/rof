@@ -2,7 +2,10 @@ use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 use lazy_static::lazy_static;
 
-use crate::value::{extract_this_string, FuncHandle, RofValue, Value};
+use crate::{
+  types::GenResult,
+  value::{extract_this_string, FuncHandle, RofValue, Value},
+};
 
 thread_local! {
   pub static STRING_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
@@ -10,21 +13,21 @@ thread_local! {
     // slice method
     fns.insert(
       "slice",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| {
-        Value::from("great").into()
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
+        Ok(RofValue::from("great"))
       }),
     );
     // includes method
     fns.insert(
       "includes",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| {
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
         let dst = extract_this_string(this);
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {
-            return Value::from(dst.contains(search.as_str())).into();
+            return Ok(RofValue::from(dst.contains(search.as_str())));
           }
         }
-        Value::from(false).into()
+        Ok(RofValue::from(false))
       }),
     );
     fns
