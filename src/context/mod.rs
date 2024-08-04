@@ -51,7 +51,7 @@ impl RofContext {
       }
     }
     // if not found in user defined data
-    // check if global function
+    // check if is global function
     if let Some(func) = ROF_GLOBAL_FUNCS.with(|fns| fns.get(name).cloned()) {
       return Some(RofValue::from(func));
     }

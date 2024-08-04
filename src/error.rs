@@ -80,6 +80,14 @@ pub enum CallProtoFn {
   StringProtoThisArg,
   #[error("")]
   ArrayProtoThisArg,
+  #[error("call dyn value")]
+  DynValueProtoThisArg,
+}
+
+#[derive(Debug, Error)]
+pub enum CallGlobalFn {
+  #[error("regexp constructor need provide one string argument")]
+  RegExpConstructor,
 }
 
 #[derive(Debug, Error)]

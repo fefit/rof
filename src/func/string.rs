@@ -1,8 +1,9 @@
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, ops::Deref, rc::Rc};
 
 use crate::{
+  error::CallProtoFn,
   types::GenResult,
-  value::{extract_this_string, FuncHandle, RofValue},
+  value::{extend::RegExp, extract_this_string, FuncHandle, RofValue, Value},
 };
 
 thread_local! {
@@ -10,9 +11,17 @@ thread_local! {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // slice method
     fns.insert(
-      "slice",
+      "match",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
-        Ok(RofValue::from("great"))
+        let cur_str = extract_this_string(this)?;
+        if let Some(value) = args.first(){
+          if let Value::Extend(ext_value) = value.borrow().deref(){
+            if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+              return Ok(exp.r#match(cur_str.as_str()));
+            }
+          }
+        }
+        Err(CallProtoFn::StringProtoThisArg.into())
       }),
     );
     // includes method

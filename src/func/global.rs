@@ -1,10 +1,24 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, ops::Deref, rc::Rc};
 
-use crate::value::{extract_this_string, FuncHandle, RofValue, Value};
+use crate::{
+  context::RofContext,
+  error::CallGlobalFn,
+  types::GenResult,
+  value::{extend::RegExp, impls::RofDynValue, FuncHandle, RofValue, Value},
+};
 
 thread_local! {
   pub static  ROF_GLOBAL_FUNCS: HashMap<&'static str, FuncHandle> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
+    fns.insert("re", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+      if let Some(first_arg) = args.first(){
+        if let Value::String(rule) = first_arg.borrow().deref(){
+          let re = RegExp::try_from(rule.as_str())?;
+          return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
+        }
+      }
+      Err(CallGlobalFn::RegExpConstructor.into())
+    }));
     fns
   };
 }

@@ -1,5 +1,6 @@
 use core::f64;
 use std::{
+  any::Any,
   cell::RefCell,
   fmt::{Debug, Display},
   ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
@@ -8,7 +9,7 @@ use std::{
 
 use dyn_clone::{clone_trait_object, DynClone};
 
-use crate::types::GenResult;
+use crate::{types::GenResult, utils::str_to_number_value};
 
 use super::{RofValue, Value};
 
@@ -54,32 +55,21 @@ impl<T: Into<Value>> From<T> for RofValue {
 }
 
 pub trait RofDynValue: ToString + ToNumber + Debug + DynClone {
+  fn as_any(&self) -> &dyn Any;
   fn get(&self, key: &RofValue) -> Option<RofValue>;
 }
 
 clone_trait_object!(RofDynValue);
 
-impl From<Vec<RofValue>> for RofValue {
-  fn from(arr: Vec<RofValue>) -> Self {
-    RofValue::from(Value::Array(arr))
+impl From<Box<dyn RofDynValue>> for RofValue {
+  fn from(dyn_value: Box<dyn RofDynValue>) -> Self {
+    RofValue::from(Value::Extend(dyn_value))
   }
 }
 
-pub fn str_to_number_value(cur_str: &str) -> RofValue {
-  if cur_str.is_empty() {
-    0.into()
-  } else if cur_str == "Infinity" {
-    f64::INFINITY.into()
-  } else if cur_str == "-Infinity" {
-    (-f64::INFINITY).into()
-  } else if let Ok(num) = cur_str.parse::<f64>() {
-    if num % 1.0 == 0.0 && !cur_str.contains('.') {
-      (num as i64).into()
-    } else {
-      num.into()
-    }
-  } else {
-    f64::NAN.into()
+impl From<Vec<RofValue>> for RofValue {
+  fn from(arr: Vec<RofValue>) -> Self {
+    RofValue::from(Value::Array(arr))
   }
 }
 

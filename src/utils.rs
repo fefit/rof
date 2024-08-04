@@ -9,6 +9,7 @@ use crate::{
   error::TemplateError,
   tmpl::node::EndBlock,
   types::{Byte, GenResult},
+  value::RofValue,
 };
 
 pub fn is_identifier_beginning(byte: Byte) -> bool {
@@ -121,4 +122,22 @@ pub fn get_work_dir() -> PathBuf {
       "Rof get current work directory failed, you should set an absolute root directory for it.",
     )
     .to_path_buf()
+}
+
+pub fn str_to_number_value(cur_str: &str) -> RofValue {
+  if cur_str.is_empty() {
+    0.into()
+  } else if cur_str == "Infinity" {
+    f64::INFINITY.into()
+  } else if cur_str == "-Infinity" {
+    (-f64::INFINITY).into()
+  } else if let Ok(num) = cur_str.parse::<f64>() {
+    if num % 1.0 == 0.0 && !cur_str.contains('.') {
+      (num as i64).into()
+    } else {
+      num.into()
+    }
+  } else {
+    f64::NAN.into()
+  }
 }

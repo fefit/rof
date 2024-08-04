@@ -71,6 +71,12 @@ impl Rof {
     template.render(&mut ctx)
   }
 
+  /// render code
+  pub fn render_code(&self, code: &str, mut ctx: RofContext) -> GenResult<Vec<Byte>> {
+    let template = Rof::parse_code(code, &self.options)?;
+    template.render(&mut ctx)
+  }
+
   // parse template
   pub(crate) fn parse_template(
     abs_tmpl_file: &PathBuf,

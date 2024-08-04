@@ -139,9 +139,23 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue
       }
       None
     })
-    .map_err(|_| CallProtoFn::StringProtoThisArg.into())
+    .map_err(|_| CallProtoFn::ArrayProtoThisArg.into())
   } else {
     Err(CallProtoFn::ArrayProtoThisArg.into())
+  }
+}
+
+pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn RofDynValue>>> {
+  if let Some(this_value) = this {
+    Ref::filter_map(this_value.borrow(), |v| {
+      if let Value::Extend(ext_value) = v {
+        return Some(ext_value);
+      }
+      None
+    })
+    .map_err(|_| CallProtoFn::DynValueProtoThisArg.into())
+  } else {
+    Err(CallProtoFn::DynValueProtoThisArg.into())
   }
 }
 
@@ -376,79 +390,35 @@ impl From<bool> for Value {
   }
 }
 
+// impl int types for value
+macro_rules! impl_int_for_value {
+  ($($t:ident),*) => {
+    $(
+      impl From<$t> for Value{
+        fn from(v: $t) -> Value {
+          Value::Int(v as i64)
+        }
+      }
+    )*
+  };
+}
+
+// impl float types for value
+macro_rules! impl_float_for_value {
+  ($($t:ident),*) => {
+    $(
+      impl From<$t> for Value{
+        fn from(v: $t) -> Value {
+          Value::Float(v as f64)
+        }
+      }
+    )*
+  };
+}
+
 // i8,i16,i32,i64,isize
-impl From<i8> for Value {
-  fn from(val: i8) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<i16> for Value {
-  fn from(val: i16) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<i32> for Value {
-  fn from(val: i32) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<i64> for Value {
-  fn from(val: i64) -> Self {
-    Value::Int(val)
-  }
-}
-
-impl From<isize> for Value {
-  fn from(val: isize) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-// u8,u16,u32,u64,usize
-impl From<u8> for Value {
-  fn from(val: u8) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<u16> for Value {
-  fn from(val: u16) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<u32> for Value {
-  fn from(val: u32) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<u64> for Value {
-  fn from(val: u64) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<usize> for Value {
-  fn from(val: usize) -> Self {
-    Value::Int(val as i64)
-  }
-}
-
-impl From<f64> for Value {
-  fn from(val: f64) -> Self {
-    Value::Float(val)
-  }
-}
-
-impl From<f32> for Value {
-  fn from(val: f32) -> Self {
-    Value::from(val as f64)
-  }
-}
+impl_int_for_value!(i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, usize);
+impl_float_for_value!(f32, f64);
 
 // string
 impl From<String> for Value {

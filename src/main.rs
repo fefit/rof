@@ -34,7 +34,7 @@ fn main() -> GenResult<()> {
   // data.insert(String::from("a"), 1.into());
   // ctx.set_data(Value::Object(data).into());
   // println!("{:?}", executor(&mut ctx));
-  // println!("最终的ctx==>{:?}", ctx);
+  // println!("ctx==>{:?}", ctx);
   let start_time = Instant::now();
   let rof = Rof::new(Default::default());
 
@@ -43,13 +43,14 @@ fn main() -> GenResult<()> {
   let mut list = BTreeMap::new();
   list.insert(String::from("id"), RofValue::from(1));
   list.insert(String::from("name"), RofValue::from("great"));
-  list.insert(String::from("detail"), RofValue::from("埃戈士铠甲"));
+  list.insert(String::from("detail"), RofValue::from("details"));
   data.insert(String::from("a"), RofValue::from(-1));
   data.insert(String::from("b"), RofValue::from(2));
   data.insert(String::from("list"), Value::Object(list).into());
   ctx.set_data(Value::Object(data).into());
+  // let result = rof.render_code(r#"abc{%$.a |> escape(%) %}def"#, ctx)?;
   let result = rof.render("./template/index.html", ctx)?;
-  println!("render time:{:?}微妙", start_time.elapsed().as_micros());
+  println!("render time:{:?}µs", start_time.elapsed().as_micros());
   println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())
 }
