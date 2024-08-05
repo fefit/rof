@@ -85,6 +85,14 @@ pub enum CallProtoFn {
 }
 
 #[derive(Debug, Error)]
+pub enum MethodCall {
+  #[error("{0}")]
+  Argument(String),
+  #[error("")]
+  NotFunction,
+}
+
+#[derive(Debug, Error)]
 pub enum CallGlobalFn {
   #[error("regexp constructor need provide one string argument")]
   RegExpConstructor,

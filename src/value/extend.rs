@@ -1,8 +1,9 @@
 use core::f64;
-use std::{any::Any, borrow::Borrow, cell::Ref, fmt::Display, ops::Deref, rc::Rc};
+use std::{any::Any, fmt::Display, ops::Deref, rc::Rc};
 
 use anyhow::Error;
-use regex::Regex;
+use chrono::{DateTime, Local, TimeZone};
+use regex::{Captures, Regex};
 
 use crate::{context::RofContext, types::GenResult};
 
@@ -12,6 +13,7 @@ use super::{
   Function, RofValue, Value,
 };
 
+/** RegExp */
 #[derive(Debug, Clone)]
 pub struct RegExp {
   pub regex: Rc<Regex>,
@@ -33,6 +35,9 @@ impl RegExp {
   pub fn test(&self, haystack: &str) -> bool {
     self.regex.is_match(haystack)
   }
+  pub fn captures<'b>(&self, haystack: &'b str) -> Option<Captures<'b>> {
+    self.regex.captures(haystack)
+  }
   pub fn r#match(&self, haystack: &str) -> RofValue {
     if let Some(captures) = self.regex.captures(haystack) {
       let mut matches: Vec<RofValue> = Vec::with_capacity(captures.len());
@@ -47,6 +52,12 @@ impl RegExp {
     } else {
       RofValue::from(Value::Null)
     }
+  }
+  pub fn replace(&self, from: &str, to: &str) -> String {
+    self.regex.replace(from, to).to_string()
+  }
+  pub fn replace_all(&self, from: &str, to: &str) -> String {
+    self.regex.replace_all(from, to).to_string()
   }
 }
 
@@ -115,3 +126,25 @@ impl RofDynValue for RegExp {
     }
   }
 }
+
+/** Date */
+#[derive(Debug, Clone)]
+pub struct Date {
+  pub datetime: Rc<DateTime<Local>>,
+}
+
+impl ToNumber for Date {
+  fn to_number(&self) -> RofValue {
+    RofValue::from(self.datetime.timestamp_millis())
+  }
+}
+
+impl Display for Date {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{}", self.datetime)
+  }
+}
+
+// impl<Tz: TimeZone> From<DateTime<Tz>> for Date {
+//   fn from(value: DateTime<Tz>) -> Self {}
+// }

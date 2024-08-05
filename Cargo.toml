@@ -7,6 +7,7 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1.0.86"
+chrono = "0.4.38"
 dyn-clone = "1.0.17"
 encoding_rs = "0.8.34"
 lazy_static = "1.5.0"

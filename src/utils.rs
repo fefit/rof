@@ -1,5 +1,6 @@
 use std::{
   cmp::Ordering,
+  ops::Deref,
   path::{Path, PathBuf},
 };
 
@@ -9,7 +10,7 @@ use crate::{
   error::TemplateError,
   tmpl::node::EndBlock,
   types::{Byte, GenResult},
-  value::RofValue,
+  value::{RofValue, Value},
 };
 
 pub fn is_identifier_beginning(byte: Byte) -> bool {
@@ -139,5 +140,30 @@ pub fn str_to_number_value(cur_str: &str) -> RofValue {
     }
   } else {
     f64::NAN.into()
+  }
+}
+
+pub fn fix_array_index(index: &RofValue, total: usize) -> usize {
+  let total = total as i64;
+  let mut cur_index = if let &Value::Int(index) = index.borrow().deref() {
+    index
+  } else if let &Value::Float(index) = index.borrow().deref() {
+    if index.is_nan() {
+      0
+    } else {
+      index as i64
+    }
+  } else {
+    0
+  };
+  if cur_index < 0 {
+    cur_index += total;
+  }
+  if cur_index < 0 {
+    0
+  } else if cur_index > total {
+    total as usize
+  } else {
+    cur_index as usize
   }
 }
