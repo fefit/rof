@@ -3,7 +3,7 @@ use std::{any::Any, fmt::Display, ops::Deref, rc::Rc};
 
 use anyhow::Error;
 use chrono::{DateTime, Local, TimeZone};
-use regex::{Captures, Regex};
+use regex::{Captures, Regex, Replacer};
 
 use crate::{context::RofContext, types::GenResult};
 
@@ -35,9 +35,6 @@ impl RegExp {
   pub fn test(&self, haystack: &str) -> bool {
     self.regex.is_match(haystack)
   }
-  pub fn captures<'b>(&self, haystack: &'b str) -> Option<Captures<'b>> {
-    self.regex.captures(haystack)
-  }
   pub fn r#match(&self, haystack: &str) -> RofValue {
     if let Some(captures) = self.regex.captures(haystack) {
       let mut matches: Vec<RofValue> = Vec::with_capacity(captures.len());
@@ -53,11 +50,11 @@ impl RegExp {
       RofValue::from(Value::Null)
     }
   }
-  pub fn replace(&self, from: &str, to: &str) -> String {
-    self.regex.replace(from, to).to_string()
+  pub fn replace<P: Replacer>(&self, haystack: &str, rep: P) -> String {
+    self.regex.replace(haystack, rep).to_string()
   }
-  pub fn replace_all(&self, from: &str, to: &str) -> String {
-    self.regex.replace_all(from, to).to_string()
+  pub fn replace_all<P: Replacer>(&self, haystack: &str, rep: P) -> String {
+    self.regex.replace_all(haystack, rep).to_string()
   }
 }
 
