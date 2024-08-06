@@ -101,6 +101,60 @@ thread_local! {
         Ok(RofValue::from(""))
       }),
     );
+    // indexOf method
+    fns.insert(
+      "indexOf",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
+        let cur_str = extract_this_string(this)?;
+        if let Some(first) = args.first(){
+          let maybe_index = match first.borrow().deref(){
+            Value::Undefined | Value::Null => None,
+            Value::String(search) => cur_str.find(search),
+            _ => cur_str.find(&first.to_string()),
+          };
+          if let Some(index) = maybe_index{
+            let bytes = cur_str.as_bytes();
+            let bytes = &bytes[..index];
+            return Ok(RofValue::from(std::str::from_utf8(&bytes).unwrap().chars().count()));
+          }
+        }
+        Ok(RofValue::from(-1))
+      }),
+    );
+    // codePointAt method
+    fns.insert(
+      "codePointAt",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
+        let cur_str = extract_this_string(this)?;
+        if let Some(first) = args.first(){
+          let index = first.to_number();
+          let maybe_index = match index.borrow().deref(){
+            Value::Int(int) => {
+              if *int >= 0{
+                Some(*int as usize)
+              } else {
+                None
+              }
+            }
+            Value::Float(float) => {
+              if float.is_nan() || float.is_infinite() || *float < 0.0{
+                None
+              } else {
+                Some(*float as usize)
+              }
+            }
+            _ => None
+          };
+          if let Some(index) = maybe_index{
+            let chars = cur_str.chars().collect::<Vec<char>>();
+            if index < chars.len(){
+              return Ok(RofValue::from(chars[index] as usize));
+            }
+          }
+        }
+        Ok(RofValue::undefined())
+      }),
+    );
     // trim method
     fns.insert(
       "trim",
@@ -126,38 +180,113 @@ thread_local! {
       }),
     );
     // padStart method
-    // fns.insert(
-    //   "padStart",
-    //   Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue>  {
-    //     let cur_str = extract_this_string(this)?;
-    //     if let Some(first) = args.first(){
-    //       let count = match first.borrow().deref(){
-    //         Value::Int(int) => *int,
-    //         Value::Float(float) => {
-    //           if float.is_infinite(){
-    //             return Err(MethodCall::Argument("'padStart' invalid count value 'Infinity'".to_string()).into());
-    //           } else float.is_nan(){
-    //             0
-    //           } else{
-    //             *float as i64
-    //           }
-    //         },
-    //         _ => 0
-    //       };
-    //       if count > 0 {
-    //         if let Some(fill) = args.get(1){
-    //           match fill.borrow().deref(){
-    //             Value::String(pad) => {
-    //               return Ok(RofValue::from(format!("{<width}")))
-    //             }
-    //             Value::Undefined => String::from(" "),
-    //           };
-    //         }
-    //       }
-    //     }
-    //     Ok(RofValue::from(this.unwrap().clone()))
-    //   }),
-    // );
+    fns.insert(
+      "padStart",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
+        let cur_str = extract_this_string(this)?;
+        if let Some(first) = args.first(){
+          let count = match first.borrow().deref(){
+            Value::Int(int) => *int,
+            Value::Float(float) => {
+              if float.is_infinite(){
+                return Err(MethodCall::Argument("'padStart' invalid count value 'Infinity'".to_string()).into());
+              } else if float.is_nan(){
+                0
+              } else {
+                *float as i64
+              }
+            },
+            _ => 0
+          };
+          let total_chars = cur_str.chars().count();
+          if count > total_chars as i64 {
+            let pad = if let Some(fill) = args.get(1){
+              match fill.borrow().deref(){
+                Value::String(pad) => {
+                  pad.to_string()
+                }
+                Value::Undefined => String::from(" "),
+                _ => fill.to_string(),
+              }
+            } else {
+              String::from(" ")
+            };
+            let prepend_count = (count as usize) - total_chars;
+            let pad_chars = pad.chars().collect::<Vec<char>>();
+            let total_pad_chars = pad_chars.len();
+            let repeat_count = prepend_count / total_pad_chars;
+            let left_count = prepend_count - repeat_count * total_pad_chars;
+            let mut ret = if repeat_count != 0{
+              pad.repeat(repeat_count)
+            } else {
+              String::new()
+            };
+            if left_count != 0{
+              for &ch in &pad_chars[..left_count]{
+                ret.push(ch);
+              }
+            }
+            ret.push_str(&cur_str);
+            return Ok(RofValue::from(ret));
+          }
+        }
+        Ok(this.clone().unwrap())
+      }),
+    );
+    // padEnd method
+    fns.insert(
+      "padEnd",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
+        let cur_str = extract_this_string(this)?;
+        if let Some(first) = args.first(){
+          let count = match first.borrow().deref(){
+            Value::Int(int) => *int,
+            Value::Float(float) => {
+              if float.is_infinite(){
+                return Err(MethodCall::Argument("'padEnd' invalid count value 'Infinity'".to_string()).into());
+              } else if float.is_nan(){
+                0
+              } else {
+                *float as i64
+              }
+            },
+            _ => 0
+          };
+          let total_chars = cur_str.chars().count();
+          if count > total_chars as i64 {
+            let pad = if let Some(fill) = args.get(1){
+              match fill.borrow().deref(){
+                Value::String(pad) => {
+                  pad.to_string()
+                }
+                Value::Undefined => String::from(" "),
+                _ => fill.to_string(),
+              }
+            } else {
+              String::from(" ")
+            };
+            let prepend_count = (count as usize) - total_chars;
+            let pad_chars = pad.chars().collect::<Vec<char>>();
+            let total_pad_chars = pad_chars.len();
+            let repeat_count = prepend_count / total_pad_chars;
+            let left_count = prepend_count - repeat_count * total_pad_chars;
+            let mut ret = cur_str.to_string();
+            if repeat_count != 0{
+              for _ in 0..repeat_count{
+                ret.push_str(&pad);
+              }
+            }
+            if left_count != 0{
+              for &ch in &pad_chars[..left_count]{
+                ret.push(ch);
+              }
+            }
+            return Ok(RofValue::from(ret));
+          }
+        }
+        Ok(this.clone().unwrap())
+      }),
+    );
     // slice method
     fns.insert(
       "slice",

@@ -20,7 +20,7 @@ use crate::{
   error::CallProtoFn,
   expr::typed::KeywordType,
   func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
-  types::GenResult,
+  types::{CodeRange, GenResult},
 };
 
 pub mod extend;
@@ -114,6 +114,7 @@ impl Function {
 
 #[derive(Debug, Default, Clone)]
 pub struct RofValue {
+  pos: CodeRange,
   value: Rc<RefCell<Value>>,
 }
 
@@ -163,6 +164,9 @@ impl RofValue {
   // static methods
   pub fn undefined() -> RofValue {
     RofValue::from(Value::Undefined)
+  }
+  pub fn null() -> RofValue {
+    RofValue::from(Value::Null)
   }
   // borrow value
   pub fn borrow(&self) -> Ref<Value> {
@@ -268,8 +272,8 @@ impl RofValue {
         Value::String(name) => {
           // static attributes
           if name == "length" {
-            let len: usize = str.chars().map(|ch| ch.len_utf16()).sum();
-            return Some(Value::from(len).into());
+            let len: usize = str.chars().count();
+            return Some(RofValue::from(len));
           }
           // prototype methods
           if let Some(proto_handle) = STRING_PROTO_FUNCS.with(|fns| fns.get(name.as_str()).cloned())
@@ -346,40 +350,61 @@ impl<'a> IntoIterator for &'a RofValue {
 
 pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut RofContext) -> GenResult<RofValue>>;
 // dynamic value
-pub enum ContextValueExecutor {
+pub enum ContextValue {
   Raw(RofValue),
   Dynamic(ExecutorHandle),
 }
 
-impl From<ExecutorHandle> for ContextValueExecutor {
+#[derive(Debug, Default)]
+pub struct ContextValueExecutor {
+  pos: CodeRange,
+  value: ContextValue,
+}
+
+impl From<ExecutorHandle> for ContextValue {
   fn from(handle: ExecutorHandle) -> Self {
     Self::Dynamic(handle)
   }
 }
 
-impl From<RofValue> for ContextValueExecutor {
+impl From<RofValue> for ContextValue {
   fn from(value: RofValue) -> Self {
     Self::Raw(value)
   }
 }
 
-impl Debug for ContextValueExecutor {
+impl From<ContextValue> for ContextValueExecutor {
+  fn from(value: ContextValue) -> Self {
+    ContextValueExecutor { pos: (0, 0), value }
+  }
+}
+
+impl<T: Into<ContextValue>> From<(T, CodeRange)> for ContextValueExecutor {
+  fn from((value, pos): (T, CodeRange)) -> Self {
+    ContextValueExecutor {
+      value: value.into(),
+      pos,
+    }
+  }
+}
+
+impl Debug for ContextValue {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     write!(f, "")
   }
 }
 
-impl Default for ContextValueExecutor {
+impl Default for ContextValue {
   fn default() -> Self {
-    ContextValueExecutor::Raw(RofValue::from(Value::Undefined))
+    ContextValue::Raw(RofValue::from(Value::Undefined))
   }
 }
 
 impl ContextValueExecutor {
   pub(crate) fn exec(&self, ctx: &mut RofContext) -> GenResult<RofValue> {
-    match self {
-      Self::Raw(value) => Ok(value.clone()),
-      Self::Dynamic(handle) => handle(ctx),
+    match &self.value {
+      ContextValue::Raw(value) => Ok(value.clone()),
+      ContextValue::Dynamic(handle) => handle(ctx),
     }
   }
 }

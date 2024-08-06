@@ -1,7 +1,8 @@
+use crate::types::CodeRange;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
-pub enum ExprParseError {
+pub enum ExpressionError {
   #[error("empty")]
   Empty,
   #[error("wrong utf8 charcter")]
@@ -102,4 +103,35 @@ pub enum CallGlobalFn {
 pub enum RuntimeError {
   #[error("")]
   CallMethodArgs,
+}
+
+#[derive(Debug, Error)]
+pub enum MappedError {
+  #[error("")]
+  Template { err: TemplateError, pos: CodeRange },
+  #[error("")]
+  Runtime { err: RuntimeError, pos: CodeRange },
+  #[error("")]
+  Expression {
+    err: ExpressionError,
+    pos: CodeRange,
+  },
+}
+
+impl From<(ExpressionError, CodeRange)> for MappedError {
+  fn from((err, pos): (ExpressionError, CodeRange)) -> Self {
+    Self::Expression { err, pos }
+  }
+}
+
+impl From<(TemplateError, CodeRange)> for MappedError {
+  fn from((err, pos): (TemplateError, CodeRange)) -> Self {
+    Self::Template { err, pos }
+  }
+}
+
+impl From<(RuntimeError, CodeRange)> for MappedError {
+  fn from((err, pos): (RuntimeError, CodeRange)) -> Self {
+    Self::Runtime { err, pos }
+  }
 }

@@ -15,7 +15,7 @@ use self::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
-  error::ExprParseError,
+  error::ExpressionError,
   types::{Byte, GenResult},
 };
 // mod
@@ -39,7 +39,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(ExprParseError::UnexpectedOperator(String::from("(")).into());
+        return Err(ExpressionError::UnexpectedOperator(String::from("(")).into());
       }
       // pop all operators
       Ok(true)
@@ -65,7 +65,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+        return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
       }
       // pop all operators until '['
       Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
@@ -93,7 +93,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+        return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
       }
       // until operator's priority less than or equal
       Ok(op_colon_priority <= op.priority)
@@ -189,7 +189,7 @@ impl<'s> Expr<'s> {
           return Ok(());
         }
       }
-      return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
     }
     Ok(())
   }
@@ -197,7 +197,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn validate_alone_keyword(&self) -> GenResult<()> {
     if self.must_keyword_alone {
-      return Err(ExprParseError::UnexpectedOperator(String::from(self.cur_byte as char)).into());
+      return Err(ExpressionError::UnexpectedOperator(String::from(self.cur_byte as char)).into());
     }
     Ok(())
   }
@@ -205,7 +205,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn validate_operator(&mut self) -> GenResult<()> {
     if !self.after_operand {
-      return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+      return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
     }
     Ok(())
   }
@@ -256,7 +256,7 @@ impl<'s> Expr<'s> {
     if !is_space_token(&prev_token) {
       if self.must_keyword_alone {
         return Err(
-          ExprParseError::UnexpectedToken(format!(
+          ExpressionError::UnexpectedToken(format!(
             "after keyword {:?}: {:?}",
             self.queue[0], prev_token
           ))
@@ -265,17 +265,17 @@ impl<'s> Expr<'s> {
       }
       if self.after_operand {
         if matches!(prev_token.r#type(), TokenType::Ident) && prev_token.bytes() == b"in" {
-          let op_token = OperatorToken::new(&OP_IN, prev_token.start_index(), false);
+          let op_token = OperatorToken::new(&OP_IN, prev_token.get_start_index(), false);
           return self.add_op_in(op_token);
         }
-        return Err(ExprParseError::UnexpectedToken(format!("{:?}", prev_token)).into());
+        return Err(ExpressionError::UnexpectedToken(format!("{:?}", prev_token)).into());
       }
       let typed_expr = prev_token.into_expr();
       if let TypedExpr::Keyword(kw) = &typed_expr {
         if !kw.is_nullish() {
           // keyword not null or undefined
           if !self.queue.is_empty() {
-            return Err(ExprParseError::UnexpectedToken(format!("keyword {:?}", kw)).into());
+            return Err(ExpressionError::UnexpectedToken(format!("keyword {:?}", kw)).into());
           }
           if kw.must_alone() {
             self.must_keyword_alone = true;
@@ -341,7 +341,7 @@ impl<'s> Expr<'s> {
       if !self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false)?
         && !self.op_token_stack.is_empty()
       {
-        return Err(ExprParseError::InvalidFunctionCall.into());
+        return Err(ExpressionError::InvalidFunctionCall.into());
       }
     }
     self
@@ -355,7 +355,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_square_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
-      return Err(ExprParseError::UnmatchedOperator(String::from("]")).into());
+      return Err(ExpressionError::UnmatchedOperator(String::from("]")).into());
     }
     self.after_operand = true;
     self.jump_initial_match();
@@ -365,7 +365,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
-      return Err(ExprParseError::UnmatchedOperator(String::from(")")).into());
+      return Err(ExpressionError::UnmatchedOperator(String::from(")")).into());
     }
     self.after_operand = true;
     self.jump_initial_match();
@@ -375,7 +375,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_colon(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false)? {
-      return Err(ExprParseError::UnmatchedOperator(String::from(":")).into());
+      return Err(ExpressionError::UnmatchedOperator(String::from(":")).into());
     }
     self.after_operand = false;
     self.jump_initial_match();
@@ -385,7 +385,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_comma(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_COMMA_POP_HANDLE, false)? {
-      return Err(ExprParseError::UnmatchedOperator(String::from(",")).into());
+      return Err(ExpressionError::UnmatchedOperator(String::from(",")).into());
     }
     self.after_operand = false;
     self.jump_initial_match();
@@ -395,7 +395,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_in(&mut self, op_token: OperatorToken) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false)? && !self.op_token_stack.is_empty() {
-      return Err(ExprParseError::UnmatchedOperator(String::from("in")).into());
+      return Err(ExpressionError::UnmatchedOperator(String::from("in")).into());
     }
     self.op_token_stack.push(op_token);
     self.after_operand = false;
@@ -472,24 +472,24 @@ impl<'s> Expr<'s> {
     // not allowed assignment
     let expr_options = GLOBAL_EXPR_OPTIONS.lock().unwrap();
     if op.assign && expr_options.no_assign {
-      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+      return Err(ExpressionError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     // not allowed non strict equal
     if expr_options.strict_equal
       && matches!(op.otype, OperatorType::Equality | OperatorType::Inequality)
     {
-      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+      return Err(ExpressionError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     // not allowed conditional operator
     if expr_options.no_conditional && matches!(op.otype, OperatorType::Conditional) {
-      return Err(ExprParseError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
+      return Err(ExpressionError::UnexpectedOperator(format!("{:?} are not allowed", op)).into());
     }
     // check if empty group
     if self.must_arrow_fn {
       if matches!(op.otype, OperatorType::Arrow) {
         self.must_arrow_fn = false;
       } else {
-        return Err(ExprParseError::UnexpectedOperator(")".to_string()).into());
+        return Err(ExpressionError::UnexpectedOperator(")".to_string()).into());
       }
     }
     let op_idx = self.cache_idx.expect("operator index must set");
@@ -519,12 +519,12 @@ impl<'s> Expr<'s> {
                 | OperatorType::PrefixIncrement
                 | OperatorType::PrefixDecrement
             ) {
-              return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+              return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
             }
           }
         } else {
           // wrong unary operators
-          return Err(ExprParseError::UnexpectedOperator(String::from("")).into());
+          return Err(ExpressionError::UnexpectedOperator(String::from("")).into());
         }
       } else {
         // binary operator/or conditional
@@ -542,7 +542,7 @@ impl<'s> Expr<'s> {
           optional_flag = true;
         } else {
           return Err(
-            ExprParseError::UnexpectedOperator(String::from("binary operator after")).into(),
+            ExpressionError::UnexpectedOperator(String::from("binary operator after")).into(),
           );
         }
       }
@@ -589,12 +589,13 @@ impl<'s> Expr<'s> {
           )
         {
           // wrong unary
-          return Err(ExprParseError::UnexpectedOperator(format!("{:?}", op)).into());
+          return Err(ExpressionError::UnexpectedOperator(format!("{:?}", op)).into());
         }
         self
           .queue
           .push(TypedExpr::Expr(Expression::Unary(UnaryExpression {
             op,
+            start_idx: op_token.start_idx,
             right: Box::new(cur_expr),
           })));
         return Ok(());
@@ -611,7 +612,9 @@ impl<'s> Expr<'s> {
           let right_expr = operands.pop().unwrap();
           let left_expr = operands.pop().unwrap();
           let cond_expr = operands.pop().unwrap();
-          if cond_expr.start_index() < op_start_idx && left_expr.start_index() > op_start_idx {
+          if cond_expr.get_start_index() < op_start_idx
+            && left_expr.get_start_index() > op_start_idx
+          {
             self
               .queue
               .push(TypedExpr::Expr(Expression::Cond(ConditionalExpression {
@@ -628,11 +631,12 @@ impl<'s> Expr<'s> {
           OperatorType::FunctionCall => {
             let mut args: Vec<TypedExpr<'_>> = vec![];
             while let Some(typed_expr) = self.queue.pop() {
-              if typed_expr.start_index() < op_start_idx {
+              if typed_expr.get_start_index() < op_start_idx {
                 args.reverse();
                 self.queue.push(TypedExpr::Fn(FunctionCall {
                   optional: op_token.flag,
                   anonymous: false,
+                  end_idx: self.cur_idx,
                   name: Box::new(typed_expr),
                   args,
                 }));
@@ -641,13 +645,13 @@ impl<'s> Expr<'s> {
                 args.push(typed_expr);
               }
             }
-            return Err(ExprParseError::UnmatchedOperator(String::from("function call")).into());
+            return Err(ExpressionError::UnmatchedOperator(String::from("function call")).into());
           }
           OperatorType::Group => {
             // groups
             let mut group_items_count: usize = 0;
             for typed_expr in self.queue.iter().rev() {
-              if typed_expr.start_index() > op_start_idx {
+              if typed_expr.get_start_index() > op_start_idx {
                 group_items_count += 1;
               } else {
                 break;
@@ -656,15 +660,19 @@ impl<'s> Expr<'s> {
             if group_items_count == 0 {
               // empty round bracket pair
               self.must_arrow_fn = true;
-              self
-                .queue
-                .push(TypedExpr::Groups(ExpressionGroups { groups: vec![] }));
+              self.queue.push(TypedExpr::Groups(ExpressionGroups {
+                groups: vec![],
+                start_idx: op_start_idx,
+                end_idx: self.cur_idx,
+              }));
             } else {
               // groups
               let groups = self.queue.split_off(self.queue.len() - group_items_count);
-              self
-                .queue
-                .push(TypedExpr::Groups(ExpressionGroups { groups }))
+              self.queue.push(TypedExpr::Groups(ExpressionGroups {
+                groups,
+                start_idx: op_start_idx,
+                end_idx: self.cur_idx,
+              }))
             }
             return Ok(());
           }
@@ -672,7 +680,7 @@ impl<'s> Expr<'s> {
             // computed member
             let mut groups: Vec<TypedExpr<'_>> = vec![];
             while let Some(typed_expr) = self.queue.pop() {
-              if typed_expr.start_index() > op_start_idx {
+              if typed_expr.get_start_index() > op_start_idx {
                 groups.push(typed_expr);
               } else {
                 let optional = op_token.flag;
@@ -683,6 +691,7 @@ impl<'s> Expr<'s> {
                   1 => {
                     self.queue.push(TypedExpr::MemberVisitor(MemberVisitor {
                       optional,
+                      end_idx: self.cur_idx,
                       object: Box::new(typed_expr),
                       key: Box::new(groups.pop().unwrap()),
                     }));
@@ -692,22 +701,27 @@ impl<'s> Expr<'s> {
                     groups.reverse();
                     self.queue.push(TypedExpr::MemberVisitor(MemberVisitor {
                       optional,
+                      end_idx: self.cur_idx,
                       object: Box::new(typed_expr),
-                      key: Box::new(TypedExpr::Groups(ExpressionGroups { groups })),
+                      key: Box::new(TypedExpr::Groups(ExpressionGroups {
+                        groups,
+                        start_idx: op_start_idx,
+                        end_idx: self.cur_idx - 1,
+                      })),
                     }));
                     return Ok(());
                   }
                 };
               }
             }
-            return Err(ExprParseError::UnexpectedOperator(String::from("]")).into());
+            return Err(ExpressionError::UnexpectedOperator(String::from("]")).into());
           }
           op_type => {
             if output_count >= 2 {
               // judge if pipeline opeartor
               if matches!(op_type, OperatorType::Pipeline) && !op_token.flag {
                 return Err(
-                  ExprParseError::UnexpectedOperator(String::from(
+                  ExpressionError::UnexpectedOperator(String::from(
                     "the pipeline operator must have one topic.",
                   ))
                   .into(),
@@ -717,7 +731,9 @@ impl<'s> Expr<'s> {
               let right_expr = operands.pop().unwrap();
               let left_expr = operands.pop().unwrap();
               // binary expression
-              if left_expr.start_index() < op_start_idx && right_expr.start_index() > op_start_idx {
+              if left_expr.get_start_index() < op_start_idx
+                && right_expr.get_start_index() > op_start_idx
+              {
                 let typed_expr = if op.assign {
                   match &left_expr {
                     TypedExpr::Ident(_) | TypedExpr::MemberVisitor(_) => {
@@ -727,7 +743,7 @@ impl<'s> Expr<'s> {
                       // object
                       if obj.optional {
                         return Err(
-                          ExprParseError::UnexpectedToken(String::from(
+                          ExpressionError::UnexpectedToken(String::from(
                             "invalid left side assignment",
                           ))
                           .into(),
@@ -736,7 +752,7 @@ impl<'s> Expr<'s> {
                     }
                     _ => {
                       return Err(
-                        ExprParseError::UnexpectedToken(String::from(
+                        ExpressionError::UnexpectedToken(String::from(
                           "invalid left side assignment",
                         ))
                         .into(),
@@ -751,7 +767,7 @@ impl<'s> Expr<'s> {
                   })
                 } else if matches!(op_type, OperatorType::Arrow) {
                   // arrow function
-                  let start_idx = left_expr.start_index();
+                  let start_idx = left_expr.get_start_index();
                   let mut params = match left_expr {
                     TypedExpr::Groups(group_expr) => {
                       let mut cur_params = vec![];
@@ -759,7 +775,7 @@ impl<'s> Expr<'s> {
                         if let TypedExpr::Ident(_) = group {
                           cur_params.push(group);
                         } else {
-                          return Err(ExprParseError::UnexpectedFuncParameters.into());
+                          return Err(ExpressionError::UnexpectedFuncParameters.into());
                         }
                       }
                       cur_params
@@ -767,12 +783,14 @@ impl<'s> Expr<'s> {
                     TypedExpr::Ident(_) => {
                       vec![left_expr]
                     }
-                    _ => return Err(ExprParseError::UnexpectedOperator("=>".to_string()).into()),
+                    _ => return Err(ExpressionError::UnexpectedOperator("=>".to_string()).into()),
                   };
+                  let end_idx = right_expr.get_end_index();
                   params.push(right_expr);
                   TypedExpr::Fn(FunctionCall {
                     anonymous: true,
                     optional: false,
+                    end_idx,
                     name: Box::new(TypedExpr::Keyword(Keyword {
                       r#type: KeywordType::Undefined,
                       start_idx,
@@ -789,7 +807,7 @@ impl<'s> Expr<'s> {
                       TypedExpr::Keyword(kw) => {
                         if matches!(kw.r#type, KeywordType::PipeTopic) {
                           return Err(
-                            ExprParseError::UnexpectedToken(String::from("must ident")).into(),
+                            ExpressionError::UnexpectedToken(String::from("must ident")).into(),
                           );
                         }
                         kw.r#type.to_string()
@@ -797,7 +815,7 @@ impl<'s> Expr<'s> {
                       TypedExpr::Bool(bl) => bl.to_string(),
                       _ => {
                         return Err(
-                          ExprParseError::UnexpectedToken(String::from("must ident")).into(),
+                          ExpressionError::UnexpectedToken(String::from("must ident")).into(),
                         );
                       }
                     };
@@ -805,6 +823,7 @@ impl<'s> Expr<'s> {
                       object: Box::new(left_expr),
                       key,
                       optional: is_optional_chaining,
+                      end_idx: self.cur_idx,
                     })
                   } else {
                     // others
@@ -824,7 +843,7 @@ impl<'s> Expr<'s> {
       }
     }
     // unexpected operator
-    Err(ExprParseError::UnexpectedOperator(String::from("expression syntax error")).into())
+    Err(ExpressionError::UnexpectedOperator(String::from("expression syntax error")).into())
   }
   /// parse
   pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
@@ -843,7 +862,7 @@ impl<'s> Expr<'s> {
     // but it's not end, the token is unclosed
     if token.end_symbol().is_some() && !token.is_end() {
       self.is_wait_end = true;
-      return Err(ExprParseError::UnclosedToken(format!("{:?}", token)).into());
+      return Err(ExpressionError::UnclosedToken(format!("{:?}", token)).into());
     }
     self.cur_idx += 1;
     self.cur_byte = b' ';
@@ -855,15 +874,15 @@ impl<'s> Expr<'s> {
     // validate expression
     if !self.op_token_stack.is_empty() {
       return Err(
-        ExprParseError::UnexpectedOperator(format!("{:?}", self.op_token_stack[0])).into(),
+        ExpressionError::UnexpectedOperator(format!("{:?}", self.op_token_stack[0])).into(),
       );
     }
     // check if has empty group
     if self.must_arrow_fn {
-      return Err(ExprParseError::UnexpectedOperator(")".to_string()).into());
+      return Err(ExpressionError::UnexpectedOperator(")".to_string()).into());
     }
     match self.queue.len() {
-      0 => Err(ExprParseError::Empty.into()),
+      0 => Err(ExpressionError::Empty.into()),
       1 => {
         let cur_expr = &self.queue[0];
         if self.must_keyword_fn {
@@ -880,9 +899,9 @@ impl<'s> Expr<'s> {
                   return Ok(());
                 }
               }
-              Err(ExprParseError::InvalidStatement(format!("{:?}", cur_expr)).into())
+              Err(ExpressionError::InvalidStatement(format!("{:?}", cur_expr)).into())
             }
-            _ => Err(ExprParseError::InvalidKeyword(format!("{:?}", cur_expr)).into()),
+            _ => Err(ExpressionError::InvalidKeyword(format!("{:?}", cur_expr)).into()),
           }
         } else {
           Ok(())
@@ -890,7 +909,7 @@ impl<'s> Expr<'s> {
       }
       _ => {
         let unclosed = &self.queue[1];
-        Err(ExprParseError::UnclosedToken(format!("{:?}", unclosed)).into())
+        Err(ExpressionError::UnclosedToken(format!("{:?}", unclosed)).into())
       }
     }
   }

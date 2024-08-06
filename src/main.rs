@@ -48,8 +48,8 @@ fn main() -> GenResult<()> {
   data.insert(String::from("b"), RofValue::from(2));
   data.insert(String::from("list"), Value::Object(list).into());
   ctx.set_data(Value::Object(data).into());
-  // let result = rof.render_code(r#"abc{%$.a |> escape(%) %}def"#, ctx)?;
-  let result = rof.render("./template/index.html", ctx)?;
+  let result = rof.render_code(r#"abc{%a + b%}哈哈{%/if%}"#, ctx)?;
+  // let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
   println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())

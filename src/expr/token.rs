@@ -5,8 +5,8 @@ use super::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
-  error::ExprParseError,
-  types::{Byte, CowByteList, GenResult},
+  error::ExpressionError,
+  types::{Byte, CodeRange, CowByteList, GenResult},
   utils::{byte_to_number, digits_to_number},
 };
 use anyhow::Ok;
@@ -29,7 +29,11 @@ pub enum LexicalContent<'s> {
   Expression(TypedExpr<'s>),
 }
 pub trait IToken<'s>: Debug + 's {
-  fn start_index(&self) -> usize;
+  fn get_start_index(&self) -> usize;
+  fn get_end_index(&self) -> usize;
+  fn get_pos(&self) -> CodeRange {
+    (self.get_start_index(), self.get_end_index())
+  }
   fn set_end(&mut self, _end_idx: usize) {}
   fn end_symbol(&self) -> Option<Byte> {
     None
@@ -80,8 +84,11 @@ impl<'s> IToken<'s> for OperatorToken {
   fn r#type(&self) -> TokenType {
     TokenType::Op
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.start_idx + self.op.symbols.len()
   }
 }
 
@@ -101,8 +108,11 @@ impl<'s> IToken<'s> for SpacesToken<'s> {
   fn is_end(&self) -> bool {
     true
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.start_idx + self.content.len()
   }
 }
 
@@ -132,8 +142,11 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
   fn is_end(&self) -> bool {
     !self.content.is_empty()
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.start_idx + self.content.len()
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     let start_idx = self.start_idx;
@@ -285,8 +298,11 @@ impl<'s> IToken<'s> for NumberToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::Number
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.end_idx
   }
   // into expr
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
@@ -414,8 +430,11 @@ impl<'s> IToken<'s> for StringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.end_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::String(*self)
@@ -458,8 +477,11 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::String
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.end_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::TemplateString(*self)
@@ -538,7 +560,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
                   Cow::Owned(num.to_string().as_bytes().to_vec()),
                 )],
               }),
-              _ => return Err(ExprParseError::InvalidObjectKey.into()),
+              _ => return Err(ExpressionError::InvalidObjectKey.into()),
             };
             self.key = Some(key);
           } else if let TypedExpr::Ident(ident) = &expr {
@@ -553,7 +575,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
             );
             self.value.push(kv);
           } else {
-            return Err(ExprParseError::InvalidObjectKey.into());
+            return Err(ExpressionError::InvalidObjectKey.into());
           }
         }
         Ok(())
@@ -563,8 +585,11 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::Object
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.end_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::Object(Object {
@@ -609,8 +634,11 @@ impl<'s> IToken<'s> for ArrayToken<'s> {
   fn r#type(&self) -> TokenType {
     TokenType::Array
   }
-  fn start_index(&self) -> usize {
+  fn get_start_index(&self) -> usize {
     self.start_idx
+  }
+  fn get_end_index(&self) -> usize {
+    self.end_idx
   }
   fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
     TypedExpr::Array(*self)

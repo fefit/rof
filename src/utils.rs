@@ -8,7 +8,7 @@ use path_absolutize::Absolutize;
 
 use crate::{
   error::TemplateError,
-  tmpl::node::EndBlock,
+  tmpl::node::{EndBlock, EndBlockType},
   types::{Byte, GenResult},
   value::{RofValue, Value},
 };
@@ -78,12 +78,12 @@ pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
     if *byte == b'/' {
       if let Some(byte) = iter.next() {
         let end_block = if byte == &b'i' && matches!(iter.next(), Some(&b'f')) {
-          EndBlock::If
+          EndBlockType::If
         } else if byte == &b'f'
           && matches!(iter.next(), Some(&b'o'))
           && matches!(iter.next(), Some(&b'r'))
         {
-          EndBlock::For
+          EndBlockType::For
         } else {
           return Err(TemplateError::UnkownEndBlock.into());
         };
@@ -92,7 +92,7 @@ pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
             return Err(TemplateError::UnkownEndBlock.into());
           }
         }
-        return Ok(Some(end_block));
+        return Ok(Some(end_block.into()));
       } else {
         break;
       }

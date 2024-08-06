@@ -7,7 +7,7 @@ use crate::{
     ARRAY_END_BYTES, GLOBAL_EMPTY_BYTES, OBJECT_DYNKEY_END_BYTES, OBJECT_STATIC_END_BYTES,
     OBJECT_VALUE_END_BYTES, TEMP_STR_END_BYTES,
   },
-  error::ExprParseError,
+  error::ExpressionError,
   expr::{
     op::{find_operator_index, Operator, OPERATORS},
     token::{ArrayToken, LexicalContent, ObjectToken, TemplateStringToken},
@@ -229,7 +229,7 @@ lazy_static! {
           expr.smr_idx = SMR_OBJ_WAIT_KEY;
           Ok(())
         } else {
-          Err(ExprParseError::UnexpectedToken("{".to_string()).into())
+          Err(ExpressionError::UnexpectedToken("{".to_string()).into())
         }
       } else {
         // try next handle
@@ -316,7 +316,7 @@ lazy_static! {
     }));
     // error
     handles.insert(SMR_JUDGE_ERR, Box::new(|expr: &mut Expr, _, _| {
-      Err(ExprParseError::UnrecognizedToken(format!("{}", expr.cur_byte)).into())
+      Err(ExpressionError::UnrecognizedToken(format!("{}", expr.cur_byte)).into())
     }));
     /* string literal */
     handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -388,7 +388,7 @@ lazy_static! {
             };
           } else {
             // wrong utf8
-            return Err(ExprParseError::WrontUtf8Character.into());
+            return Err(ExpressionError::WrontUtf8Character.into());
           }
         }
       };
@@ -407,7 +407,7 @@ lazy_static! {
           }
           return Ok(());
         }
-        Err(ExprParseError::InvalidStringEscapeSequence.into())
+        Err(ExpressionError::InvalidStringEscapeSequence.into())
       })
     );
     handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
@@ -419,7 +419,7 @@ lazy_static! {
           expr.mark_idx = expr.cur_idx;
           expr.smr_idx = SMR_STR_UNICODE_NORMAL;
         } else {
-          return Err(ExprParseError::InvalidStringEscapeSequence.into());
+          return Err(ExpressionError::InvalidStringEscapeSequence.into());
         }
         Ok(())
       })
@@ -438,7 +438,7 @@ lazy_static! {
           }
           Ok(())
         } else {
-          Err(ExprParseError::InvalidStringEscapeSequence.into())
+          Err(ExpressionError::InvalidStringEscapeSequence.into())
         }
       })
     );
@@ -448,14 +448,14 @@ lazy_static! {
         let cur_idx = expr.cur_idx;
         if cur_byte.is_ascii_hexdigit(){
           if cur_idx - mark_idx > 5 {
-            return Err(ExprParseError::InvalidStringEscapeSequence.into());
+            return Err(ExpressionError::InvalidStringEscapeSequence.into());
           }
         } else if cur_byte == b'}'{
           expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(EscapeCharacter::Unicode as u8))?;
           expr.mark_idx = cur_idx + 1;
           expr.smr_idx = expr.smr_cache_idx;
         } else {
-          return Err(ExprParseError::InvalidStringEscapeSequence.into());
+          return Err(ExpressionError::InvalidStringEscapeSequence.into());
         }
         Ok(())
       })
@@ -535,7 +535,7 @@ lazy_static! {
         // return
         return Ok(());
       }
-      Err(ExprParseError::UnexpectedToken(String::from("")).into())
+      Err(ExpressionError::UnexpectedToken(String::from("")).into())
     }));
     /* number */
     handles.insert(SMR_NUM_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -661,7 +661,7 @@ lazy_static! {
         Ok(())
       } else {
         // return error when not digit
-        Err(ExprParseError::UnrecognizedToken(String::from("number")).into())
+        Err(ExpressionError::UnrecognizedToken(String::from("number")).into())
       }
     }));
     handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -688,7 +688,7 @@ lazy_static! {
           // return
           return Ok(());
         }
-        Err(ExprParseError::UnrecognizedToken(String::from("exponention")).into())
+        Err(ExpressionError::UnrecognizedToken(String::from("exponention")).into())
       }
     }));
     handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -718,7 +718,7 @@ lazy_static! {
           expr.process_handle(code, token)
         }
       } else {
-        Err(ExprParseError::UnrecognizedToken(String::from("_")).into())
+        Err(ExpressionError::UnrecognizedToken(String::from("_")).into())
       }
     }));
     /* space */
@@ -788,7 +788,7 @@ lazy_static! {
         // object value
         expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
       } else {
-        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(ExpressionError::UnexpectedToken(format!("{}", mark_byte)).into());
       }
       expr.process_handle(code, token)
     }));
@@ -805,7 +805,7 @@ lazy_static! {
         // ignore whitespaces
         return Ok(())
       }
-      Err(ExprParseError::InvalidObjectKey.into())
+      Err(ExpressionError::InvalidObjectKey.into())
     }));
     handles.insert(SMR_OBJ_VALUE_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       // object value end
@@ -816,7 +816,7 @@ lazy_static! {
         // jump initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else {
-        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(ExpressionError::UnexpectedToken(format!("{}", mark_byte)).into());
       }
       expr.process_handle(code, token)
     }));
@@ -830,7 +830,7 @@ lazy_static! {
         // back to the initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else {
-        return Err(ExprParseError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(ExpressionError::UnexpectedToken(format!("{}", mark_byte)).into());
       }
       expr.process_handle(code, token)
     }));
@@ -871,7 +871,7 @@ lazy_static! {
         // not found an operator match current byte
         if cur_op_symbols.len() != len {
           // the operator is not ended
-          return Err(ExprParseError::UnmatchedOperator(String::from("")).into());
+          return Err(ExpressionError::UnmatchedOperator(String::from("")).into());
         }
       }
       expr.end_token(token)?;

@@ -9,7 +9,10 @@ use std::{
 
 use dyn_clone::{clone_trait_object, DynClone};
 
-use crate::{types::GenResult, utils::str_to_number_value};
+use crate::{
+  types::{CodeRange, GenResult},
+  utils::str_to_number_value,
+};
 
 use super::{RofValue, Value};
 
@@ -49,6 +52,7 @@ impl Display for RofValue {
 impl<T: Into<Value>> From<T> for RofValue {
   fn from(value: T) -> Self {
     RofValue {
+      pos: (0, 0),
       value: Rc::new(RefCell::new(value.into())),
     }
   }

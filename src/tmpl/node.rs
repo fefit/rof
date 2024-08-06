@@ -3,14 +3,13 @@ use std::{borrow::Cow, ops::Deref};
 use crate::{
   context::RofContext,
   error::ForInLoopLogic,
-  types::{CowByteList, GenResult},
+  types::{CodeRange, CowByteList, GenResult},
   value::{ContextValueExecutor, RofValue, Value},
 };
 
 #[derive(Debug, Default)]
 pub struct Text<'s> {
-  pub start_idx: usize,
-  pub end_idx: usize,
+  pub pos: CodeRange,
   pub code: CowByteList<'s>,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -25,7 +24,7 @@ pub enum IfElseType {
 #[derive(Debug, Default)]
 pub struct IfElseBlock<'s> {
   pub is_end: bool,
-  pub start_idx: usize,
+  pub pos: CodeRange,
   pub r#type: IfElseType,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
@@ -34,15 +33,30 @@ pub struct IfElseBlock<'s> {
 }
 
 #[derive(Debug)]
-pub enum EndBlock {
+pub enum EndBlockType {
   If,
   For,
+}
+
+#[derive(Debug)]
+pub struct EndBlock {
+  pub pos: CodeRange,
+  pub r#type: EndBlockType,
+}
+
+impl From<EndBlockType> for EndBlock {
+  fn from(r#type: EndBlockType) -> Self {
+    EndBlock {
+      pos: (0, 0),
+      r#type,
+    }
+  }
 }
 
 #[derive(Debug, Default)]
 pub struct ForInBlock<'s> {
   pub is_end: bool,
-  pub start_idx: usize,
+  pub pos: CodeRange,
   pub executor: ContextValueExecutor,
   pub first_node: Option<Box<Block<'s>>>,
   pub next_node: Option<Box<Block<'s>>>,
@@ -50,7 +64,7 @@ pub struct ForInBlock<'s> {
 
 #[derive(Debug)]
 pub struct Keyword<'s> {
-  pub start_idx: usize,
+  pub pos: CodeRange,
   pub r#type: LoopKeyword,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -61,10 +75,10 @@ pub enum LoopKeyword {
   Continue,
 }
 
-impl<'s> From<(LoopKeyword, usize)> for Keyword<'s> {
-  fn from((r#type, start_idx): (LoopKeyword, usize)) -> Self {
+impl<'s> From<(LoopKeyword, CodeRange)> for Keyword<'s> {
+  fn from((r#type, pos): (LoopKeyword, CodeRange)) -> Self {
     Keyword {
-      start_idx,
+      pos,
       r#type,
       next_node: None,
     }
@@ -204,13 +218,29 @@ impl<'s> Block<'s> {
       Block::Keyword(keyword) => get_linked_next_node(&mut keyword.next_node),
     }
   }
+  pub(crate) fn get_pos(&self) -> CodeRange {
+    match self {
+      Block::Assign(assign) => assign.pos,
+      Block::Output(output) => output.pos,
+      Block::IfElseBlock(ifelse) => ifelse.pos,
+      Block::ForInBlock(for_in) => for_in.pos,
+      Block::Keyword(keyword) => keyword.pos,
+      Block::Text(text) => text.pos,
+    }
+  }
   // render
-  pub(crate) fn render_block(&self, ctx: &mut RofContext, result: &mut Vec<u8>) -> GenResult<()> {
+  pub(crate) fn render_block(
+    &self,
+    ctx: &mut RofContext,
+    result: &mut Vec<u8>,
+    block_pos: &mut CodeRange,
+  ) -> GenResult<()> {
+    *block_pos = self.get_pos();
     match self {
       Block::Text(text) => {
         result.extend_from_slice(&text.code);
         if let Some(next_node) = &text.next_node {
-          next_node.render_block(ctx, result)?;
+          next_node.render_block(ctx, result, block_pos)?;
         }
       }
       Block::Assign(assign) => {
@@ -219,7 +249,7 @@ impl<'s> Block<'s> {
         executor.exec(ctx)?;
         // set new variable
         if let Some(next_node) = &assign.next_node {
-          next_node.render_block(ctx, result)?;
+          next_node.render_block(ctx, result, block_pos)?;
         }
       }
       Block::Output(output) => {
@@ -231,7 +261,7 @@ impl<'s> Block<'s> {
           result.extend_from_slice(&value.borrow().deref().as_bytes());
         }
         if let Some(next_node) = &output.next_node {
-          next_node.render_block(ctx, result)?;
+          next_node.render_block(ctx, result, block_pos)?;
         }
       }
       Block::IfElseBlock(ifelse_block) => {
@@ -241,7 +271,7 @@ impl<'s> Block<'s> {
         if executor.exec(ctx)?.is_true() {
           // render child nodes
           if let Some(first_node) = &ifelse_block.first_node {
-            first_node.render_block(ctx, result)?;
+            first_node.render_block(ctx, result, block_pos)?;
           }
           // pop the scope values
           ctx.pop_scope();
@@ -249,14 +279,14 @@ impl<'s> Block<'s> {
           // pop the scope values before render next feature
           ctx.pop_scope();
           // render the feature node
-          if_feature.render_block(ctx, result)?;
+          if_feature.render_block(ctx, result, block_pos)?;
         } else {
           // pop the scope values after if end
           ctx.pop_scope();
         }
         // always render next sibling nodes
         if let Some(next_node) = &ifelse_block.next_node {
-          next_node.render_block(ctx, result)?;
+          next_node.render_block(ctx, result, block_pos)?;
         }
       }
       Block::ForInBlock(for_block) => {
@@ -311,7 +341,7 @@ impl<'s> Block<'s> {
                 let first_node = for_block.first_node.as_ref().unwrap();
                 for (index, args) in loop_target.into_iter().enumerate() {
                   set_loop_var(ctx, args, index);
-                  if let Err(e) = first_node.render_block(ctx, result) {
+                  if let Err(e) = first_node.render_block(ctx, result, block_pos) {
                     if let Some(err) = e.downcast_ref::<ForInLoopLogic>() {
                       match err {
                         ForInLoopLogic::ShouldBreak => {
@@ -338,7 +368,7 @@ impl<'s> Block<'s> {
         ctx.pop_scope();
         // render next sibling node
         if let Some(next_node) = &for_block.next_node {
-          next_node.render_block(ctx, result)?;
+          next_node.render_block(ctx, result, block_pos)?;
         }
         return data;
       }
@@ -357,6 +387,7 @@ impl<'s> Block<'s> {
  */
 #[derive(Debug, Default)]
 pub struct Assign<'s> {
+  pub pos: CodeRange,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -367,6 +398,7 @@ pub struct Assign<'s> {
 #[derive(Debug, Default)]
 pub struct Output<'s> {
   pub is_include: bool,
+  pub pos: CodeRange,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
 }

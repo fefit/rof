@@ -66,6 +66,7 @@ impl Rof {
   ) -> GenResult<Vec<Byte>> {
     let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
     let template = Rof::parse_template(&tmpl_file, &self.options)?;
+
     ctx.set_rof_options(self.options.clone());
     ctx.set_template_path(tmpl_file);
     template.render(&mut ctx)
@@ -74,6 +75,7 @@ impl Rof {
   /// render code
   pub fn render_code(&self, code: &str, mut ctx: RofContext) -> GenResult<Vec<Byte>> {
     let template = Rof::parse_code(code, &self.options)?;
+    println!("template:{:?}", template);
     template.render(&mut ctx)
   }
 
@@ -93,6 +95,7 @@ impl Rof {
       file.read_to_end(&mut code)?;
       // generate the template
       let template = Rof::parse_code(&code, options)?;
+
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       set_cached_template(abs_tmpl_file.clone(), template);
