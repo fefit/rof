@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Deref, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,

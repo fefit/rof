@@ -25,6 +25,7 @@ use crate::{
 
 pub mod extend;
 pub mod impls;
+pub mod ser;
 
 #[derive(Debug, Default, Clone)]
 pub enum Value {
