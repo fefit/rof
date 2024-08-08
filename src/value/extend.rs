@@ -123,25 +123,3 @@ impl RofDynValue for RegExp {
     }
   }
 }
-
-/** Date */
-#[derive(Debug, Clone)]
-pub struct Date {
-  pub datetime: Rc<DateTime<Local>>,
-}
-
-impl ToNumber for Date {
-  fn to_number(&self) -> RofValue {
-    RofValue::from(self.datetime.timestamp_millis())
-  }
-}
-
-impl Display for Date {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "{}", self.datetime)
-  }
-}
-
-// impl<Tz: TimeZone> From<DateTime<Tz>> for Date {
-//   fn from(value: DateTime<Tz>) -> Self {}
-// }

@@ -4,14 +4,10 @@ use anyhow::Ok;
 
 use crate::{
   context::RofContext,
-  error::{CallProtoFn, MethodCall},
+  error::MethodCall,
   types::GenResult,
   utils::fix_array_index,
-  value::{
-    extract_this_array,
-    impls::{StrictEq, ToNumber},
-    FuncHandle, RofValue, Value,
-  },
+  value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
 };
 
 thread_local! {

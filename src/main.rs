@@ -1,17 +1,28 @@
-use std::{
-  cell::RefCell,
-  collections::{BTreeMap, HashMap},
-  rc::Rc,
-  time::Instant,
-};
-
+use chrono::Utc;
 use rof::{
   context::RofContext,
   expr::Expr,
   types::GenResult,
-  value::{ContextValueExecutor, RofValue, Value},
+  value::{ContextValueExecutor, DateTime, RofValue, Value},
   Rof,
 };
+use serde::Serialize;
+use std::{
+  cell::RefCell,
+  collections::{BTreeMap, HashMap},
+  rc::Rc,
+  str::FromStr,
+  time::Instant,
+};
+
+#[derive(Serialize)]
+pub struct Person {
+  pub name: &'static str,
+  pub age: u8,
+  pub is_student: bool,
+  pub date: DateTime,
+  pub mates: Option<HashMap<&'static str, Box<Person>>>,
+}
 
 fn main() -> GenResult<()> {
   // let mut expr = Expr::default();
@@ -37,18 +48,40 @@ fn main() -> GenResult<()> {
   // println!("ctx==>{:?}", ctx);
   let start_time = Instant::now();
   let rof = Rof::new(Default::default());
-
   let mut ctx = RofContext::default();
-  let mut data = BTreeMap::new();
-  let mut list = BTreeMap::new();
-  list.insert(String::from("id"), RofValue::from(1));
-  list.insert(String::from("name"), RofValue::from("great"));
-  list.insert(String::from("detail"), RofValue::from("details"));
-  data.insert(String::from("a"), RofValue::from(-1));
-  data.insert(String::from("b"), RofValue::from(2));
-  data.insert(String::from("list"), Value::Object(list).into());
-  ctx.set_data(Value::Object(data).into());
-  let result = rof.render_code(r#"abc{%a + b%}哈哈{%/if%}"#, ctx)?;
+  let mut mates = HashMap::new();
+  mates.insert(
+    "one",
+    Box::new(Person {
+      name: "Gaven",
+      age: 24,
+      is_student: true,
+      mates: None,
+      date: DateTime::from(
+        chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_micros()).unwrap(),
+      ),
+    }),
+  );
+  let person = Person {
+    name: "jack",
+    age: 25,
+    is_student: true,
+    mates: Some(mates),
+    date: DateTime::from(
+      chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap(),
+    ),
+  };
+  ctx.set_data(RofValue::from_ser(&person)?);
+  let result = rof.render_code(
+    r#"name:{%$.name%}|age:{%$.age%}|is_student:{%$.is_student%}{%$.date%}
+    {%if($.mates)%}
+      {%for(mate in $.mates)%}
+        {%mate.name%}|{%mate.age%}|{%mate.is_student%}
+      {%/for%}
+    {%/if%}
+    "#,
+    ctx,
+  )?;
   // let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
   println!("render result:{:?}", std::str::from_utf8(&result).unwrap());

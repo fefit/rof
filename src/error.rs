@@ -1,4 +1,7 @@
+use std::fmt::Display;
+
 use crate::types::CodeRange;
+use serde::ser::Error as SerdeSerError;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -43,6 +46,22 @@ pub enum ExprExecError {
   FuncParameterNotIdent,
   #[error("")]
   ArrayMethodNonFuncArg,
+}
+
+#[derive(Error, Debug)]
+pub enum ValueSerializeError {
+  #[error("")]
+  InvalidObjectKey,
+  #[error("")]
+  Serialize(String),
+  #[error("")]
+  InvalidBytes,
+}
+
+impl SerdeSerError for ValueSerializeError {
+  fn custom<T: Display>(msg: T) -> Self {
+    Self::Serialize(msg.to_string())
+  }
 }
 
 #[derive(Debug, Error)]

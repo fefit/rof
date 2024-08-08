@@ -2,14 +2,16 @@ use core::f64;
 use std::{
   borrow::Cow,
   cell::{Ref, RefCell, RefMut},
-  collections::{btree_map, BTreeMap, HashMap},
-  fmt::Debug,
+  collections::{btree_map, BTreeMap},
+  fmt::{Debug, Display},
   ops::Deref,
   rc::Rc,
   vec,
 };
 
+use chrono::Utc;
 use impls::RofDynValue;
+use serde::Serialize;
 
 use crate::{
   constants::{
@@ -38,6 +40,7 @@ pub enum Value {
   String(String),
   Array(Vec<RofValue>),
   Object(BTreeMap<String, RofValue>),
+  Date(DateTime),
   Keyword(KeywordType),
   Function(Function),
   Extend(Box<dyn RofDynValue>),
@@ -86,8 +89,65 @@ impl Value {
       }
       Value::Object(_) => Cow::Borrowed(OBJECT_TOSTRING_BYTES),
       Value::Function(_) => Cow::Borrowed(FUNCTION_TOSTRING_BYTES),
+      Value::Date(dt) => Cow::Owned(dt.to_string().as_bytes().to_vec()),
       Value::Extend(ext_value) => Cow::Owned(ext_value.to_string().as_bytes().to_vec()),
       Value::Keyword(_) => panic!("unexpected keyword token"),
+    }
+  }
+}
+
+impl Display for Value {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let display_string = match self {
+      Value::Undefined => String::from("undefined"),
+      Value::Null => String::from("null"),
+      Value::Bool(bl) => bl.to_string(),
+      Value::Int(num) => num.to_string(),
+      Value::Float(num) => num.to_string(),
+      Value::String(str) => str.to_string(),
+      Value::Array(arr) => {
+        let total = arr.len();
+        if total == 0 {
+          String::from("")
+        } else if total == 1 {
+          arr[0].to_string()
+        } else {
+          let mut res = arr[0].to_string();
+          for item in &arr[1..] {
+            res.push(',');
+            res.push_str(&item.to_string());
+          }
+          res
+        }
+      }
+      Value::Object(_) => String::from("[object Object]"),
+      Value::Date(date) => date.to_string(),
+      Value::Function(_) => String::from("function(){ [native code] }"),
+      Value::Extend(ext_value) => ext_value.to_string(),
+      Value::Keyword(_) => panic!("unexpected keyword token"),
+    };
+    write!(f, "{}", display_string)
+  }
+}
+
+impl Serialize for Value {
+  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+  where
+    S: serde::Serializer,
+  {
+    match self {
+      Value::Bool(v) => serializer.serialize_bool(*v),
+      Value::Int(v) => serializer.serialize_i64(*v),
+      Value::Float(v) => serializer.serialize_f64(*v),
+      Value::String(v) => serializer.serialize_str(v),
+      Value::Null => serializer.serialize_unit(),
+      Value::Undefined => serializer.serialize_str("undefined"),
+      Value::Array(v) => v.serialize(serializer),
+      Value::Object(v) => v.serialize(serializer),
+      Value::Keyword(v) => serializer.serialize_str(&v.to_string()),
+      Value::Function(_) => serializer.serialize_str(&self.to_string()),
+      Value::Extend(v) => serializer.serialize_str(&v.to_string()),
+      Value::Date(datetime) => datetime.0.serialize(serializer),
     }
   }
 }
@@ -110,6 +170,23 @@ impl Function {
   pub fn exec(&self, args: Vec<RofValue>, ctx: &mut RofContext) -> GenResult<RofValue> {
     let handle = &self.handle;
     handle(&self.this, args, ctx)
+  }
+}
+
+/** datetime */
+#[derive(Debug, Default, Clone)]
+pub struct DateTime(chrono::DateTime<Utc>);
+
+impl Deref for DateTime {
+  type Target = chrono::DateTime<Utc>;
+  fn deref(&self) -> &Self::Target {
+    &self.0
+  }
+}
+
+impl From<chrono::DateTime<Utc>> for DateTime {
+  fn from(dt: chrono::DateTime<Utc>) -> Self {
+    Self(dt)
   }
 }
 
@@ -484,15 +561,27 @@ impl<T: Into<Value> + Clone> From<&[T]> for Value {
   }
 }
 
+impl From<Vec<RofValue>> for Value {
+  fn from(arr: Vec<RofValue>) -> Self {
+    Value::Array(arr)
+  }
+}
+
 // object
-impl<T: Into<Value>> From<HashMap<String, T>> for Value {
-  fn from(value: HashMap<String, T>) -> Self {
+impl<T: Into<Value>> From<BTreeMap<String, T>> for Value {
+  fn from(obj: BTreeMap<String, T>) -> Self {
     Value::Object(
-      value
+      obj
         .into_iter()
         .map(|v| (v.0, RofValue::from(v.1)))
         .collect(),
     )
+  }
+}
+
+impl From<BTreeMap<String, RofValue>> for Value {
+  fn from(obj: BTreeMap<String, RofValue>) -> Self {
+    Value::Object(obj)
   }
 }
 
@@ -503,5 +592,11 @@ impl From<FuncHandle> for Value {
       this: None,
       handle: func,
     })
+  }
+}
+
+impl From<chrono::DateTime<Utc>> for Value {
+  fn from(dt: chrono::DateTime<Utc>) -> Self {
+    Value::Date(DateTime::from(dt))
   }
 }

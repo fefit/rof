@@ -9,7 +9,6 @@ use anyhow::{Context, Error};
 
 use crate::{
   context::RofContext,
-  expr::token::IToken,
   func::builtin::ROF_BUILTIN_FUNCS,
   types::{CodeRange, CowByteList, GenResult},
   value::{

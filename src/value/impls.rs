@@ -8,44 +8,15 @@ use std::{
 };
 
 use dyn_clone::{clone_trait_object, DynClone};
+use serde::Serialize;
 
-use crate::{
-  types::{CodeRange, GenResult},
-  utils::str_to_number_value,
-};
+use crate::utils::str_to_number_value;
 
 use super::{RofValue, Value};
 
 impl Display for RofValue {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    let display_string = match self.borrow().deref() {
-      Value::Undefined => String::from("undefined"),
-      Value::Null => String::from("null"),
-      Value::Bool(bl) => bl.to_string(),
-      Value::Int(num) => num.to_string(),
-      Value::Float(num) => num.to_string(),
-      Value::String(str) => str.to_string(),
-      Value::Array(arr) => {
-        let total = arr.len();
-        if total == 0 {
-          String::from("")
-        } else if total == 1 {
-          arr[0].to_string()
-        } else {
-          let mut res = arr[0].to_string();
-          for item in &arr[1..] {
-            res.push(',');
-            res.push_str(&item.to_string());
-          }
-          res
-        }
-      }
-      Value::Object(_) => String::from("[object Object]"),
-      Value::Function(_) => String::from("function(){ [native code] }"),
-      Value::Extend(ext_value) => ext_value.to_string(),
-      Value::Keyword(_) => panic!("unexpected keyword token"),
-    };
-    write!(f, "{}", display_string)
+    write!(f, "{}", self.borrow().deref())
   }
 }
 
@@ -71,9 +42,12 @@ impl From<Box<dyn RofDynValue>> for RofValue {
   }
 }
 
-impl From<Vec<RofValue>> for RofValue {
-  fn from(arr: Vec<RofValue>) -> Self {
-    RofValue::from(Value::Array(arr))
+impl Serialize for RofValue {
+  fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+  where
+    S: serde::Serializer,
+  {
+    self.borrow().deref().serialize(serializer)
   }
 }
 
@@ -87,9 +61,11 @@ impl ToPrimitive for RofValue {
       Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::String(_) => self.clone(),
       Value::Null => 0.into(),
       Value::Undefined => f64::NAN.into(),
-      Value::Object(_) | Value::Array(_) | Value::Function(_) | Value::Extend(_) => {
-        self.to_string().into()
-      }
+      Value::Object(_)
+      | Value::Array(_)
+      | Value::Function(_)
+      | Value::Extend(_)
+      | Value::Date(_) => self.to_string().into(),
       Value::Keyword(_) => panic!("unexpected keyword token"),
     }
   }
@@ -109,6 +85,7 @@ impl ToNumber for RofValue {
       Value::Bool(bl) => (if *bl { 1 } else { 0 }).into(),
       Value::String(cur_str) => str_to_number_value(cur_str),
       Value::Keyword(kw) => panic!("unexpected keyword token:{:?}", kw),
+      Value::Date(date) => date.timestamp_millis().into(),
       Value::Extend(ext_value) => ext_value.to_number(),
       _ => str_to_number_value(&self.to_string()),
     }
