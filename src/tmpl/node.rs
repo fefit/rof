@@ -9,7 +9,7 @@ use crate::{
 
 #[derive(Debug, Default)]
 pub struct Text<'s> {
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub code: CowByteList<'s>,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -24,7 +24,7 @@ pub enum IfElseType {
 #[derive(Debug, Default)]
 pub struct IfElseBlock<'s> {
   pub is_end: bool,
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub r#type: IfElseType,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
@@ -40,14 +40,14 @@ pub enum EndBlockType {
 
 #[derive(Debug)]
 pub struct EndBlock {
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub r#type: EndBlockType,
 }
 
 impl From<EndBlockType> for EndBlock {
   fn from(r#type: EndBlockType) -> Self {
     EndBlock {
-      pos: (0, 0),
+      location: (0, 0),
       r#type,
     }
   }
@@ -56,7 +56,7 @@ impl From<EndBlockType> for EndBlock {
 #[derive(Debug, Default)]
 pub struct ForInBlock<'s> {
   pub is_end: bool,
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub executor: ContextValueExecutor,
   pub first_node: Option<Box<Block<'s>>>,
   pub next_node: Option<Box<Block<'s>>>,
@@ -64,7 +64,7 @@ pub struct ForInBlock<'s> {
 
 #[derive(Debug)]
 pub struct Keyword<'s> {
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub r#type: LoopKeyword,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -76,9 +76,9 @@ pub enum LoopKeyword {
 }
 
 impl<'s> From<(LoopKeyword, CodeRange)> for Keyword<'s> {
-  fn from((r#type, pos): (LoopKeyword, CodeRange)) -> Self {
+  fn from((r#type, location): (LoopKeyword, CodeRange)) -> Self {
     Keyword {
-      pos,
+      location,
       r#type,
       next_node: None,
     }
@@ -220,12 +220,12 @@ impl<'s> Block<'s> {
   }
   pub(crate) fn get_pos(&self) -> CodeRange {
     match self {
-      Block::Assign(assign) => assign.pos,
-      Block::Output(output) => output.pos,
-      Block::IfElseBlock(ifelse) => ifelse.pos,
-      Block::ForInBlock(for_in) => for_in.pos,
-      Block::Keyword(keyword) => keyword.pos,
-      Block::Text(text) => text.pos,
+      Block::Assign(assign) => assign.location,
+      Block::Output(output) => output.location,
+      Block::IfElseBlock(ifelse) => ifelse.location,
+      Block::ForInBlock(for_in) => for_in.location,
+      Block::Keyword(keyword) => keyword.location,
+      Block::Text(text) => text.location,
     }
   }
   // render
@@ -387,7 +387,7 @@ impl<'s> Block<'s> {
  */
 #[derive(Debug, Default)]
 pub struct Assign<'s> {
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -398,7 +398,7 @@ pub struct Assign<'s> {
 #[derive(Debug, Default)]
 pub struct Output<'s> {
   pub is_include: bool,
-  pub pos: CodeRange,
+  pub location: CodeRange,
   pub executor: ContextValueExecutor,
   pub next_node: Option<Box<Block<'s>>>,
 }

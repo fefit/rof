@@ -5,13 +5,13 @@ use super::{
 };
 use crate::{
   constants::GLOBAL_EMPTY_BYTES,
-  error::ExpressionError,
+  error::SyntaxError,
   types::{Byte, CodeRange, CowByteList, GenResult},
   utils::{byte_to_number, digits_to_number},
 };
 use anyhow::Ok;
 use num_enum::TryFromPrimitive;
-use std::{borrow::Cow, fmt::Debug};
+use std::{borrow::Cow, convert::TryFrom, fmt::Debug};
 
 pub enum TokenType {
   String,
@@ -560,7 +560,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
                   Cow::Owned(num.to_string().as_bytes().to_vec()),
                 )],
               }),
-              _ => return Err(ExpressionError::InvalidObjectKey.into()),
+              _ => return Err(SyntaxError::InvalidObjectKey.into()),
             };
             self.key = Some(key);
           } else if let TypedExpr::Ident(ident) = &expr {
@@ -575,7 +575,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
             );
             self.value.push(kv);
           } else {
-            return Err(ExpressionError::InvalidObjectKey.into());
+            return Err(SyntaxError::InvalidObjectKey.into());
           }
         }
         Ok(())

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Deref, rc::Rc};
+use std::{collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
 
 use crate::{
   context::RofContext,
@@ -8,7 +8,7 @@ use crate::{
 };
 
 thread_local! {
-  pub static  ROF_GLOBAL_FUNCS: HashMap<&'static str, FuncHandle> = {
+  pub static ROF_GLOBAL_FUNCS: HashMap<&'static str, FuncHandle> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     fns.insert("re", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){

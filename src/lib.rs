@@ -1,4 +1,6 @@
-use std::{cell::RefCell, collections::HashMap, fs::File, io::Read, path::PathBuf, rc::Rc};
+use std::{
+  cell::RefCell, collections::HashMap, convert::TryFrom, fs::File, io::Read, path::PathBuf, rc::Rc,
+};
 
 use context::RofContext;
 use tmpl::Template;
@@ -11,6 +13,7 @@ thread_local! {
 }
 
 pub mod constants;
+#[macro_use]
 pub mod context;
 pub mod error;
 pub mod expr;

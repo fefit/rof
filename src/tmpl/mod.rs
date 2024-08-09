@@ -15,7 +15,13 @@ use node::{
   Assign, Block, EndBlock, EndBlockType, ForInBlock, IfElseBlock, IfElseType,
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
-use std::{borrow::Cow, collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{
+  borrow::Cow,
+  collections::HashMap,
+  convert::{TryFrom, TryInto},
+  path::PathBuf,
+  sync::Mutex,
+};
 
 lazy_static! {
   pub static ref ROF_INCLUDE_CHAINS: Mutex<IncludeChains> = Mutex::new(IncludeChains::default());
@@ -311,12 +317,12 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
             if ld_idx != 0 {
               template.set_text_block(Text {
                 code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                pos: (start_index, actual_ld_idx),
+                location: (start_index, actual_ld_idx),
                 next_node: None,
               })?;
             }
             let expr_start_idx = actual_ld_idx + ld_len;
-            end_block.pos = (expr_start_idx, expr_start_idx + seg.len());
+            end_block.location = (expr_start_idx, expr_start_idx + seg.len());
             template.set_end_block(end_block)?;
           } else {
             let mut left_code = &next_code[rd_idx + rd_len..];
@@ -328,14 +334,14 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                   if ld_idx != 0 {
                     template.set_text_block(Text {
                       code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                      pos: (start_index, actual_ld_idx),
+                      location: (start_index, actual_ld_idx),
                       next_node: None,
                     })?;
                   }
                   // the expression is ok
                   let expr_start_idx = actual_ld_idx + ld_len;
                   let expr_end_idx = expr_start_idx + seg.len();
-                  let pos = (expr_start_idx, expr_end_idx);
+                  let location = (expr_start_idx, expr_end_idx);
                   let typed_expr = expr.typed()?;
                   match &typed_expr {
                     TypedExpr::Assign(_) => {
@@ -349,7 +355,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                         template.set_elif_block(IfElseBlock {
                           r#type: node::IfElseType::Else,
                           is_end: false,
-                          pos,
+                          location,
                           next_node: None,
                           first_node: None,
                           feature_node: None,
@@ -357,16 +363,16 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                         })?;
                       }
                       KeywordType::Break => {
-                        template.set_keyword_block(KeywordNode::from((LoopKeyword::Break, pos)))?;
+                        template.set_keyword_block(KeywordNode::from((LoopKeyword::Break, location)))?;
                       }
                       KeywordType::Continue => {
                         template
-                          .set_keyword_block(KeywordNode::from((LoopKeyword::Continue, pos)))?;
+                          .set_keyword_block(KeywordNode::from((LoopKeyword::Continue, location)))?;
                       }
                       _ => {
                         template.set_output_block(Output {
                           is_include: false,
-                          pos,
+                          location,
                           executor: typed_expr.try_into()?,
                           next_node: None,
                         })?;
@@ -378,7 +384,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                           KeywordType::If => {
                             template.set_if_block(IfElseBlock {
                               is_end: false,
-                              pos,
+                              location,
                               executor: typed_expr.try_into()?,
                               r#type: IfElseType::If,
                               next_node: None,
@@ -389,7 +395,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                           KeywordType::Elseif => {
                             template.set_elif_block(IfElseBlock {
                               is_end: false,
-                              pos,
+                              location,
                               executor: typed_expr.try_into()?,
                               r#type: IfElseType::Elseif,
                               next_node: None,
@@ -400,7 +406,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                           KeywordType::For => {
                             template.set_for_block(ForInBlock {
                               is_end: false,
-                              pos,
+                              location,
                               executor: typed_expr.try_into()?,
                               first_node: None,
                               next_node: None,
@@ -409,7 +415,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                           _ => {
                             template.set_output_block(Output {
                               is_include: matches!(kt, KeywordType::Include),
-                              pos,
+                              location,
                               executor: typed_expr.try_into()?,
                               next_node: None,
                             })?;
@@ -418,7 +424,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                       } else {
                         template.set_output_block(Output {
                           is_include: false,
-                          pos,
+                          location,
                           executor: typed_expr.try_into()?,
                           next_node: None,
                         })?;
@@ -427,7 +433,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                     _ => {
                       template.set_output_block(Output {
                         is_include: false,
-                        pos,
+                        location,
                         executor: typed_expr.try_into()?,
                         next_node: None,
                       })?;
@@ -464,7 +470,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
         if !all_left_code.is_empty() {
           template.set_text_block(Text {
             code: Cow::from(all_left_code),
-            pos: (start_index, code.len()),
+            location: (start_index, code.len()),
             next_node: None,
           })?;
         }

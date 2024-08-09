@@ -1,3 +1,4 @@
+use anyhow::Error;
 use serde::{
   ser::{
     self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
@@ -5,7 +6,7 @@ use serde::{
   },
   Serialize,
 };
-use std::{collections::BTreeMap, ops::Deref};
+use std::{collections::BTreeMap, convert::TryFrom, ops::Deref};
 
 use crate::error::ValueSerializeError;
 

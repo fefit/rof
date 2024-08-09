@@ -2,6 +2,7 @@ use chrono::Utc;
 use rof::{
   context::RofContext,
   expr::Expr,
+  rof_value,
   types::GenResult,
   value::{ContextValueExecutor, DateTime, RofValue, Value},
   Rof,
@@ -48,7 +49,7 @@ fn main() -> GenResult<()> {
   // println!("ctx==>{:?}", ctx);
   let start_time = Instant::now();
   let rof = Rof::new(Default::default());
-  let mut ctx = RofContext::default();
+
   let mut mates = HashMap::new();
   mates.insert(
     "one",
@@ -71,19 +72,36 @@ fn main() -> GenResult<()> {
       chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap(),
     ),
   };
-  ctx.set_data(RofValue::from_ser(&person)?);
-  let result = rof.render_code(
-    r#"name:{%$.name%}|age:{%$.age%}|is_student:{%$.is_student%}{%$.date%}
-    {%if($.mates)%}
-      {%for(mate in $.mates)%}
-        {%mate.name%}|{%mate.age%}|{%mate.is_student%}
-      {%/for%}
-    {%/if%}
-    "#,
-    ctx,
-  )?;
+  // let ctx = RofContext::from_ser(&person)?;
+  // let ctx = RofContext::from_str(
+  //   r##"{
+  //   name: "rof",
+  //   age: 24,
+  //   is_student: false,
+  //   date: 123,
+  //   mates: [{
+  //     name: "pow",
+  //     age: 20,
+  //     is_student: true
+  //   }]
+  // }"##,
+  //   None,
+  // )?;
+  // println!("ctx===>{:?}", ctx);
+  // let result = rof.render_code(
+  //   r#"name:{%$.name%}|age:{%$.age%}|is_student:{%$.is_student%}{%$.date%}
+  //   {%if($.mates)%}
+  //     {%for(mate in $.mates)%}
+  //       {%mate.name%}|{%mate.age%}|{%mate.is_student%}
+  //     {%/for%}
+  //   {%/if%}
+  //   "#,
+  //   ctx,
+  // )?;
+  let ctx = rof_value!({a:1+2, d: [1,2,"gereat",'d']});
+  println!("{:?}", ctx);
   // let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
-  println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
+  // println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())
 }

@@ -23,7 +23,7 @@ impl Display for RofValue {
 impl<T: Into<Value>> From<T> for RofValue {
   fn from(value: T) -> Self {
     RofValue {
-      pos: (0, 0),
+      location: (0, 0),
       value: Rc::new(RefCell::new(value.into())),
     }
   }

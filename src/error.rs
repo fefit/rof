@@ -5,7 +5,7 @@ use serde::ser::Error as SerdeSerError;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
-pub enum ExpressionError {
+pub enum SyntaxError {
   #[error("empty")]
   Empty,
   #[error("wrong utf8 charcter")]
@@ -20,7 +20,7 @@ pub enum ExpressionError {
   UnmatchedOperator(String),
   #[error("unexpected operator {0}")]
   UnexpectedOperator(String),
-  #[error("unexpected token {0}")]
+  #[error("unexpected token '{0}'")]
   UnexpectedToken(String),
   #[error("unclosed token {0}")]
   UnclosedToken(String),
@@ -127,30 +127,36 @@ pub enum RuntimeError {
 #[derive(Debug, Error)]
 pub enum MappedError {
   #[error("")]
-  Template { err: TemplateError, pos: CodeRange },
+  Template {
+    source: TemplateError,
+    location: CodeRange,
+  },
   #[error("")]
-  Runtime { err: RuntimeError, pos: CodeRange },
+  Runtime {
+    source: RuntimeError,
+    location: CodeRange,
+  },
   #[error("")]
   Expression {
-    err: ExpressionError,
-    pos: CodeRange,
+    source: SyntaxError,
+    location: CodeRange,
   },
 }
 
-impl From<(ExpressionError, CodeRange)> for MappedError {
-  fn from((err, pos): (ExpressionError, CodeRange)) -> Self {
-    Self::Expression { err, pos }
+impl From<(SyntaxError, CodeRange)> for MappedError {
+  fn from((source, location): (SyntaxError, CodeRange)) -> Self {
+    Self::Expression { source, location }
   }
 }
 
 impl From<(TemplateError, CodeRange)> for MappedError {
-  fn from((err, pos): (TemplateError, CodeRange)) -> Self {
-    Self::Template { err, pos }
+  fn from((source, location): (TemplateError, CodeRange)) -> Self {
+    Self::Template { source, location }
   }
 }
 
 impl From<(RuntimeError, CodeRange)> for MappedError {
-  fn from((err, pos): (RuntimeError, CodeRange)) -> Self {
-    Self::Runtime { err, pos }
+  fn from((source, location): (RuntimeError, CodeRange)) -> Self {
+    Self::Runtime { source, location }
   }
 }

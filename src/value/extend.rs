@@ -1,5 +1,5 @@
 use core::f64;
-use std::{any::Any, fmt::Display, ops::Deref, rc::Rc};
+use std::{any::Any, convert::TryFrom, fmt::Display, ops::Deref, rc::Rc};
 
 use anyhow::Error;
 use chrono::{DateTime, Local, TimeZone};

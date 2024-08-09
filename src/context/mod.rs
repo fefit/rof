@@ -1,15 +1,24 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+  collections::HashMap,
+  convert::{TryFrom, TryInto},
+  path::PathBuf,
+};
+
+use anyhow::Error;
+use serde::Serialize;
 
 use crate::{
+  error::SyntaxError,
+  expr::{typed::TypedExpr, Expr},
   func::global::ROF_GLOBAL_FUNCS,
-  types::Byte,
-  value::{RofValue, Value},
+  types::{Byte, GenResult},
+  value::{ContextValue, ContextValueExecutor, RofValue, Value},
   RofOptions,
 };
 
 #[derive(Debug)]
 pub struct RofContext {
-  pub data: RofValue,
+  pub(crate) data: RofValue,
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
   pub(crate) template_path: PathBuf,
@@ -34,13 +43,40 @@ impl RofContext {
       include_data: vec![],
     }
   }
-  pub fn set_data(&mut self, data: RofValue) {
+  /// from value impl serialize
+  pub fn from_ser<T>(value: &T) -> GenResult<Self>
+  where
+    T: Serialize + ?Sized,
+  {
+    Ok(RofContext {
+      data: RofValue::from_ser(value)?,
+      ..Default::default()
+    })
+  }
+  /// from string
+  pub fn from_str(value: &str, ctx: Option<&mut RofContext>) -> GenResult<Self> {
+    let mut expr = Expr::new();
+    expr.parse(value)?;
+    let typed_expr = expr.typed()?;
+    let executor = ContextValueExecutor::try_from(typed_expr)?;
+    let data = if let Some(ctx) = ctx {
+      executor.exec(ctx)?
+    } else {
+      let mut ctx = RofContext::new();
+      executor.exec(&mut ctx)?
+    };
+    Ok(RofContext {
+      data,
+      ..Default::default()
+    })
+  }
+  pub(crate) fn set_data(&mut self, data: RofValue) {
     self.data = data;
   }
-  pub fn set_pipe(&mut self, value: RofValue) {
+  pub(crate) fn set_pipe(&mut self, value: RofValue) {
     self.pipe = value;
   }
-  pub fn get(&self, name: &str) -> Option<RofValue> {
+  pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
     if name == "$" {
       return Some(self.data.clone());
     }
@@ -58,15 +94,15 @@ impl RofContext {
     None
   }
   // add new scope
-  pub fn push_scope(&mut self) {
+  pub(crate) fn push_scope(&mut self) {
     self.scopes.push(HashMap::new());
   }
   // remove scope
-  pub fn pop_scope(&mut self) {
+  pub(crate) fn pop_scope(&mut self) {
     self.scopes.pop();
   }
   // set scope value
-  pub fn set(&mut self, name: &str, value: RofValue) {
+  pub(crate) fn set(&mut self, name: &str, value: RofValue) {
     let last_scope = self.scopes.last_mut().expect("the root scope must exist");
     last_scope.insert(String::from(name), value);
   }
@@ -93,4 +129,76 @@ impl RofContext {
   pub(crate) fn get_include_data(&mut self) -> Vec<Byte> {
     std::mem::take(&mut self.include_data)
   }
+}
+
+#[macro_export]
+macro_rules! rof_value {
+  // array
+  ([]) => {
+    {
+      let mut arr:Vec<$crate::value::RofValue> = vec![];
+      $crate::value::RofValue::from(arr)
+    }
+  };
+  ([ $expr: expr ]) => {
+    {
+      let mut arr:Vec<$crate::value::RofValue> = vec![];
+      $crate::value::RofValue::from(arr)
+    }
+  };
+  ([ $expr: expr, $($next_expr: expr),* ]) => {
+    {
+      let mut arr:Vec<$crate::value::RofValue> = vec![];
+      $crate::value::RofValue::from(arr)
+    }
+  };
+  // object
+  ({ $($key: tt : $value: expr),* }) => {
+    {
+      let mut obj: ::std::collections::BTreeMap<String, $crate::value::RofValue> = ::std::collections::BTreeMap::new();
+      $(
+        let (key, value) = $crate::rof_value_obj_kv!($key : $value);
+        obj.insert(key, value);
+      )*
+      $crate::value::RofValue::from(obj)
+    }
+  };
+
+  // null
+  (null) => {
+    $crate::value::RofValue::null()
+  };
+  // boolean true
+  (true) => {
+    $crate::value::RofValue::from(true)
+  };
+  // boolean false
+  (false) => {
+    $crate::value::RofValue::from(false)
+  };
+  // ident
+  ($var: ident) => {
+    $crate::value::RofValue::from_ser(&$var).unwrap()
+  };
+  // string,number,char
+  ($lit:literal) => {
+    $crate::value::RofValue::from($lit)
+  };
+  // expr
+  ($expr: expr) => {
+    $crate::value::RofValue::from($expr)
+  };
+}
+
+#[macro_export]
+macro_rules! rof_value_obj_kv {
+  ($key: ident : $value: expr) => {
+    (
+      ::std::stringify!($key).to_string(),
+      $crate::rof_value!($value),
+    )
+  };
+  ($key: literal : $value: expr) => {
+    (($key).to_string(), $crate::rof_value!($value))
+  };
 }

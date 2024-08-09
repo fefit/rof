@@ -192,7 +192,7 @@ impl From<chrono::DateTime<Utc>> for DateTime {
 
 #[derive(Debug, Default, Clone)]
 pub struct RofValue {
-  pos: CodeRange,
+  location: CodeRange,
   value: Rc<RefCell<Value>>,
 }
 
@@ -435,7 +435,7 @@ pub enum ContextValue {
 
 #[derive(Debug, Default)]
 pub struct ContextValueExecutor {
-  pos: CodeRange,
+  location: CodeRange,
   value: ContextValue,
 }
 
@@ -453,15 +453,18 @@ impl From<RofValue> for ContextValue {
 
 impl From<ContextValue> for ContextValueExecutor {
   fn from(value: ContextValue) -> Self {
-    ContextValueExecutor { pos: (0, 0), value }
+    ContextValueExecutor {
+      location: (0, 0),
+      value,
+    }
   }
 }
 
 impl<T: Into<ContextValue>> From<(T, CodeRange)> for ContextValueExecutor {
-  fn from((value, pos): (T, CodeRange)) -> Self {
+  fn from((value, location): (T, CodeRange)) -> Self {
     ContextValueExecutor {
       value: value.into(),
-      pos,
+      location,
     }
   }
 }

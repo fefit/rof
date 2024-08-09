@@ -1,5 +1,6 @@
 use std::{
   collections::BTreeMap,
+  convert::TryFrom,
   fmt::Display,
   ops::{Deref, DerefMut},
   rc::Rc,
@@ -426,7 +427,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         (ctx_value, (kw.start_idx, kw.end_idx)).into()
       }
       TypedExpr::Assign(assign) => {
-        let pos = (assign.left.get_start_index(), assign.right.get_end_index());
+        let location = (assign.left.get_start_index(), assign.right.get_end_index());
         if let TypedExpr::Ident(ident) = &assign.left.deref() {
           let right_executor = ContextValueExecutor::try_from(*assign.right)?;
           let name = ident.to_string();
@@ -436,7 +437,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               ctx.set(&name, value.clone());
               Ok(value)
             }) as ExecutorHandle),
-            pos,
+            location,
           )
             .into()
         } else {
@@ -448,7 +449,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               (*left_value.borrow_mut()) = right_executor.exec(ctx)?.borrow().clone();
               Ok(left_value)
             }) as ExecutorHandle),
-            pos,
+            location,
           )
             .into()
         }
@@ -472,7 +473,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::MemberVisitor(mem_vis) => {
-        let pos = (mem_vis.object.get_start_index(), mem_vis.end_idx);
+        let location = (mem_vis.object.get_start_index(), mem_vis.end_idx);
         let obj_executor = ContextValueExecutor::try_from(*mem_vis.object)?;
         let key_executor = ContextValueExecutor::try_from(*mem_vis.key)?;
         let is_optional = mem_vis.optional;
@@ -492,7 +493,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             };
             Ok(value)
           }) as ExecutorHandle),
-          pos,
+          location,
         )
           .into()
       }
@@ -512,7 +513,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::ObjectVisitor(obj_vis) => {
-        let pos = (obj_vis.object.get_start_index(), obj_vis.end_idx);
+        let location = (obj_vis.object.get_start_index(), obj_vis.end_idx);
         let obj_executor = ContextValueExecutor::try_from(*obj_vis.object)?;
         let key = RofValue::from(obj_vis.key);
         let is_optional = obj_vis.optional;
@@ -529,12 +530,12 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               obj.get(&key).context("")
             }
           }) as ExecutorHandle),
-          pos,
+          location,
         )
           .into()
       }
       TypedExpr::Fn(mut fn_call) => {
-        let pos = (fn_call.name.get_start_index(), fn_call.end_idx);
+        let location = (fn_call.name.get_start_index(), fn_call.end_idx);
         if fn_call.anonymous {
           let value_executor = ContextValueExecutor::try_from(fn_call.args.pop().unwrap())?;
           let params = fn_call
@@ -566,7 +567,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 },
               ),
             })),
-            pos,
+            location,
           )
             .into()
         } else {
@@ -583,7 +584,6 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               if is_optional && name.is_nullish() {
                 return Ok(RofValue::undefined());
               }
-
               let get_runtime_args = |ctx: &mut RofContext| -> GenResult<Vec<RofValue>> {
                 let mut runtime_args = Vec::with_capacity(args_len);
                 for executor in &arg_executors {
@@ -616,7 +616,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               }
               panic!("{:?} is not a function", name);
             }) as ExecutorHandle),
-            pos,
+            location,
           )
             .into()
         }
@@ -625,7 +625,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         match expr {
           Expression::Binary(binary_expr) => {
             let op = binary_expr.op;
-            let pos = (
+            let location = (
               binary_expr.left.get_start_index(),
               binary_expr.right.get_end_index(),
             );
@@ -651,7 +651,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   result.push(right_executor.exec(ctx)?);
                   Ok(RofValue::from(Value::Array(result)))
                 }) as ExecutorHandle),
-                pos,
+                location,
               )
                 .into()
             } else {
@@ -716,14 +716,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   };
                   Ok(value)
                 }) as ExecutorHandle),
-                pos,
+                location,
               )
                 .into()
             }
           }
           Expression::Unary(unary_expr) => {
             let op = unary_expr.op;
-            let pos = (unary_expr.start_idx, unary_expr.right.get_end_index());
+            let location = (unary_expr.start_idx, unary_expr.right.get_end_index());
             let right_executor = ContextValueExecutor::try_from(*unary_expr.right)?;
             (
               (Box::new(move |ctx: &mut RofContext| -> GenResult<RofValue> {
@@ -797,12 +797,12 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 };
                 Ok(value)
               }) as ExecutorHandle),
-              pos,
+              location,
             )
               .into()
           }
           Expression::Cond(cond_expr) => {
-            let pos = (
+            let location = (
               cond_expr.cond.get_start_index(),
               cond_expr.right.get_end_index(),
             );
@@ -818,7 +818,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   right_executor.exec(ctx)
                 }
               }) as ExecutorHandle),
-              pos,
+              location,
             )
               .into()
           }
