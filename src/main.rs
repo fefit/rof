@@ -2,7 +2,7 @@ use chrono::Utc;
 use rof::{
   context::RofContext,
   expr::Expr,
-  rof_value,
+  rof_ctx, rof_value,
   types::GenResult,
   value::{ContextValueExecutor, DateTime, RofValue, Value},
   Rof,
@@ -98,7 +98,7 @@ fn main() -> GenResult<()> {
   //   "#,
   //   ctx,
   // )?;
-  let ctx = rof_value!({a:1+2, d: [1,2,"gereat",'d']});
+  let ctx = rof_ctx!([1, 2, 1 + 2, [2 + 5], {a:1, person: person, true:1}]);
   println!("{:?}", ctx);
   // let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());

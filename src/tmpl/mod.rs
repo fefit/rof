@@ -147,7 +147,7 @@ impl<'s> Template<'s> {
     self.render_to(ctx, &mut result)?;
     Ok(result)
   }
-  // render to vector
+  // render to vector bytes
   pub(crate) fn render_to(&self, ctx: &mut RofContext, result: &mut Vec<u8>) -> GenResult<()> {
     if !self.blocks.is_empty() {
       let mut block_pos = self.blocks[0].get_pos();
@@ -363,11 +363,14 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                         })?;
                       }
                       KeywordType::Break => {
-                        template.set_keyword_block(KeywordNode::from((LoopKeyword::Break, location)))?;
+                        template
+                          .set_keyword_block(KeywordNode::from((LoopKeyword::Break, location)))?;
                       }
                       KeywordType::Continue => {
-                        template
-                          .set_keyword_block(KeywordNode::from((LoopKeyword::Continue, location)))?;
+                        template.set_keyword_block(KeywordNode::from((
+                          LoopKeyword::Continue,
+                          location,
+                        )))?;
                       }
                       _ => {
                         template.set_output_block(Output {

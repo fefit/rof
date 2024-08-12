@@ -374,6 +374,14 @@ impl RofValue {
     };
     maybe_value
   }
+  //
+  pub fn unshift(&self, el: RofValue) {
+    if let Value::Array(arr) = self.borrow().deref() {
+      let mut cur_arr = vec![el];
+      cur_arr.extend_from_slice(arr);
+      (*self.value.borrow_mut()) = Value::Array(cur_arr);
+    }
+  }
 }
 
 pub enum RofValueIntoIter {

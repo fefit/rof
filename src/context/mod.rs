@@ -28,7 +28,16 @@ pub struct RofContext {
 
 impl Default for RofContext {
   fn default() -> Self {
-    RofContext::new()
+    Self::new()
+  }
+}
+
+impl From<RofValue> for RofContext {
+  fn from(data: RofValue) -> Self {
+    Self {
+      data,
+      ..Default::default()
+    }
   }
 }
 
@@ -48,7 +57,7 @@ impl RofContext {
   where
     T: Serialize + ?Sized,
   {
-    Ok(RofContext {
+    Ok(Self {
       data: RofValue::from_ser(value)?,
       ..Default::default()
     })
@@ -134,36 +143,17 @@ impl RofContext {
 #[macro_export]
 macro_rules! rof_value {
   // array
-  ([]) => {
+  ([$($tt: tt)*]) => {
     {
-      let mut arr:Vec<$crate::value::RofValue> = vec![];
-      $crate::value::RofValue::from(arr)
-    }
-  };
-  ([ $expr: expr ]) => {
-    {
-      let mut arr:Vec<$crate::value::RofValue> = vec![];
-      $crate::value::RofValue::from(arr)
-    }
-  };
-  ([ $expr: expr, $($next_expr: expr),* ]) => {
-    {
-      let mut arr:Vec<$crate::value::RofValue> = vec![];
-      $crate::value::RofValue::from(arr)
+      $crate::rof_value_array!(@arr [] $($tt)*)
     }
   };
   // object
-  ({ $($key: tt : $value: expr),* }) => {
+  ({ $($tt: tt)* }) => {
     {
-      let mut obj: ::std::collections::BTreeMap<String, $crate::value::RofValue> = ::std::collections::BTreeMap::new();
-      $(
-        let (key, value) = $crate::rof_value_obj_kv!($key : $value);
-        obj.insert(key, value);
-      )*
-      $crate::value::RofValue::from(obj)
+      $crate::rof_value_object_key(@obj [] $($tt)*)
     }
   };
-
   // null
   (null) => {
     $crate::value::RofValue::null()
@@ -180,25 +170,159 @@ macro_rules! rof_value {
   ($var: ident) => {
     $crate::value::RofValue::from_ser(&$var).unwrap()
   };
-  // string,number,char
-  ($lit:literal) => {
-    $crate::value::RofValue::from($lit)
-  };
-  // expr
+  // string,number,char,expr
   ($expr: expr) => {
     $crate::value::RofValue::from($expr)
   };
 }
 
 #[macro_export]
-macro_rules! rof_value_obj_kv {
-  ($key: ident : $value: expr) => {
-    (
-      ::std::stringify!($key).to_string(),
-      $crate::rof_value!($value),
-    )
+macro_rules! rof_value_array {
+  // all items extracted
+  (@arr [$($expr: expr,)*]) => {{
+    $crate::value::RofValue::from(vec![$($expr,)*])
+  }};
+  // 'null' element
+  (@arr [$($expr: expr,)*] null $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::value::RofValue::null(),] $($rest)*)
+  }};
+  // 'true' element
+  (@arr [$($expr: expr,)*] true $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::value::RofValue::from(true),] $($rest)*)
+  }};
+  // 'false' element
+  (@arr [$($expr: expr,)*] false $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::value::RofValue::from(false),] $($rest)*)
+  }};
+  // 'ident' element
+  (@arr [$($expr: expr,)*] $item: ident $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::value::RofValue::from_ser(&$item).unwrap(),] $($rest)*)
+  }};
+  // nest array element
+  (@arr [$($expr: expr,)*] [$($nest_arr: tt)*] $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::rof_value_array!(@arr [] $($nest_arr)*),] $($rest)*)
+  }};
+  // object element
+  (@arr [$($expr: expr,)*] {$($obj: tt)*} $($rest: tt)*) => {{
+    $crate::rof_value_array_comma!(@arr [$($expr,)* $crate::rof_value_object_key!(@obj [] $($obj)*),] $($rest)*)
+  }};
+  // expr element followed a comma
+  (@arr [$($expr: expr,)*] $item: expr, $($rest: tt)*) => {{
+    $crate::rof_value_array!(@arr [$($expr,)* $crate::value::RofValue::from($item),] $($rest)*)
+  }};
+  // expr element no comma followed
+  (@arr [$($expr: expr,)*] $last: expr) => {{
+    $crate::rof_value_array!(@arr [$($expr,)* $crate::value::RofValue::from($last),])
+  }};
+}
+
+#[macro_export]
+macro_rules! rof_value_array_comma {
+  // must have a comma after array element
+  (@arr [$($expr:expr,)*] , $($rest: tt)*) => {
+    $crate::rof_value_array!(@arr [$($expr,)*] $($rest)*)
   };
-  ($key: literal : $value: expr) => {
-    (($key).to_string(), $crate::rof_value!($value))
+  // the end of the array
+  (@arr [$($expr:expr,)*]) => {
+    $crate::rof_value_array!(@arr [$($expr,)*])
+  };
+  // not a comma
+  (@arr [$($expr:expr,)*] $unexpeced_array_item_end: tt) => {
+    $crate::rof_value_unexpected!($unexpeced_array_item_end);
+  };
+}
+
+#[macro_export]
+macro_rules! rof_value_object_key {
+  // end of the object
+  (@obj [$($expr:expr,)*] ) => {{
+    let mut kvs = vec![$($expr,)*];
+    let count = kvs.len() / 2;
+    let mut object = ::std::collections::BTreeMap::new();
+    for _ in 0..count{
+      let key = kvs.remove(0).to_string();
+      let value = kvs.remove(0);
+      object.insert(key, value);
+    }
+    $crate::value::RofValue::from(object)
+  }};
+  // an identifier key
+  (@obj [$($expr:expr,)*] $key:ident : $($rest:tt)*) => {
+    $crate::rof_value_object_value!(@obj [$($expr,)* RofValue::from(::std::stringify!($key)),] $($rest)*)
+  };
+  // a literal key
+  (@obj [$($expr:expr,)*] $key:literal : $($rest:tt)*) => {
+    $crate::rof_value_object_value!(@obj [$($expr,)* RofValue::from(::std::stringify!($key)),] $($rest)*)
+  };
+  // unexpected object key
+  (@obj [$($expr:expr,)*] $unexpected_key:tt) => {
+    $crate::rof_value_unexpected!($unexpected_key);
+  };
+}
+
+#[macro_export]
+macro_rules! rof_value_object_comma {
+  // must have a comma after key value pair in object
+  (@obj [$($expr:expr,)*] , $($rest: tt)*) => {
+    $crate::rof_value_object_key!(@obj [$($expr,)*] $($rest)*)
+  };
+  // the end of the object
+  (@obj [$($expr:expr,)*]) => {
+    $crate::rof_value_object_key!(@obj [$($expr,)*])
+  };
+  // not a comma
+  (@obj [$($expr:expr,)*] $unexpeced_object_item_end: tt) => {
+    $crate::rof_value_unexpected!($unexpeced_object_item_end);
+  };
+}
+
+#[macro_export]
+macro_rules! rof_value_object_value {
+  // 'null' element
+  (@obj [$($expr: expr,)*] null $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::value::RofValue::null(),] $($rest)*)
+  }};
+  // 'true' element
+  (@obj [$($expr: expr,)*] true $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::value::RofValue::from(true),] $($rest)*)
+  }};
+  // 'false' element
+  (@obj [$($expr: expr,)*] false $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::value::RofValue::from(false),] $($rest)*)
+  }};
+  // 'ident' element
+  (@obj [$($expr: expr,)*] $item: ident $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::value::RofValue::from_ser(&$item).unwrap(),] $($rest)*)
+  }};
+  // nest array element
+  (@obj [$($expr: expr,)*] [$($nest_arr: tt)*] $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::rof_value_array!(@arr [] $($nest_arr)*),] $($rest)*)
+  }};
+  // object element
+  (@obj [$($expr: expr,)*] {$($obj: tt)*} $($rest: tt)*) => {{
+    $crate::rof_value_object_comma!(@obj [$($expr,)* $crate::rof_value_object_key!(@obj [] $($obj)*),] $($rest)*)
+  }};
+  // expr element followed a comma
+  (@obj [$($expr: expr,)*] $item: expr, $($rest: tt)*) => {{
+    $crate::rof_value_object_key!(@obj [$($expr,)* $crate::value::RofValue::from($item),] $($rest)*)
+  }};
+  // expr element no comma followed
+  (@obj [$($expr: expr,)*] $last: expr) => {{
+    $crate::rof_value_object_key!(@obj [$($expr,)* $crate::value::RofValue::from($last),])
+  }};
+}
+
+#[macro_export]
+macro_rules! rof_value_unexpected {
+  ($unexpected:tt) => {};
+}
+
+#[macro_export]
+macro_rules! rof_ctx {
+  ($($tt: tt)*) => {
+    {
+      let data = $crate::rof_value!($($tt)*);
+      $crate::context::RofContext::from(data)
+    }
   };
 }
