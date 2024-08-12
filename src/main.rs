@@ -98,9 +98,9 @@ fn main() -> GenResult<()> {
   //   "#,
   //   ctx,
   // )?;
-  let ctx = rof_ctx!([1, 2, 1 + 2, [2 + 5], {a:1, person: person, true:1}]);
+  let ctx = rof_ctx!(person);
   println!("{:?}", ctx);
-  // let result = rof.render("./template/index.html", ctx)?;
+  let result = rof.render("./template/index.html", ctx)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
   // println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
   Ok(())

@@ -78,7 +78,7 @@ impl Rof {
   /// render code
   pub fn render_code(&self, code: &str, mut ctx: RofContext) -> GenResult<Vec<Byte>> {
     let template = Rof::parse_code(code, &self.options)?;
-    println!("template:{:?}", template);
+
     template.render(&mut ctx)
   }
 
@@ -98,7 +98,7 @@ impl Rof {
       file.read_to_end(&mut code)?;
       // generate the template
       let template = Rof::parse_code(&code, options)?;
-
+      println!("template:{:?}", template);
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       set_cached_template(abs_tmpl_file.clone(), template);

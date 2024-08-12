@@ -9,7 +9,7 @@ use path_absolutize::Absolutize;
 use crate::{
   error::TemplateError,
   tmpl::node::{EndBlock, EndBlockType},
-  types::{Byte, GenResult},
+  types::{Byte, CodeRange, GenResult},
   value::{RofValue, Value},
 };
 
@@ -69,7 +69,10 @@ pub fn find_bytes_pos_in(target: &[u8], search: &[u8]) -> Option<usize> {
   None
 }
 
-pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
+pub fn detect_if_endblock(
+  code: &[u8],
+  get_error_pos: impl Fn() -> CodeRange,
+) -> GenResult<Option<EndBlock>> {
   let mut iter = code.iter();
   while let Some(byte) = iter.next() {
     if byte.is_ascii_whitespace() {
@@ -85,11 +88,23 @@ pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
         {
           EndBlockType::For
         } else {
-          return Err(TemplateError::UnkownEndBlock.into());
+          return Err(
+            TemplateError::UnkownEndBlock(
+              std::str::from_utf8(code).unwrap().to_string(),
+              get_error_pos(),
+            )
+            .into(),
+          );
         };
         for next_byte in iter.by_ref() {
           if !next_byte.is_ascii_whitespace() {
-            return Err(TemplateError::UnkownEndBlock.into());
+            return Err(
+              TemplateError::UnkownEndBlock(
+                std::str::from_utf8(code).unwrap().to_string(),
+                get_error_pos(),
+              )
+              .into(),
+            );
           }
         }
         return Ok(Some(end_block.into()));
@@ -100,7 +115,13 @@ pub fn detect_if_endblock(code: &[u8]) -> GenResult<Option<EndBlock>> {
       return Ok(None);
     }
   }
-  Err(TemplateError::UnkownEndBlock.into())
+  Err(
+    TemplateError::UnkownEndBlock(
+      std::str::from_utf8(code).unwrap().to_string(),
+      get_error_pos(),
+    )
+    .into(),
+  )
 }
 
 pub fn get_absolute_path<T: Into<PathBuf>>(tmpl_file: T, base_dir: &Path) -> PathBuf {

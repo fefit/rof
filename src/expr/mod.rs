@@ -18,7 +18,6 @@ use crate::{
   types::{Byte, GenResult},
 };
 // mod
-pub mod keyword;
 pub mod lexer;
 pub mod op;
 pub mod token;

@@ -306,23 +306,24 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
         let next_code = &all_left_code[search_idx..];
         if let Some(mut rd_idx) = find_bytes_pos_in(next_code, rd) {
           let mut seg = &next_code[..rd_idx];
+          let left_code_idx = start_index + search_idx;
+          let right_code_idx = left_code_idx + rd_idx;
           // check if empty expression
           if seg.iter().all(|byte| byte.is_ascii_whitespace()) {
-            return Err(TemplateError::EmptyExpression.into());
+            return Err(TemplateError::EmptyBlock((left_code_idx, right_code_idx)).into());
           }
           // check if /if or /for end block first
-          if let Some(mut end_block) = detect_if_endblock(seg)? {
-            let actual_ld_idx = start_index + ld_idx;
+          if let Some(mut end_block) = detect_if_endblock(seg, || (left_code_idx, right_code_idx))?
+          {
             // end block
             if ld_idx != 0 {
               template.set_text_block(Text {
                 code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                location: (start_index, actual_ld_idx),
+                location: (start_index, start_index + ld_idx),
                 next_node: None,
               })?;
             }
-            let expr_start_idx = actual_ld_idx + ld_len;
-            end_block.location = (expr_start_idx, expr_start_idx + seg.len());
+            end_block.location = (left_code_idx, right_code_idx);
             template.set_end_block(end_block)?;
           } else {
             let mut left_code = &next_code[rd_idx + rd_len..];
@@ -466,7 +467,13 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
           start_index += done_len;
           all_left_code = &all_left_code[done_len..];
         } else {
-          return Err(TemplateError::UnpairdLeftDelimiter.into());
+          return Err(
+            TemplateError::UnexpectedLeftDelimiter(
+              options.left_delimiter.clone(),
+              (start_index + ld_idx, start_index + search_idx),
+            )
+            .into(),
+          );
         }
       } else {
         // set text block

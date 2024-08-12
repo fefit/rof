@@ -67,13 +67,13 @@ impl SerdeSerError for ValueSerializeError {
 #[derive(Debug, Error)]
 pub enum TemplateError {
   #[error("unpaird left delimiter")]
-  UnpairdLeftDelimiter,
+  UnexpectedLeftDelimiter(String, CodeRange),
   #[error("circle include")]
   CircleInclude,
   #[error("unkown end block")]
-  UnkownEndBlock,
+  UnkownEndBlock(String, CodeRange),
   #[error("empty expression")]
-  EmptyExpression,
+  EmptyBlock(CodeRange),
   #[error("unexpected loop keyword")]
   UnexpectedLoopKeyword,
   #[error("unmatched elseif/else block")]
