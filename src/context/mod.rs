@@ -151,7 +151,7 @@ macro_rules! rof_value {
   // object
   ({ $($tt: tt)* }) => {
     {
-      $crate::rof_value_object_key(@obj [] $($tt)*)
+      $crate::rof_value_object_key!(@obj [] $($tt)*)
     }
   };
   // null

@@ -63,7 +63,8 @@ thread_local! {
           cur_context.set_rof_options(rof_options);
           cur_context.set_template_path(cur_tmpl_file);
           // render the include template
-          let data = cur_template.render(&mut cur_context)?;
+          let mut data = vec![];
+          cur_template.render(&mut cur_context, &mut data)?;
           // cache the return data into context
           ctx.set_include_data(data);
           // return a temp value

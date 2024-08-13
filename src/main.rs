@@ -98,10 +98,11 @@ fn main() -> GenResult<()> {
   //   "#,
   //   ctx,
   // )?;
-  let ctx = rof_ctx!(person);
+  let ctx = rof_ctx!({ a: 1, b: 2.0, "person": person });
   println!("{:?}", ctx);
-  let result = rof.render("./template/index.html", ctx)?;
+  let mut buf = vec![];
+  rof.render("./template/index.html", ctx, &mut buf)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
-  // println!("render result:{:?}", std::str::from_utf8(&result).unwrap());
+  println!("render result:{:?}", std::str::from_utf8(&buf).unwrap());
   Ok(())
 }

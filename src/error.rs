@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use crate::{
   tmpl::node::{EndBlock, IfElseType, LoopKeyword},
-  types::CodeRange,
+  types::{Byte, CodeRange},
 };
 use serde::ser::Error as SerdeSerError;
 use thiserror::Error;
@@ -25,8 +25,7 @@ pub enum SyntaxError {
   UnexpectedOperator(String),
   #[error("unexpected token '{0}'")]
   UnexpectedToken(String),
-  #[error("unclosed token {0}")]
-  UnclosedToken(String),
+
   #[error("invalid function call")]
   InvalidFunctionCall,
   #[error("{0} can only used for statement")]
@@ -37,6 +36,10 @@ pub enum SyntaxError {
   InvalidObjectValue,
   #[error("invalid object key")]
   InvalidObjectKey,
+  #[error("unclosed token {0}")]
+  UnclosedToken(usize, Vec<Byte>),
+  #[error("")]
+  Unexpected(usize, Vec<Byte>),
   #[error("")]
   UnexpectedFuncParameters,
   #[error("")]

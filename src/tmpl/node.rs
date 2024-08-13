@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ops::Deref};
+use std::{borrow::Cow, io::Write, ops::Deref};
 
 use crate::{
   context::RofContext,
@@ -229,18 +229,18 @@ impl<'s> Block<'s> {
     }
   }
   // render
-  pub(crate) fn render_block(
+  pub(crate) fn render_block<W: Write>(
     &self,
     ctx: &mut RofContext,
-    result: &mut Vec<u8>,
+    buffer: &mut W,
     block_pos: &mut CodeRange,
   ) -> GenResult<()> {
     *block_pos = self.get_pos();
     match self {
       Block::Text(text) => {
-        result.extend_from_slice(&text.code);
+        buffer.write_all(&text.code)?;
         if let Some(next_node) = &text.next_node {
-          next_node.render_block(ctx, result, block_pos)?;
+          next_node.render_block(ctx, buffer, block_pos)?;
         }
       }
       Block::Assign(assign) => {
@@ -249,19 +249,19 @@ impl<'s> Block<'s> {
         executor.exec(ctx)?;
         // set new variable
         if let Some(next_node) = &assign.next_node {
-          next_node.render_block(ctx, result, block_pos)?;
+          next_node.render_block(ctx, buffer, block_pos)?;
         }
       }
       Block::Output(output) => {
         let executor = &output.executor;
         let value = executor.exec(ctx)?;
         if output.is_include {
-          result.extend(ctx.get_include_data());
+          buffer.write_all(&ctx.get_include_data())?;
         } else {
-          result.extend_from_slice(&value.borrow().deref().as_bytes());
+          buffer.write_all(&value.borrow().deref().as_bytes())?;
         }
         if let Some(next_node) = &output.next_node {
-          next_node.render_block(ctx, result, block_pos)?;
+          next_node.render_block(ctx, buffer, block_pos)?;
         }
       }
       Block::IfElseBlock(ifelse_block) => {
@@ -271,7 +271,7 @@ impl<'s> Block<'s> {
         if executor.exec(ctx)?.is_true() {
           // render child nodes
           if let Some(first_node) = &ifelse_block.first_node {
-            first_node.render_block(ctx, result, block_pos)?;
+            first_node.render_block(ctx, buffer, block_pos)?;
           }
           // pop the scope values
           ctx.pop_scope();
@@ -279,14 +279,14 @@ impl<'s> Block<'s> {
           // pop the scope values before render next feature
           ctx.pop_scope();
           // render the feature node
-          if_feature.render_block(ctx, result, block_pos)?;
+          if_feature.render_block(ctx, buffer, block_pos)?;
         } else {
           // pop the scope values after if end
           ctx.pop_scope();
         }
         // always render next sibling nodes
         if let Some(next_node) = &ifelse_block.next_node {
-          next_node.render_block(ctx, result, block_pos)?;
+          next_node.render_block(ctx, buffer, block_pos)?;
         }
       }
       Block::ForInBlock(for_block) => {
@@ -342,7 +342,7 @@ impl<'s> Block<'s> {
                 let first_node = for_block.first_node.as_ref().unwrap();
                 for (index, args) in loop_target.into_iter().enumerate() {
                   set_loop_var(ctx, args, index);
-                  if let Err(e) = first_node.render_block(ctx, result, block_pos) {
+                  if let Err(e) = first_node.render_block(ctx, buffer, block_pos) {
                     if let Some(err) = e.downcast_ref::<ForInLoopLogic>() {
                       match err {
                         ForInLoopLogic::ShouldBreak => {
@@ -369,7 +369,7 @@ impl<'s> Block<'s> {
         ctx.pop_scope();
         // render next sibling node
         if let Some(next_node) = &for_block.next_node {
-          next_node.render_block(ctx, result, block_pos)?;
+          next_node.render_block(ctx, buffer, block_pos)?;
         }
         return data;
       }

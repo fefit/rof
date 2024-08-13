@@ -23,8 +23,7 @@ pub mod op;
 pub mod token;
 pub mod typed;
 
-pub type OpStackPopHandle =
-  Box<dyn Fn(&'static Operator) -> Result<bool, SyntaxError> + Send + Sync>;
+pub type OpStackPopHandle = Box<dyn Fn(&'static Operator) -> Result<bool, ()> + Send + Sync>;
 
 lazy_static! {
   // expr options
@@ -38,7 +37,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(SyntaxError::UnexpectedToken(String::from(")")));
+        return Err(());
       }
       // pop all operators
       Ok(true)
@@ -64,7 +63,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(SyntaxError::UnexpectedOperator(String::from("]")));
+        return Err(());
       }
       // pop all operators until '['
       Ok(!matches!(op.otype, OperatorType::ComputedMemberAccess))
@@ -92,7 +91,7 @@ lazy_static! {
       }
       // unmatched pair
       if op.pair {
-        return Err(SyntaxError::UnexpectedOperator(String::from(":")));
+        return Err(());
       }
       // until operator's priority less than or equal
       Ok(op_colon_priority <= op.priority)
@@ -410,7 +409,8 @@ impl<'s> Expr<'s> {
   ) -> GenResult<bool> {
     let mut found = false;
     while let Some(op_token) = self.op_token_stack.last() {
-      let need_pop = pop_handle(op_token.op)?;
+      let need_pop = pop_handle(op_token.op)
+        .map_err(|_| SyntaxError::Unexpected(op_token.start_idx, op_token.op.symbols.to_vec()))?;
       if need_pop {
         let op_token = self.op_token_stack.pop().unwrap();
         self.add_op_to_output(op_token)?;
@@ -588,7 +588,7 @@ impl<'s> Expr<'s> {
           )
         {
           // wrong unary
-          return Err(SyntaxError::UnexpectedOperator(format!("{:?}", op)).into());
+          return Err(SyntaxError::Unexpected(op_token.start_idx, op.symbols.to_vec()).into());
         }
         self
           .queue
@@ -859,7 +859,10 @@ impl<'s> Expr<'s> {
     // but it's not end, the token is unclosed
     if token.end_symbol().is_some() && !token.is_end() {
       self.is_wait_end = true;
-      return Err(SyntaxError::UnclosedToken(format!("{:?}", token)).into());
+      let start_idx = token.get_start_index();
+      return Err(
+        SyntaxError::UnclosedToken(token.get_start_index(), code[start_idx..].to_vec()).into(),
+      );
     }
     self.cur_idx += 1;
     self.cur_byte = b' ';
@@ -904,7 +907,8 @@ impl<'s> Expr<'s> {
       }
       _ => {
         let unclosed = &self.queue[1];
-        Err(SyntaxError::UnclosedToken(format!("{:?}", unclosed)).into())
+        let start_idx = unclosed.get_start_index();
+        Err(SyntaxError::UnclosedToken(start_idx, code[start_idx..].to_vec()).into())
       }
     }
   }

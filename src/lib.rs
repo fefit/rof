@@ -1,5 +1,11 @@
 use std::{
-  cell::RefCell, collections::HashMap, convert::TryFrom, fs::File, io::Read, path::PathBuf, rc::Rc,
+  cell::RefCell,
+  collections::HashMap,
+  convert::TryFrom,
+  fs::File,
+  io::{Read, Write},
+  path::PathBuf,
+  rc::Rc,
 };
 
 use context::RofContext;
@@ -62,24 +68,28 @@ impl Rof {
     Rof { options }
   }
   /// render
-  pub fn render<T: Into<PathBuf>>(
+  pub fn render<T: Into<PathBuf>, W: Write>(
     &self,
     tmpl_file: T,
     mut ctx: RofContext,
-  ) -> GenResult<Vec<Byte>> {
+    buffer: &mut W,
+  ) -> GenResult<()> {
     let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
     let template = Rof::parse_template(&tmpl_file, &self.options)?;
-
     ctx.set_rof_options(self.options.clone());
     ctx.set_template_path(tmpl_file);
-    template.render(&mut ctx)
+    template.render(&mut ctx, buffer)
   }
 
   /// render code
-  pub fn render_code(&self, code: &str, mut ctx: RofContext) -> GenResult<Vec<Byte>> {
+  pub fn render_code<W: Write>(
+    &self,
+    code: &str,
+    mut ctx: RofContext,
+    buffer: &mut W,
+  ) -> GenResult<()> {
     let template = Rof::parse_code(code, &self.options)?;
-
-    template.render(&mut ctx)
+    template.render(&mut ctx, buffer)
   }
 
   // parse template
@@ -98,7 +108,6 @@ impl Rof {
       file.read_to_end(&mut code)?;
       // generate the template
       let template = Rof::parse_code(&code, options)?;
-      println!("template:{:?}", template);
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       set_cached_template(abs_tmpl_file.clone(), template);

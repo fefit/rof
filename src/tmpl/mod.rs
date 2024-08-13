@@ -19,6 +19,7 @@ use std::{
   borrow::Cow,
   collections::HashMap,
   convert::{TryFrom, TryInto},
+  io::Write,
   path::PathBuf,
   sync::Mutex,
 };
@@ -147,19 +148,13 @@ impl<'s> Template<'s> {
       block_chains: vec![],
     }
   }
-  // render
-  pub fn render(&self, ctx: &mut RofContext) -> GenResult<Vec<u8>> {
-    let mut result = vec![];
-    self.render_to(ctx, &mut result)?;
-    Ok(result)
-  }
   // render to vector bytes
-  pub(crate) fn render_to(&self, ctx: &mut RofContext, result: &mut Vec<u8>) -> GenResult<()> {
+  pub(crate) fn render<W: Write>(&self, ctx: &mut RofContext, writer: &mut W) -> GenResult<()> {
     if !self.blocks.is_empty() {
       let mut block_pos = self.blocks[0].get_pos();
       for block in &self.blocks {
-        if let Err(err) = block.render_block(ctx, result, &mut block_pos) {
-          println!("最后发生错误的地方:{:?}", block_pos);
+        if let Err(err) = block.render_block(ctx, writer, &mut block_pos) {
+          println!("最后发生错误的地方:{:?}:{:#?}", block_pos, err);
           return Err(err);
         }
       }
