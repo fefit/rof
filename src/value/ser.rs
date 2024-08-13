@@ -1,4 +1,3 @@
-use anyhow::Error;
 use serde::{
   ser::{
     self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
@@ -6,7 +5,7 @@ use serde::{
   },
   Serialize,
 };
-use std::{collections::BTreeMap, convert::TryFrom, ops::Deref};
+use std::{collections::BTreeMap, ops::Deref};
 
 use crate::error::ValueSerializeError;
 
@@ -135,7 +134,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   #[inline]
   fn serialize_newtype_struct<T>(
     self,
-    name: &'static str,
+    _name: &'static str,
     value: &T,
   ) -> Result<Self::Ok, Self::Error>
   where
@@ -210,7 +209,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   #[inline]
   fn serialize_struct(
     self,
-    name: &'static str,
+    _name: &'static str,
     _len: usize,
   ) -> Result<Self::SerializeStruct, Self::Error> {
     Ok(RofStructSerializer {
@@ -221,7 +220,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   #[inline]
   fn serialize_struct_variant(
     self,
-    name: &'static str,
+    _name: &'static str,
     _variant_index: u32,
     variant: &'static str,
     _len: usize,

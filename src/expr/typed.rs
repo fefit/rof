@@ -10,6 +10,7 @@ use anyhow::{Context, Error};
 
 use crate::{
   context::RofContext,
+  error::{RuntimeError, SyntaxError},
   func::builtin::ROF_BUILTIN_FUNCS,
   types::{CodeRange, CowByteList, GenResult},
   value::{
@@ -538,16 +539,15 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         let location = (fn_call.name.get_start_index(), fn_call.end_idx);
         if fn_call.anonymous {
           let value_executor = ContextValueExecutor::try_from(fn_call.args.pop().unwrap())?;
-          let params = fn_call
-            .args
-            .iter()
-            .map(|typed_expr| {
-              if let TypedExpr::Ident(ident) = typed_expr {
-                return ident.to_string();
-              }
-              panic!("function parameters must be identifier");
-            })
-            .collect::<Vec<String>>();
+          let fn_args = fn_call.args;
+          let mut params = Vec::with_capacity(fn_args.len());
+          for arg in &fn_args {
+            if let TypedExpr::Ident(ident) = arg {
+              params.push(ident.to_string());
+            } else {
+              return Err(SyntaxError::FuncParameterMustBeIdent(arg.get_pos()).into());
+            }
+          }
           (
             RofValue::from(Value::Function(Function {
               this: None,
@@ -614,7 +614,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   });
                 }
               }
-              panic!("{:?} is not a function", name);
+              Err(RuntimeError::CallNonFunction(name_executor.get_pos()).into())
             }) as ExecutorHandle),
             location,
           )

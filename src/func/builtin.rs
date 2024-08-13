@@ -1,5 +1,6 @@
 use crate::{
   context::RofContext,
+  error::RuntimeError,
   expr::typed::KeywordType,
   tmpl::set_include_chain,
   types::GenResult,
@@ -68,7 +69,7 @@ thread_local! {
           // return a temp value
           Ok(RofValue::from(Value::Keyword(KeywordType::Include)))
         },
-        _ => panic!("unexpected include file path")
+        _ => Err(RuntimeError::InvalidIncludePath.into())
       }
     }));
 

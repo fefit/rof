@@ -1,6 +1,9 @@
 use std::fmt::Display;
 
-use crate::types::CodeRange;
+use crate::{
+  tmpl::node::{EndBlock, IfElseType, LoopKeyword},
+  types::CodeRange,
+};
 use serde::ser::Error as SerdeSerError;
 use thiserror::Error;
 
@@ -36,6 +39,8 @@ pub enum SyntaxError {
   InvalidObjectKey,
   #[error("")]
   UnexpectedFuncParameters,
+  #[error("")]
+  FuncParameterMustBeIdent(CodeRange),
 }
 
 #[derive(Error, Debug)]
@@ -68,22 +73,26 @@ impl SerdeSerError for ValueSerializeError {
 pub enum TemplateError {
   #[error("unpaird left delimiter")]
   UnexpectedLeftDelimiter(String, CodeRange),
-  #[error("circle include")]
-  CircleInclude,
   #[error("unkown end block")]
   UnkownEndBlock(String, CodeRange),
   #[error("empty expression")]
   EmptyBlock(CodeRange),
   #[error("unexpected loop keyword")]
-  UnexpectedLoopKeyword,
-  #[error("unmatched elseif/else block")]
-  UnmatchedIfElseBlock,
-  #[error("unexpected /if block")]
-  UnexpectedIfEndBlock,
-  #[error("no for block but found the /for")]
-  UnmatchedForBlock,
-  #[error("unexpected /for block")]
-  UnexpectedForEndBlock,
+  UnexpectedLoopKeyword(LoopKeyword, CodeRange),
+  #[error("unexpected elseif/else block")]
+  UnexpectedConditionBlock(IfElseType, CodeRange),
+  #[error("unexpected end block")]
+  UnexpectedEndBlock(EndBlock),
+  #[error("")]
+  Runtime {
+    location: CodeRange,
+    source: RuntimeError,
+  },
+  #[error("")]
+  Expression {
+    location: CodeRange,
+    source: SyntaxError,
+  },
 }
 
 #[derive(Debug, Error)]
@@ -122,6 +131,12 @@ pub enum CallGlobalFn {
 pub enum RuntimeError {
   #[error("")]
   CallMethodArgs,
+  #[error("")]
+  CircleInclude(Vec<String>),
+  #[error("")]
+  CallNonFunction(CodeRange),
+  #[error("")]
+  InvalidIncludePath,
 }
 
 #[derive(Debug, Error)]

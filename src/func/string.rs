@@ -115,7 +115,7 @@ thread_local! {
           if let Some(index) = maybe_index{
             let bytes = cur_str.as_bytes();
             let bytes = &bytes[..index];
-            return Ok(RofValue::from(std::str::from_utf8(&bytes).unwrap().chars().count()));
+            return Ok(RofValue::from(std::str::from_utf8(bytes).unwrap().chars().count()));
           }
         }
         Ok(RofValue::from(-1))

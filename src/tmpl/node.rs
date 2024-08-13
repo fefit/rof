@@ -304,8 +304,9 @@ impl<'s> Block<'s> {
           Value::Array(for_arr) => {
             if let Some(loop_target) = for_arr.last() {
               if loop_target.is_iterable() {
+                let params_count = for_arr.len();
                 let set_loop_var: Box<dyn Fn(&mut RofContext, Vec<RofValue>, usize)> =
-                  match for_arr.len() {
+                  match params_count {
                     2 => {
                       let value_name = for_arr[0].as_str().unwrap();
                       Box::new(
@@ -336,7 +337,7 @@ impl<'s> Block<'s> {
                         },
                       )
                     }
-                    _ => panic!("wrong parameters in for"),
+                    _ => unreachable!(""),
                   };
                 let first_node = for_block.first_node.as_ref().unwrap();
                 for (index, args) in loop_target.into_iter().enumerate() {

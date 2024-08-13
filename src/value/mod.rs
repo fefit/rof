@@ -496,6 +496,9 @@ impl ContextValueExecutor {
       ContextValue::Dynamic(handle) => handle(ctx),
     }
   }
+  pub(crate) fn get_pos(&self) -> CodeRange {
+    self.location
+  }
 }
 // bool
 impl From<bool> for Value {

@@ -1,6 +1,6 @@
 use crate::{
   context::RofContext,
-  error::TemplateError,
+  error::{RuntimeError, SyntaxError, TemplateError},
   expr::{
     typed::{Keyword, KeywordType, TypedExpr},
     Expr,
@@ -52,7 +52,13 @@ impl IncludeChains {
           for id in inc_ids {
             if id == &cur_id {
               // find circle depends
-              return Err(TemplateError::CircleInclude.into());
+              let mut inc_chains = vec![cur_id];
+              inc_chains.extend_from_slice(cur_chain);
+              let circles = inc_chains
+                .iter()
+                .map(|id| self.ids.get(id).as_ref().unwrap().display().to_string())
+                .collect::<Vec<String>>();
+              return Err(RuntimeError::CircleInclude(circles).into());
             } else {
               // set next chain
               let mut chain = cur_chain.clone();
@@ -72,7 +78,7 @@ impl IncludeChains {
   }
   pub fn add_include(&mut self, cur_path: &PathBuf, inc_path: &PathBuf) -> GenResult<()> {
     if cur_path == inc_path {
-      return Err(TemplateError::CircleInclude.into());
+      return Err(RuntimeError::CircleInclude(vec![cur_path.display().to_string()]).into());
     }
     let mut cur_id: Option<u32> = None;
     let mut inc_id: Option<u32> = None;
@@ -201,7 +207,7 @@ impl<'s> Template<'s> {
           }
           return Ok(());
         }
-        Err(TemplateError::UnmatchedForBlock.into())
+        Err(TemplateError::UnexpectedEndBlock(end_block).into())
       }
       EndBlockType::If => {
         let mut next_ifelse_block: Option<Box<Block<'_>>> = None;
@@ -229,7 +235,7 @@ impl<'s> Template<'s> {
             }
           };
         }
-        Err(TemplateError::UnexpectedIfEndBlock.into())
+        Err(TemplateError::UnexpectedEndBlock(end_block).into())
       }
     }
   }
@@ -255,7 +261,7 @@ impl<'s> Template<'s> {
         return Ok(());
       }
     }
-    Err(TemplateError::UnmatchedIfElseBlock.into())
+    Err(TemplateError::UnexpectedConditionBlock(elif_block.r#type, elif_block.location).into())
   }
   // for block
   pub(crate) fn set_for_block(&mut self, for_block: ForInBlock<'s>) -> GenResult<()> {
@@ -286,7 +292,7 @@ impl<'s> Template<'s> {
       (*last_block.get_mut_next_node()) = Some(Box::new(keyword.into()));
       return Ok(());
     }
-    Err(TemplateError::UnexpectedLoopKeyword.into())
+    Err(TemplateError::UnexpectedLoopKeyword(keyword.r#type, keyword.location).into())
   }
 }
 
@@ -331,18 +337,16 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
             loop {
               match expr.parse(seg) {
                 Ok(_) => {
-                  let actual_ld_idx = start_index + ld_idx;
                   if ld_idx != 0 {
                     template.set_text_block(Text {
                       code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                      location: (start_index, actual_ld_idx),
+                      location: (start_index, start_index + ld_idx),
                       next_node: None,
                     })?;
                   }
                   // the expression is ok
-                  let expr_start_idx = actual_ld_idx + ld_len;
-                  let expr_end_idx = expr_start_idx + seg.len();
-                  let location = (expr_start_idx, expr_end_idx);
+                  let right_code_idx = left_code_idx + seg.len();
+                  let location = (left_code_idx, right_code_idx);
                   let typed_expr = expr.typed()?;
                   match &typed_expr {
                     TypedExpr::Assign(_) => {
@@ -457,7 +461,14 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                       continue;
                     }
                   }
-                  return Err(e);
+                  let expr_err = e.downcast::<SyntaxError>().unwrap();
+                  return Err(
+                    TemplateError::Expression {
+                      location: (left_code_idx, left_code_idx + seg.len()),
+                      source: expr_err,
+                    }
+                    .into(),
+                  );
                 }
               }
             }
