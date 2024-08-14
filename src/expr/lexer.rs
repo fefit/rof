@@ -316,7 +316,7 @@ lazy_static! {
     }));
     // error
     handles.insert(SMR_JUDGE_ERR, Box::new(|expr: &mut Expr, _, _| {
-      Err(SyntaxError::UnrecognizedToken(format!("{}", expr.cur_byte)).into())
+      Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
     }));
     /* string literal */
     handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -388,7 +388,7 @@ lazy_static! {
             };
           } else {
             // wrong utf8
-            return Err(SyntaxError::WrontUtf8Character.into());
+            return Err(SyntaxError::InvalidEscape(String::from("utf-8"), expr.cur_idx, vec![cur_byte]).into());
           }
         }
       };
@@ -666,7 +666,7 @@ lazy_static! {
         Ok(())
       } else {
         // return error when not digit
-        Err(SyntaxError::UnrecognizedToken(String::from("number")).into())
+        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -693,7 +693,7 @@ lazy_static! {
           // return
           return Ok(());
         }
-        Err(SyntaxError::UnrecognizedToken(String::from("exponention")).into())
+        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -723,7 +723,7 @@ lazy_static! {
           expr.process_handle(code, token)
         }
       } else {
-        Err(SyntaxError::UnrecognizedToken(String::from("_")).into())
+        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     /* space */
@@ -876,7 +876,7 @@ lazy_static! {
         // not found an operator match current byte
         if cur_op_symbols.len() != len {
           // the operator is not ended
-          return Err(SyntaxError::UnmatchedOperator(String::from("")).into());
+          return Err(SyntaxError::Unexpected(mark_idx, code[mark_idx..cur_idx+1].to_vec()).into());
         }
       }
       expr.end_token(token)?;

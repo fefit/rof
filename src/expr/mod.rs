@@ -353,7 +353,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_square_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true)? {
-      return Err(SyntaxError::UnmatchedOperator(String::from("]")).into());
+      return Err(SyntaxError::Unexpected(self.cur_idx, vec![b']']).into());
     }
     self.after_operand = true;
     self.jump_initial_match();
@@ -363,7 +363,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_right_round_bracket(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_RIGHT_PAREN_POP_HANDLE, true)? {
-      return Err(SyntaxError::UnmatchedOperator(String::from(")")).into());
+      return Err(SyntaxError::Unexpected(self.cur_idx, vec![b')']).into());
     }
     self.after_operand = true;
     self.jump_initial_match();
@@ -373,7 +373,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_colon(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false)? {
-      return Err(SyntaxError::UnmatchedOperator(String::from(":")).into());
+      return Err(SyntaxError::Unexpected(self.cur_idx, vec![b':']).into());
     }
     self.after_operand = false;
     self.jump_initial_match();
@@ -383,7 +383,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_comma(&mut self) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_COMMA_POP_HANDLE, false)? {
-      return Err(SyntaxError::UnmatchedOperator(String::from(",")).into());
+      return Err(SyntaxError::Unexpected(self.cur_idx, vec![b',']).into());
     }
     self.after_operand = false;
     self.jump_initial_match();
@@ -393,7 +393,7 @@ impl<'s> Expr<'s> {
   #[inline]
   fn add_op_in(&mut self, op_token: OperatorToken) -> GenResult<()> {
     if !self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false)? && !self.op_token_stack.is_empty() {
-      return Err(SyntaxError::UnmatchedOperator(String::from("in")).into());
+      return Err(SyntaxError::Unexpected(op_token.start_idx, b"in".to_vec()).into());
     }
     self.op_token_stack.push(op_token);
     self.after_operand = false;
@@ -644,7 +644,7 @@ impl<'s> Expr<'s> {
                 args.push(typed_expr);
               }
             }
-            return Err(SyntaxError::UnmatchedOperator(String::from("function call")).into());
+            return Err(SyntaxError::UnexpectedExpression((op_start_idx, self.cur_idx + 1)).into());
           }
           OperatorType::Group => {
             // groups

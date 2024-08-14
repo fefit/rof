@@ -11,14 +11,6 @@ use thiserror::Error;
 pub enum SyntaxError {
   #[error("empty")]
   Empty,
-  #[error("wrong utf8 charcter")]
-  WrontUtf8Character,
-  #[error("invalid number {0}")]
-  InvalidNumberDigits(String),
-  #[error("unrecognized {0}")]
-  UnrecognizedToken(String),
-  #[error("unmatched operator {0}")]
-  UnmatchedOperator(String),
   #[error("unexpected operator {0}")]
   UnexpectedOperator(String),
   #[error("unexpected token '{0}'")]
