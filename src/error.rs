@@ -13,8 +13,6 @@ pub enum SyntaxError {
   Empty,
   #[error("wrong utf8 charcter")]
   WrontUtf8Character,
-  #[error("invalid string escape")]
-  InvalidStringEscapeSequence,
   #[error("invalid number {0}")]
   InvalidNumberDigits(String),
   #[error("unrecognized {0}")]
@@ -25,7 +23,6 @@ pub enum SyntaxError {
   UnexpectedOperator(String),
   #[error("unexpected token '{0}'")]
   UnexpectedToken(String),
-
   #[error("invalid function call")]
   InvalidFunctionCall,
   #[error("{0} can only used for statement")]
@@ -36,24 +33,18 @@ pub enum SyntaxError {
   InvalidObjectValue,
   #[error("invalid object key")]
   InvalidObjectKey,
+  #[error("")]
+  InvalidEscape(String, usize, Vec<Byte>),
   #[error("unclosed token {0}")]
   UnclosedToken(usize, Vec<Byte>),
+  #[error("")]
+  UnexpectedExpression(CodeRange),
   #[error("")]
   Unexpected(usize, Vec<Byte>),
   #[error("")]
   UnexpectedFuncParameters,
   #[error("")]
   FuncParameterMustBeIdent(CodeRange),
-}
-
-#[derive(Error, Debug)]
-pub enum ExprExecError {
-  #[error("{0} is not a function")]
-  NotFunction(String),
-  #[error("")]
-  FuncParameterNotIdent,
-  #[error("")]
-  ArrayMethodNonFuncArg,
 }
 
 #[derive(Error, Debug)]
@@ -107,30 +98,6 @@ pub enum ForInLoopLogic {
 }
 
 #[derive(Debug, Error)]
-pub enum CallProtoFn {
-  #[error("")]
-  StringProtoThisArg,
-  #[error("")]
-  ArrayProtoThisArg,
-  #[error("call dyn value")]
-  DynValueProtoThisArg,
-}
-
-#[derive(Debug, Error)]
-pub enum MethodCall {
-  #[error("{0}")]
-  Argument(String),
-  #[error("")]
-  NotFunction,
-}
-
-#[derive(Debug, Error)]
-pub enum CallGlobalFn {
-  #[error("regexp constructor need provide one string argument")]
-  RegExpConstructor,
-}
-
-#[derive(Debug, Error)]
 pub enum RuntimeError {
   #[error("")]
   CallMethodArgs,
@@ -140,41 +107,10 @@ pub enum RuntimeError {
   CallNonFunction(CodeRange),
   #[error("")]
   InvalidIncludePath,
-}
-
-#[derive(Debug, Error)]
-pub enum MappedError {
   #[error("")]
-  Template {
-    source: TemplateError,
-    location: CodeRange,
-  },
+  InvalidRegExpContext,
   #[error("")]
-  Runtime {
-    source: RuntimeError,
-    location: CodeRange,
-  },
+  InvalidArgument(String),
   #[error("")]
-  Expression {
-    source: SyntaxError,
-    location: CodeRange,
-  },
-}
-
-impl From<(SyntaxError, CodeRange)> for MappedError {
-  fn from((source, location): (SyntaxError, CodeRange)) -> Self {
-    Self::Expression { source, location }
-  }
-}
-
-impl From<(TemplateError, CodeRange)> for MappedError {
-  fn from((source, location): (TemplateError, CodeRange)) -> Self {
-    Self::Template { source, location }
-  }
-}
-
-impl From<(RuntimeError, CodeRange)> for MappedError {
-  fn from((source, location): (RuntimeError, CodeRange)) -> Self {
-    Self::Runtime { source, location }
-  }
+  UnexpectedThis(String),
 }

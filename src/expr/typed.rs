@@ -122,7 +122,7 @@ impl Display for KeywordType {
       KeywordType::Else => "else",
       KeywordType::For => "for",
       KeywordType::Include => "include",
-      KeywordType::PipeTopic => unimplemented!(""),
+      KeywordType::PipeTopic => "%",
     };
     write!(f, "{}", value)
   }

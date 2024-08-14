@@ -2,7 +2,7 @@ use std::{collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
 
 use crate::{
   context::RofContext,
-  error::CallGlobalFn,
+  error::RuntimeError,
   types::GenResult,
   value::{extend::RegExp, impls::RofDynValue, FuncHandle, RofValue, Value},
 };
@@ -17,7 +17,7 @@ thread_local! {
           return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
         }
       }
-      Err(CallGlobalFn::RegExpConstructor.into())
+      Err(RuntimeError::InvalidRegExpContext.into())
     }));
     fns
   };

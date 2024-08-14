@@ -780,7 +780,11 @@ impl<'s> Expr<'s> {
                     TypedExpr::Ident(_) => {
                       vec![left_expr]
                     }
-                    _ => return Err(SyntaxError::UnexpectedOperator("=>".to_string()).into()),
+                    _ => {
+                      return Err(
+                        SyntaxError::Unexpected(op_token.start_idx, b"=>".to_vec()).into(),
+                      )
+                    }
                   };
                   let end_idx = right_expr.get_end_index();
                   params.push(right_expr);
@@ -804,16 +808,18 @@ impl<'s> Expr<'s> {
                       TypedExpr::Keyword(kw) => {
                         if matches!(kw.r#type, KeywordType::PipeTopic) {
                           return Err(
-                            SyntaxError::UnexpectedToken(String::from("must ident")).into(),
+                            SyntaxError::Unexpected(
+                              kw.start_idx,
+                              kw.to_string().as_bytes().to_vec(),
+                            )
+                            .into(),
                           );
                         }
                         kw.r#type.to_string()
                       }
                       TypedExpr::Bool(bl) => bl.to_string(),
                       _ => {
-                        return Err(
-                          SyntaxError::UnexpectedToken(String::from("must ident")).into(),
-                        );
+                        return Err(SyntaxError::UnexpectedExpression(right_expr.get_pos()).into());
                       }
                     };
                     TypedExpr::ObjectVisitor(ObjectVisitor {

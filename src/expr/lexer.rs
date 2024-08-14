@@ -229,7 +229,7 @@ lazy_static! {
           expr.smr_idx = SMR_OBJ_WAIT_KEY;
           Ok(())
         } else {
-          Err(SyntaxError::UnexpectedToken("{".to_string()).into())
+          Err(SyntaxError::Unexpected(expr.cur_idx, vec![b'{']).into())
         }
       } else {
         // try next handle
@@ -407,10 +407,11 @@ lazy_static! {
           }
           return Ok(());
         }
-        Err(SyntaxError::InvalidStringEscapeSequence.into())
+        let start_idx = expr.mark_idx - 2;
+        Err(SyntaxError::InvalidEscape(String::from("hex"),start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
       })
     );
-    handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
+    handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, code: &[Byte], _: &mut Token|{
         let cur_byte = expr.cur_byte;
         if cur_byte == b'{'{
           expr.mark_idx = expr.cur_idx + 1;
@@ -419,7 +420,8 @@ lazy_static! {
           expr.mark_idx = expr.cur_idx;
           expr.smr_idx = SMR_STR_UNICODE_NORMAL;
         } else {
-          return Err(SyntaxError::InvalidStringEscapeSequence.into());
+          let start_idx = expr.cur_idx -2;
+          return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into());
         }
         Ok(())
       })
@@ -438,7 +440,8 @@ lazy_static! {
           }
           Ok(())
         } else {
-          Err(SyntaxError::InvalidStringEscapeSequence.into())
+          let start_idx = expr.mark_idx - 2;
+          Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
         }
       })
     );
@@ -448,14 +451,16 @@ lazy_static! {
         let cur_idx = expr.cur_idx;
         if cur_byte.is_ascii_hexdigit(){
           if cur_idx - mark_idx > 5 {
-            return Err(SyntaxError::InvalidStringEscapeSequence.into());
+            let start_idx = mark_idx - 3;
+            return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
           }
         } else if cur_byte == b'}'{
           expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(EscapeCharacter::Unicode as u8))?;
           expr.mark_idx = cur_idx + 1;
           expr.smr_idx = expr.smr_cache_idx;
         } else {
-          return Err(SyntaxError::InvalidStringEscapeSequence.into());
+          let start_idx = mark_idx - 3;
+          return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
         }
         Ok(())
       })

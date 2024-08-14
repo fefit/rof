@@ -19,7 +19,7 @@ use crate::{
     TRUE_BYTES, UNDEFINED_BYTES,
   },
   context::RofContext,
-  error::CallProtoFn,
+  error::RuntimeError,
   expr::typed::KeywordType,
   func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
   types::{CodeRange, GenResult},
@@ -204,9 +204,9 @@ pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<Ref<String>> {
       }
       None
     })
-    .map_err(|_| CallProtoFn::StringProtoThisArg.into())
+    .map_err(|_| RuntimeError::UnexpectedThis(String::from("string")).into())
   } else {
-    Err(CallProtoFn::StringProtoThisArg.into())
+    Err(RuntimeError::UnexpectedThis(String::from("string")).into())
   }
 }
 
@@ -218,9 +218,9 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue
       }
       None
     })
-    .map_err(|_| CallProtoFn::ArrayProtoThisArg.into())
+    .map_err(|_| RuntimeError::UnexpectedThis(String::from("array")).into())
   } else {
-    Err(CallProtoFn::ArrayProtoThisArg.into())
+    Err(RuntimeError::UnexpectedThis(String::from("array")).into())
   }
 }
 
@@ -232,9 +232,9 @@ pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn Rof
       }
       None
     })
-    .map_err(|_| CallProtoFn::DynValueProtoThisArg.into())
+    .map_err(|_| RuntimeError::UnexpectedThis(String::from("dyn value")).into())
   } else {
-    Err(CallProtoFn::DynValueProtoThisArg.into())
+    Err(RuntimeError::UnexpectedThis(String::from("dyn value")).into())
   }
 }
 

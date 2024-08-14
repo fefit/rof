@@ -4,7 +4,7 @@ use regex::Captures;
 
 use crate::{
   context::RofContext,
-  error::{CallProtoFn, MethodCall},
+  error::RuntimeError,
   types::GenResult,
   utils::fix_array_index,
   value::{extend::RegExp, extract_this_string, impls::ToNumber, FuncHandle, RofValue, Value},
@@ -25,7 +25,7 @@ thread_local! {
             }
           }
         }
-        Err(CallProtoFn::StringProtoThisArg.into())
+        Err(RuntimeError::InvalidArgument(String::from("call 'match' method of string need a regexp")).into())
       }),
     );
     // includes method
@@ -92,7 +92,7 @@ thread_local! {
           };
           match repeat_times.cmp(&0) {
             Ordering::Greater => return Ok(RofValue::from(cur_str.repeat(repeat_times as usize))),
-            Ordering::Less => return Err(MethodCall::Argument("call 'repeat' with invalid count value".to_string()).into()),
+            Ordering::Less => return Err(RuntimeError::InvalidArgument("call 'repeat' with invalid count value".to_string()).into()),
             _ => {
               // continue
             }
@@ -189,7 +189,7 @@ thread_local! {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(MethodCall::Argument("'padStart' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument("'padStart' invalid count value 'Infinity'".to_string()).into());
               } else if float.is_nan(){
                 0
               } else {
@@ -243,7 +243,7 @@ thread_local! {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(MethodCall::Argument("'padEnd' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument("'padEnd' invalid count value 'Infinity'".to_string()).into());
               } else if float.is_nan(){
                 0
               } else {

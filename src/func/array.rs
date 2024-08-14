@@ -4,7 +4,7 @@ use anyhow::Ok;
 
 use crate::{
   context::RofContext,
-  error::MethodCall,
+  error::RuntimeError,
   types::GenResult,
   utils::fix_array_index,
   value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
@@ -18,7 +18,7 @@ thread_local! {
       "map",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'map' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'map' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -33,7 +33,7 @@ thread_local! {
           }
           Ok(RofValue::from(new_arr))
         } else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'map' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -42,7 +42,7 @@ thread_local! {
       "reduce",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'reduce' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'reduce' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -62,7 +62,7 @@ thread_local! {
           }
           Ok(init_value)
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'reduce' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -71,7 +71,7 @@ thread_local! {
       "filter",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'filter' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'filter' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -89,7 +89,7 @@ thread_local! {
           }
           Ok(RofValue::from(new_arr))
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'filter' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -98,7 +98,7 @@ thread_local! {
       "find",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'find' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'find' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -115,7 +115,7 @@ thread_local! {
           }
           Ok(RofValue::undefined())
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'find' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -124,7 +124,7 @@ thread_local! {
       "findLast",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'findLast' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'findLast' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -142,7 +142,7 @@ thread_local! {
           }
           Ok(RofValue::undefined())
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'findLast' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -151,7 +151,7 @@ thread_local! {
       "findIndex",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'findIndex' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'findIndex' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -168,7 +168,7 @@ thread_local! {
           }
           Ok(RofValue::from(-1))
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'findIndex' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -177,7 +177,7 @@ thread_local! {
       "findLastIndex",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'findLastIndex' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'findLastIndex' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -196,7 +196,7 @@ thread_local! {
           }
           Ok(RofValue::from(-1))
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'findLastIndex' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -205,7 +205,7 @@ thread_local! {
       "every",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'every' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'every' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -222,7 +222,7 @@ thread_local! {
           }
           Ok(RofValue::from(true))
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'every' method needs a function parameter".to_string()).into())
         }
       }),
     );
@@ -231,7 +231,7 @@ thread_local! {
       "some",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
         if args.is_empty() {
-          return Err(MethodCall::Argument("the 'some' method should supply a function handle argument".to_string()).into());
+          return Err(RuntimeError::InvalidArgument("the 'some' method needs a function parameter".to_string()).into());
         }
         if let Value::Function(fn_handle) = args[0].borrow().deref(){
           let arr = extract_this_array(this)?;
@@ -248,7 +248,7 @@ thread_local! {
           }
           Ok(RofValue::from(false))
         }  else {
-          Err(MethodCall::NotFunction.into())
+          Err(RuntimeError::InvalidArgument("the 'some' method needs a function parameter".to_string()).into())
         }
       }),
     );
