@@ -119,6 +119,6 @@ impl Rof {
     code: &'s C,
     options: &RofOptions,
   ) -> GenResult<Template<'s>> {
-    Template::try_from((code.as_ref(), options))
+    Template::try_from((code.as_ref(), options, false))
   }
 }

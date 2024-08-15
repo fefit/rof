@@ -229,7 +229,7 @@ lazy_static! {
           expr.smr_idx = SMR_OBJ_WAIT_KEY;
           Ok(())
         } else {
-          Err(SyntaxError::Unexpected(expr.cur_idx, vec![b'{']).into())
+          Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![b'{']).into())
         }
       } else {
         // try next handle
@@ -260,42 +260,45 @@ lazy_static! {
     // judge if is operator
     handles.insert(SMR_OP_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
       // operators
-      match expr.cur_byte {
+      let cur_byte = expr.cur_byte;
+      let cur_idx = expr.cur_idx;
+      let op_symbols = vec![cur_byte];
+      match cur_byte {
         b'(' => {
           // add '('
           expr.end_token(token)?;
-          expr.validate_alone_keyword()?;
+          expr.validate_alone_keyword(cur_idx, &op_symbols)?;
           expr.add_op_left_round_bracket()
         }
         b',' => {
           // add ','
           expr.end_token(token)?;
-          expr.validate_alone_keyword()?;
-          expr.validate_operator()?;
+          expr.validate_alone_keyword(cur_idx, &op_symbols)?;
+          expr.validate_operator(cur_idx, &op_symbols)?;
           expr.add_op_comma()
         }
         b')' => {
           // add ')'
           expr.end_token(token)?;
-          expr.validate_alone_keyword()?;
-          expr.validate_pair_operator()?;
+          expr.validate_alone_keyword(cur_idx, &op_symbols)?;
+          expr.validate_pair_operator(cur_idx, &op_symbols)?;
           expr.add_op_right_round_bracket()
         }
         b']' => {
           // add ']'
           expr.end_token(token)?;
-          expr.validate_alone_keyword()?;
-          expr.validate_pair_operator()?;
+          expr.validate_alone_keyword(cur_idx, &op_symbols)?;
+          expr.validate_pair_operator(cur_idx, &op_symbols)?;
           expr.add_op_right_square_bracket()
         }
         b':' => {
           // add ':'
           expr.end_token(token)?;
-          expr.validate_alone_keyword()?;
-          expr.validate_operator()?;
+          expr.validate_alone_keyword(cur_idx, &op_symbols)?;
+          expr.validate_operator(cur_idx, &op_symbols)?;
           expr.add_op_colon()
         }
-        cur_byte => {
+        _ => {
           // add other operators
           if let Some(op_idx) = find_operator_index(cur_byte) {
             // mark the index
@@ -316,7 +319,7 @@ lazy_static! {
     }));
     // error
     handles.insert(SMR_JUDGE_ERR, Box::new(|expr: &mut Expr, _, _| {
-      Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
+      Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
     }));
     /* string literal */
     handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -505,9 +508,9 @@ lazy_static! {
     }));
     // template string expression
     handles.insert(SMR_NEST_EXPR_PARSE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      let cur_idx = expr.cur_idx;
+      let cur_byte = expr.cur_byte;
       if let Some((nest_expr, nest_token)) = &mut expr.nest_expr {
-        let cur_idx = expr.cur_idx;
-        let cur_byte = expr.cur_byte;
         nest_expr.cur_idx = cur_idx;
         nest_expr.cur_byte = cur_byte;
         if let Err(err) = nest_expr.process_handle(code, nest_token){
@@ -540,7 +543,7 @@ lazy_static! {
         // return
         return Ok(());
       }
-      Err(SyntaxError::UnexpectedToken(String::from("")).into())
+      Err(SyntaxError::UnexpectedToken(cur_idx, vec![cur_byte]).into())
     }));
     /* number */
     handles.insert(SMR_NUM_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -666,7 +669,7 @@ lazy_static! {
         Ok(())
       } else {
         // return error when not digit
-        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
+        Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -693,7 +696,7 @@ lazy_static! {
           // return
           return Ok(());
         }
-        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
+        Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
@@ -723,7 +726,7 @@ lazy_static! {
           expr.process_handle(code, token)
         }
       } else {
-        Err(SyntaxError::Unexpected(expr.cur_idx, vec![expr.cur_byte]).into())
+        Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
     }));
     /* space */
@@ -793,7 +796,7 @@ lazy_static! {
         // object value
         expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
       } else {
-        return Err(SyntaxError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
     }));
@@ -810,7 +813,7 @@ lazy_static! {
         // ignore whitespaces
         return Ok(())
       }
-      Err(SyntaxError::InvalidObjectKey.into())
+      Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![cur_byte]).into())
     }));
     handles.insert(SMR_OBJ_VALUE_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       // object value end
@@ -821,7 +824,7 @@ lazy_static! {
         // jump initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else {
-        return Err(SyntaxError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
     }));
@@ -835,7 +838,7 @@ lazy_static! {
         // back to the initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else {
-        return Err(SyntaxError::UnexpectedToken(format!("{}", mark_byte)).into());
+        return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
     }));
@@ -843,9 +846,9 @@ lazy_static! {
     handles.insert(SMR_OP_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       let op_idx = expr.cache_idx.expect("operator index must exist");
       let cur_op = &OPERATORS[op_idx];
+      let mark_idx = expr.mark_idx;
       if !cur_op.last {
         let cur_byte = expr.cur_byte;
-        let mark_idx = expr.mark_idx;
         let cur_idx = expr.cur_idx;
         let len = cur_idx - mark_idx;
         let cur_op_symbols = &cur_op.symbols;
@@ -876,12 +879,12 @@ lazy_static! {
         // not found an operator match current byte
         if cur_op_symbols.len() != len {
           // the operator is not ended
-          return Err(SyntaxError::Unexpected(mark_idx, code[mark_idx..cur_idx+1].to_vec()).into());
+          return Err(SyntaxError::UnexpectedToken(mark_idx, code[mark_idx..cur_idx+1].to_vec()).into());
         }
       }
       expr.end_token(token)?;
-      expr.validate_alone_keyword()?;
-      expr.push_operator(cur_op)?;
+      expr.validate_alone_keyword(mark_idx, &cur_op.symbols)?;
+      expr.push_operator(cur_op, mark_idx)?;
       // back to the initial match
       expr.smr_idx = SMR_JUDGE_INITIAL;
       expr.process_handle(code, token)

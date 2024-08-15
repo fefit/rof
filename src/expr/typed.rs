@@ -545,7 +545,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             if let TypedExpr::Ident(ident) = arg {
               params.push(ident.to_string());
             } else {
-              return Err(SyntaxError::FuncParameterMustBeIdent(arg.get_pos()).into());
+              return Err(SyntaxError::UnexpectedExpression(arg.get_pos()).into());
             }
           }
           (

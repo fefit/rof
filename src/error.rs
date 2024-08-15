@@ -11,32 +11,12 @@ use thiserror::Error;
 pub enum SyntaxError {
   #[error("empty")]
   Empty,
-  #[error("unexpected operator {0}")]
-  UnexpectedOperator(String),
-  #[error("unexpected token '{0}'")]
-  UnexpectedToken(String),
-  #[error("invalid function call")]
-  InvalidFunctionCall,
-  #[error("{0} can only used for statement")]
-  InvalidKeyword(String),
-  #[error("{0} invalid statement")]
-  InvalidStatement(String),
-  #[error("invalid object value")]
-  InvalidObjectValue,
-  #[error("invalid object key")]
-  InvalidObjectKey,
   #[error("")]
   InvalidEscape(String, usize, Vec<Byte>),
-  #[error("unclosed token {0}")]
-  UnclosedToken(usize, Vec<Byte>),
   #[error("")]
   UnexpectedExpression(CodeRange),
   #[error("")]
-  Unexpected(usize, Vec<Byte>),
-  #[error("")]
-  UnexpectedFuncParameters,
-  #[error("")]
-  FuncParameterMustBeIdent(CodeRange),
+  UnexpectedToken(usize, Vec<Byte>),
 }
 
 #[derive(Error, Debug)]
@@ -83,9 +63,9 @@ pub enum TemplateError {
 
 #[derive(Debug, Error)]
 pub enum ForInLoopLogic {
-  #[error("")]
+  #[error("unexpected 'break' keyword")]
   ShouldBreak,
-  #[error("")]
+  #[error("unexpected 'continue' keyword")]
   ShouldContinue,
 }
 

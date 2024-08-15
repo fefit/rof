@@ -3,6 +3,7 @@ use std::{borrow::Cow, io::Write, ops::Deref};
 use crate::{
   context::RofContext,
   error::ForInLoopLogic,
+  expr::typed::TypedExpr,
   types::{CodeRange, CowByteList, GenResult},
   value::{ContextValueExecutor, RofValue, Value},
 };
@@ -27,6 +28,7 @@ pub struct IfElseBlock<'s> {
   pub location: CodeRange,
   pub r#type: IfElseType,
   pub executor: ContextValueExecutor,
+  pub expr: Option<TypedExpr<'s>>,
   pub next_node: Option<Box<Block<'s>>>,
   pub feature_node: Option<Box<Block<'s>>>,
   pub first_node: Option<Box<Block<'s>>>,
@@ -58,6 +60,7 @@ pub struct ForInBlock<'s> {
   pub is_end: bool,
   pub location: CodeRange,
   pub executor: ContextValueExecutor,
+  pub expr: Option<TypedExpr<'s>>,
   pub first_node: Option<Box<Block<'s>>>,
   pub next_node: Option<Box<Block<'s>>>,
 }
@@ -169,22 +172,25 @@ impl<'s> Block<'s> {
       }),
       Block::Assign(assign) => Block::Assign(Assign {
         next_node: tran_option_block_into_owned(assign.next_node),
+        expr: None,
         ..assign
       }),
-
       Block::Output(output) => Block::Output(Output {
         next_node: tran_option_block_into_owned(output.next_node),
+        expr: None,
         ..output
       }),
       Block::ForInBlock(for_block) => Block::ForInBlock(ForInBlock {
         first_node: tran_option_block_into_owned(for_block.first_node),
         next_node: tran_option_block_into_owned(for_block.next_node),
+        expr: None,
         ..for_block
       }),
       Block::IfElseBlock(ifelse_block) => Block::IfElseBlock(IfElseBlock {
         feature_node: tran_option_block_into_owned(ifelse_block.feature_node),
         first_node: tran_option_block_into_owned(ifelse_block.first_node),
         next_node: tran_option_block_into_owned(ifelse_block.next_node),
+        expr: None,
         ..ifelse_block
       }),
       Block::Keyword(keyword) => Block::Keyword(Keyword {
@@ -390,6 +396,7 @@ impl<'s> Block<'s> {
 pub struct Assign<'s> {
   pub location: CodeRange,
   pub executor: ContextValueExecutor,
+  pub expr: Option<TypedExpr<'s>>,
   pub next_node: Option<Box<Block<'s>>>,
 }
 
@@ -401,5 +408,6 @@ pub struct Output<'s> {
   pub is_include: bool,
   pub location: CodeRange,
   pub executor: ContextValueExecutor,
+  pub expr: Option<TypedExpr<'s>>,
   pub next_node: Option<Box<Block<'s>>>,
 }

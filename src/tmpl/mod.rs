@@ -7,6 +7,7 @@ use crate::{
   },
   types::GenResult,
   utils::{detect_if_endblock, find_bytes_pos_in},
+  value::ContextValueExecutor,
   RofOptions,
 };
 use anyhow::Error;
@@ -291,9 +292,11 @@ impl<'s> Template<'s> {
   }
 }
 
-impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
+impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
   type Error = Error;
-  fn try_from((code, options): (&'s [u8], &RofOptions)) -> Result<Self, Self::Error> {
+  fn try_from(
+    (code, options, use_expr): (&'s [u8], &RofOptions, bool),
+  ) -> Result<Self, Self::Error> {
     let mut template = Template::default();
     let ld = options.left_delimiter.as_bytes();
     let rd = options.right_delimiter.as_bytes();
@@ -301,6 +304,15 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
     let rd_len = rd.len();
     let mut start_index = 0;
     let mut all_left_code = &code[start_index..];
+    let transform_typed_expr = if use_expr {
+      |typed_expr: TypedExpr<'s>| -> GenResult<(ContextValueExecutor, Option<TypedExpr<'s>>)> {
+        Ok((ContextValueExecutor::default(), Some(typed_expr)))
+      }
+    } else {
+      |typed_expr: TypedExpr<'s>| -> GenResult<(ContextValueExecutor, Option<TypedExpr<'s>>)> {
+        Ok((ContextValueExecutor::try_from(typed_expr)?, None))
+      }
+    };
     loop {
       if let Some(ld_idx) = find_bytes_pos_in(all_left_code, ld) {
         let search_idx = ld_idx + ld_len;
@@ -345,13 +357,16 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                   let typed_expr = expr.typed()?;
                   match &typed_expr {
                     TypedExpr::Assign(_) => {
+                      let (executor, expr) = transform_typed_expr(typed_expr)?;
                       template.set_assign_block(Assign {
-                        executor: typed_expr.try_into()?,
+                        executor,
+                        expr,
                         ..Default::default()
                       })?;
                     }
                     TypedExpr::Keyword(keyword) => match keyword.r#type {
                       KeywordType::Else => {
+                        let (executor, expr) = transform_typed_expr(typed_expr)?;
                         template.set_elif_block(IfElseBlock {
                           r#type: node::IfElseType::Else,
                           is_end: false,
@@ -359,7 +374,8 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                           next_node: None,
                           first_node: None,
                           feature_node: None,
-                          executor: typed_expr.try_into()?,
+                          executor,
+                          expr,
                         })?;
                       }
                       KeywordType::Break => {
@@ -373,10 +389,12 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                         )))?;
                       }
                       _ => {
+                        let (executor, expr) = transform_typed_expr(typed_expr)?;
                         template.set_output_block(Output {
                           is_include: false,
                           location,
-                          executor: typed_expr.try_into()?,
+                          executor,
+                          expr,
                           next_node: None,
                         })?;
                       }
@@ -385,10 +403,12 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                       if let TypedExpr::Keyword(Keyword { r#type: kt, .. }) = func.name.as_ref() {
                         match kt {
                           KeywordType::If => {
+                            let (executor, expr) = transform_typed_expr(typed_expr)?;
                             template.set_if_block(IfElseBlock {
                               is_end: false,
                               location,
-                              executor: typed_expr.try_into()?,
+                              executor,
+                              expr,
                               r#type: IfElseType::If,
                               next_node: None,
                               first_node: None,
@@ -396,10 +416,12 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                             })?;
                           }
                           KeywordType::Elseif => {
+                            let (executor, expr) = transform_typed_expr(typed_expr)?;
                             template.set_elif_block(IfElseBlock {
                               is_end: false,
                               location,
-                              executor: typed_expr.try_into()?,
+                              executor,
+                              expr,
                               r#type: IfElseType::Elseif,
                               next_node: None,
                               first_node: None,
@@ -407,37 +429,46 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions)> for Template<'s> {
                             })?;
                           }
                           KeywordType::For => {
+                            let (executor, expr) = transform_typed_expr(typed_expr)?;
                             template.set_for_block(ForInBlock {
                               is_end: false,
                               location,
-                              executor: typed_expr.try_into()?,
+                              executor,
+                              expr,
                               first_node: None,
                               next_node: None,
                             })?;
                           }
                           _ => {
+                            let is_include = matches!(kt, KeywordType::Include);
+                            let (executor, expr) = transform_typed_expr(typed_expr)?;
                             template.set_output_block(Output {
-                              is_include: matches!(kt, KeywordType::Include),
+                              is_include,
                               location,
-                              executor: typed_expr.try_into()?,
+                              executor,
+                              expr,
                               next_node: None,
                             })?;
                           }
                         };
                       } else {
+                        let (executor, expr) = transform_typed_expr(typed_expr)?;
                         template.set_output_block(Output {
                           is_include: false,
                           location,
-                          executor: typed_expr.try_into()?,
+                          executor,
+                          expr,
                           next_node: None,
                         })?;
                       }
                     }
                     _ => {
+                      let (executor, expr) = transform_typed_expr(typed_expr)?;
                       template.set_output_block(Output {
                         is_include: false,
                         location,
-                        executor: typed_expr.try_into()?,
+                        executor,
+                        expr,
                         next_node: None,
                       })?;
                     }

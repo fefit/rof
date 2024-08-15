@@ -560,7 +560,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
                   Cow::Owned(num.to_string().as_bytes().to_vec()),
                 )],
               }),
-              _ => return Err(SyntaxError::InvalidObjectKey.into()),
+              _ => return Err(SyntaxError::UnexpectedExpression(expr.get_pos()).into()),
             };
             self.key = Some(key);
           } else if let TypedExpr::Ident(ident) = &expr {
@@ -575,7 +575,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
             );
             self.value.push(kv);
           } else {
-            return Err(SyntaxError::InvalidObjectKey.into());
+            return Err(SyntaxError::UnexpectedExpression(expr.get_pos()).into());
           }
         }
         Ok(())
