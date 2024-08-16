@@ -1,4 +1,4 @@
-use std::{borrow::Cow, io::Write, ops::Deref};
+use std::{borrow::Cow, fmt::Display, io::Write, ops::Deref};
 
 use crate::{
   context::RofContext,
@@ -22,6 +22,21 @@ pub enum IfElseType {
   Elseif,
   Else,
 }
+
+impl Display for IfElseType {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(
+      f,
+      "{}",
+      match self {
+        IfElseType::If => "if",
+        IfElseType::Elseif => "elseif",
+        IfElseType::Else => "else",
+      }
+    )
+  }
+}
+
 #[derive(Debug, Default)]
 pub struct IfElseBlock<'s> {
   pub is_end: bool,
@@ -38,6 +53,19 @@ pub struct IfElseBlock<'s> {
 pub enum EndBlockType {
   If,
   For,
+}
+
+impl Display for EndBlockType {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(
+      f,
+      "{}",
+      match self {
+        EndBlockType::For => "for",
+        EndBlockType::If => "if",
+      }
+    )
+  }
 }
 
 #[derive(Debug)]
@@ -76,6 +104,19 @@ pub struct Keyword<'s> {
 pub enum LoopKeyword {
   Break,
   Continue,
+}
+
+impl Display for LoopKeyword {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(
+      f,
+      "{}",
+      match self {
+        LoopKeyword::Break => "break",
+        LoopKeyword::Continue => "continue",
+      }
+    )
+  }
 }
 
 impl<'s> From<(LoopKeyword, CodeRange)> for Keyword<'s> {

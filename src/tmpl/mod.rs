@@ -5,7 +5,7 @@ use crate::{
     typed::{Keyword, KeywordType, TypedExpr},
     Expr,
   },
-  types::GenResult,
+  types::{Byte, GenResult},
   utils::{detect_if_endblock, find_bytes_pos_in},
   value::ContextValueExecutor,
   RofOptions,
@@ -17,12 +17,7 @@ use node::{
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
 use std::{
-  borrow::Cow,
-  collections::HashMap,
-  convert::{TryFrom, TryInto},
-  io::Write,
-  path::PathBuf,
-  sync::Mutex,
+  borrow::Cow, collections::HashMap, convert::TryFrom, io::Write, path::PathBuf, sync::Mutex,
 };
 
 lazy_static! {
@@ -150,13 +145,30 @@ impl<'s> Template<'s> {
     }
   }
   // render to vector bytes
-  pub(crate) fn render<W: Write>(&self, ctx: &mut RofContext, writer: &mut W) -> GenResult<()> {
+  pub(crate) fn render<W: Write>(
+    &self,
+    ctx: &mut RofContext,
+    writer: &mut W,
+    code: &[Byte],
+  ) -> GenResult<()> {
     if !self.blocks.is_empty() {
       let mut block_pos = self.blocks[0].get_pos();
       for block in &self.blocks {
         if let Err(err) = block.render_block(ctx, writer, &mut block_pos) {
-          println!("最后发生错误的地方:{:?}:{:#?}", block_pos, err);
-          return Err(err);
+          let last_err = if err.downcast_ref::<RuntimeError>().is_some() {
+            TemplateError::Runtime {
+              location: block_pos,
+              source: err.downcast::<RuntimeError>().unwrap(),
+            }
+          } else {
+            TemplateError::Runtime {
+              location: block_pos,
+              source: RuntimeError::Other(err),
+            }
+          };
+          // dump the error message
+          last_err.dump(code);
+          return Err(last_err.into());
         }
       }
     }

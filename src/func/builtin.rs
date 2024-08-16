@@ -53,7 +53,7 @@ thread_local! {
           // check include chains
           set_include_chain(&parent_tmpl_file, &cur_tmpl_file)?;
           // parse the include template file
-          let cur_template = Rof::parse_template(&cur_tmpl_file, &rof_options)?;
+          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, &rof_options)?;
           // set the include template file's context
           let mut cur_context = RofContext::new();
           if !args.is_empty(){
@@ -64,7 +64,7 @@ thread_local! {
           cur_context.set_template_path(cur_tmpl_file);
           // render the include template
           let mut data = vec![];
-          cur_template.render(&mut cur_context, &mut data)?;
+          cur_template.render(&mut cur_context, &mut data, &code)?;
           // cache the return data into context
           ctx.set_include_data(data);
           // return a temp value

@@ -1,20 +1,12 @@
-use std::{
-  collections::HashMap,
-  convert::{TryFrom, TryInto},
-  path::PathBuf,
-};
-
-use anyhow::Error;
-use serde::Serialize;
-
 use crate::{
-  error::SyntaxError,
-  expr::{typed::TypedExpr, Expr},
+  expr::Expr,
   func::global::ROF_GLOBAL_FUNCS,
   types::{Byte, GenResult},
-  value::{ContextValue, ContextValueExecutor, RofValue, Value},
+  value::{ContextValueExecutor, RofValue, Value},
   RofOptions,
 };
+use serde::Serialize;
+use std::{collections::HashMap, convert::TryFrom, path::PathBuf};
 
 #[derive(Debug)]
 pub struct RofContext {

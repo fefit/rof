@@ -10,7 +10,7 @@ use anyhow::{Context, Error};
 
 use crate::{
   context::RofContext,
-  error::{RuntimeError, SyntaxError},
+  error::RuntimeError,
   func::builtin::ROF_BUILTIN_FUNCS,
   types::{CodeRange, CowByteList, GenResult},
   value::{
@@ -545,7 +545,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             if let TypedExpr::Ident(ident) = arg {
               params.push(ident.to_string());
             } else {
-              return Err(SyntaxError::UnexpectedExpression(arg.get_pos()).into());
+              // shoulde be validate before the convert
+              panic!("anonymous parameter should be identifier");
             }
           }
           (

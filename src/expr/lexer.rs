@@ -118,7 +118,7 @@ lazy_static! {
           end_idx: 0,
           quote: byte,
           segments: vec![]
-        }))?;
+        }), code)?;
         // jump to string match
         expr.smr_idx = SMR_STR_PROCESS;
         // return ok
@@ -132,7 +132,7 @@ lazy_static! {
           end_idx: 0,
           segments: vec![],
           exprs: vec![]
-        }))?;
+        }), code)?;
         // jump to string match
         expr.smr_idx = SMR_TEM_STR_PROCESS;
         // return ok
@@ -156,7 +156,7 @@ lazy_static! {
         expr.set_new_token(token, Box::new(NumberToken{
           start_idx: cur_idx,
           ..Default::default()
-        }))?;
+        }), code)?;
         // jump to number process
         expr.smr_idx = SMR_NUM_PROCESS;
       } else if byte == b'0'{
@@ -167,7 +167,7 @@ lazy_static! {
         expr.set_new_token(token, Box::new(NumberToken{
           start_idx: cur_idx,
           ..Default::default()
-        }))?;
+        }), code)?;
         // jump to zero beginning
         expr.smr_idx = SMR_NUM_ZERO_BEGIN;
       } else {
@@ -184,7 +184,7 @@ lazy_static! {
         expr.set_new_token(token, Box::new(SpacesToken{
           start_idx: expr.cur_idx,
           content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES)
-        }))?;
+        }), code)?;
         // jump to spaces
         expr.smr_idx = SMR_SPACE_PROCESS;
         // return
@@ -206,7 +206,7 @@ lazy_static! {
         expr.set_new_token(token, Box::new(IdentifierToken{
           start_idx: cur_idx,
           ..Default::default()
-        }))?;
+        }), code)?;
         // jump to identifier
         expr.smr_idx = SMR_IDENT_PROCESS;
         // return
@@ -225,7 +225,7 @@ lazy_static! {
           expr.set_new_token(token, Box::new(ObjectToken{
             start_idx: expr.cur_idx,
             ..Default::default()
-          }))?;
+          }), code)?;
           expr.smr_idx = SMR_OBJ_WAIT_KEY;
           Ok(())
         } else {
@@ -246,7 +246,7 @@ lazy_static! {
         expr.set_new_token(token, Box::new(ArrayToken{
           start_idx: expr.cur_idx,
           ..Default::default()
-        }))?;
+        }), code)?;
         // parse items
         expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
         // return
@@ -266,37 +266,37 @@ lazy_static! {
       match cur_byte {
         b'(' => {
           // add '('
-          expr.end_token(token)?;
+          expr.end_token(token, code)?;
           expr.validate_alone_keyword(cur_idx, &op_symbols)?;
-          expr.add_op_left_round_bracket()
+          expr.add_op_left_round_bracket(code)
         }
         b',' => {
           // add ','
-          expr.end_token(token)?;
+          expr.end_token(token, code)?;
           expr.validate_alone_keyword(cur_idx, &op_symbols)?;
           expr.validate_operator(cur_idx, &op_symbols)?;
-          expr.add_op_comma()
+          expr.add_op_comma(code)
         }
         b')' => {
           // add ')'
-          expr.end_token(token)?;
+          expr.end_token(token, code)?;
           expr.validate_alone_keyword(cur_idx, &op_symbols)?;
           expr.validate_pair_operator(cur_idx, &op_symbols)?;
-          expr.add_op_right_round_bracket()
+          expr.add_op_right_round_bracket(code)
         }
         b']' => {
           // add ']'
-          expr.end_token(token)?;
+          expr.end_token(token, code)?;
           expr.validate_alone_keyword(cur_idx, &op_symbols)?;
           expr.validate_pair_operator(cur_idx, &op_symbols)?;
-          expr.add_op_right_square_bracket()
+          expr.add_op_right_square_bracket(code)
         }
         b':' => {
           // add ':'
-          expr.end_token(token)?;
+          expr.end_token(token, code)?;
           expr.validate_alone_keyword(cur_idx, &op_symbols)?;
           expr.validate_operator(cur_idx, &op_symbols)?;
-          expr.add_op_colon()
+          expr.add_op_colon(code)
         }
         _ => {
           // add other operators
@@ -391,7 +391,7 @@ lazy_static! {
             };
           } else {
             // wrong utf8
-            return Err(SyntaxError::InvalidEscape(String::from("utf-8"), expr.cur_idx, vec![cur_byte]).into());
+            return Err(SyntaxError::InvalidEncoding(String::from("utf-8"), expr.cur_idx, vec![cur_byte]).into());
           }
         }
       };
@@ -411,7 +411,7 @@ lazy_static! {
           return Ok(());
         }
         let start_idx = expr.mark_idx - 2;
-        Err(SyntaxError::InvalidEscape(String::from("hex"),start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
+        Err(SyntaxError::InvalidEncoding(String::from("hex"),start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
       })
     );
     handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, code: &[Byte], _: &mut Token|{
@@ -424,7 +424,7 @@ lazy_static! {
           expr.smr_idx = SMR_STR_UNICODE_NORMAL;
         } else {
           let start_idx = expr.cur_idx -2;
-          return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into());
+          return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into());
         }
         Ok(())
       })
@@ -444,7 +444,7 @@ lazy_static! {
           Ok(())
         } else {
           let start_idx = expr.mark_idx - 2;
-          Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
+          Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
         }
       })
     );
@@ -455,7 +455,7 @@ lazy_static! {
         if cur_byte.is_ascii_hexdigit(){
           if cur_idx - mark_idx > 5 {
             let start_idx = mark_idx - 3;
-            return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
+            return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
           }
         } else if cur_byte == b'}'{
           expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(EscapeCharacter::Unicode as u8))?;
@@ -463,7 +463,7 @@ lazy_static! {
           expr.smr_idx = expr.smr_cache_idx;
         } else {
           let start_idx = mark_idx - 3;
-          return Err(SyntaxError::InvalidEscape(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
+          return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
         }
         Ok(())
       })
@@ -527,12 +527,15 @@ lazy_static! {
           let cur_expr = expr.pop_nest_expr()?;
           let next_idx = cur_idx + 1;
           // add content
-          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte))?;
+          let (start_idx, end_idx) = cur_expr.get_pos();
+          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte)).map_err(|_|{
+            SyntaxError::UnexpectedToken(start_idx, code[start_idx..end_idx].to_vec())
+          })?;
           // set end of the expr if meet the end symbol
           if let Some(end_byte) = token.end_symbol(){
             if end_byte == cur_byte {
               token.set_end(next_idx);
-              expr.end_token(token)?;
+              expr.end_token(token, code)?;
             }
           }
           // continue the expr parsing
@@ -882,9 +885,9 @@ lazy_static! {
           return Err(SyntaxError::UnexpectedToken(mark_idx, code[mark_idx..cur_idx+1].to_vec()).into());
         }
       }
-      expr.end_token(token)?;
+      expr.end_token(token, code)?;
       expr.validate_alone_keyword(mark_idx, &cur_op.symbols)?;
-      expr.push_operator(cur_op, mark_idx)?;
+      expr.push_operator(cur_op, mark_idx, code)?;
       // back to the initial match
       expr.smr_idx = SMR_JUDGE_INITIAL;
       expr.process_handle(code, token)

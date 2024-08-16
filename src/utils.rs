@@ -9,7 +9,7 @@ use path_absolutize::Absolutize;
 use crate::{
   error::TemplateError,
   tmpl::node::{EndBlock, EndBlockType},
-  types::{Byte, CodeRange, GenResult},
+  types::{Byte, CodeRange, CodeRegion, GenResult},
   value::{RofValue, Value},
 };
 
@@ -187,4 +187,27 @@ pub fn fix_array_index(index: &RofValue, total: usize) -> usize {
   } else {
     cur_index as usize
   }
+}
+
+pub fn get_code_line_col(code: &[Byte], start: usize) -> CodeRegion {
+  let mut line_no = 1;
+  let mut col_no = 1;
+  let mut is_r = false;
+  for &byte in &code[..start] {
+    if byte == b'\r' {
+      is_r = true;
+      line_no += 1;
+      col_no = 1;
+    } else if byte == b'\n' {
+      if is_r {
+        is_r = false;
+      } else {
+        line_no += 1;
+        col_no = 1;
+      }
+    } else {
+      col_no += 1;
+    }
+  }
+  CodeRegion(line_no, col_no)
 }
