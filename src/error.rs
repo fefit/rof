@@ -167,10 +167,10 @@ pub enum RuntimeError {
   InvalidIncludePath,
   #[error("invalid regexp")]
   InvalidRegExpContext,
-  #[error("")]
+  #[error("invalid argument '{0}'")]
   InvalidArgument(String),
-  #[error("")]
+  #[error("unexpected {0}")]
   UnexpectedThis(String),
-  #[error("")]
+  #[error("{0:?}")]
   Other(#[from] Error),
 }
