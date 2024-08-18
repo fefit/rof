@@ -17,6 +17,7 @@
       {%test%} {%arr = ["hello", "rof"]%} {%for(item in arr)%} {%item%} {%/for%}
       <div>a + b = {%$.a + $.b%}</div>
       {%if($.a >1)%}{%else%}{%re("^abc$").test('abcd')%}{%/if%}
+      {%date().format("%Y-%m-%d")%}{%date().now()%}
     </body>
   </body>
 </html>

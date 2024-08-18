@@ -609,7 +609,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 };
                 if let Some(fn_name) = maybe_fn_name {
                   let args = get_runtime_args(ctx)?;
-                  return ROF_BUILTIN_FUNCS.with(|fns| {
+                  return ROF_BUILTIN_FUNCS.with_borrow(|fns| {
                     let cur_fn = fns.get(fn_name).unwrap();
                     cur_fn(&None, args, ctx)
                   });
@@ -744,7 +744,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         *a += 1.0;
                         Ok((*a).into())
                       }
-                      _ => unreachable!(""),
+                      _ => {
+                        unreachable!("the rof value's to_number method must return a number value")
+                      }
                     };
                   }
                   OperatorType::PrefixDecrement => {
@@ -758,7 +760,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         *a -= 1.0;
                         Ok((*a).into())
                       }
-                      _ => unreachable!(""),
+                      _ => {
+                        unreachable!("the rof value's to_number method must return a number value")
+                      }
                     };
                   }
                   OperatorType::PostfixIncrement => {
@@ -774,7 +778,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         *a += 1.0;
                         Ok(value)
                       }
-                      _ => unreachable!(""),
+                      _ => {
+                        unreachable!("the rof value's to_number method must return a number value")
+                      }
                     };
                   }
                   OperatorType::PostfixDecrement => {
@@ -790,7 +796,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         *a -= 1.0;
                         Ok(value)
                       }
-                      _ => unreachable!(""),
+                      _ => {
+                        unreachable!("the rof value's to_number method must return a number value")
+                      }
                     };
                   }
                   OperatorType::UnaryPlus => value.unary_plus(),

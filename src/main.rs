@@ -4,7 +4,7 @@ use rof::{
   expr::Expr,
   rof_ctx, rof_value,
   types::GenResult,
-  value::{ContextValueExecutor, DateTime, RofValue, Value},
+  value::{ContextValueExecutor, RofDateTime, RofValue, Value},
   Rof,
 };
 use serde::Serialize;
@@ -21,7 +21,7 @@ pub struct Person {
   pub name: &'static str,
   pub age: u8,
   pub is_student: bool,
-  pub date: DateTime,
+  pub date: RofDateTime,
   pub mates: Option<HashMap<&'static str, Box<Person>>>,
 }
 
@@ -58,7 +58,7 @@ fn main() -> GenResult<()> {
       age: 24,
       is_student: true,
       mates: None,
-      date: DateTime::from(
+      date: RofDateTime::from(
         chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_micros()).unwrap(),
       ),
     }),
@@ -68,7 +68,7 @@ fn main() -> GenResult<()> {
     age: 25,
     is_student: true,
     mates: Some(mates),
-    date: DateTime::from(
+    date: RofDateTime::from(
       chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap(),
     ),
   };

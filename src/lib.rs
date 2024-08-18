@@ -10,9 +10,14 @@ use std::{
 
 use context::RofContext;
 use error::TemplateError;
+use func::{
+  array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, global::ROF_GLOBAL_FUNCS,
+  string::STRING_PROTO_FUNCS, FuncType,
+};
 use tmpl::Template;
 use types::{Byte, GenResult};
 use utils::{get_absolute_path, get_work_dir};
+use value::FuncHandle;
 
 pub type RefTemplate = Rc<Template<'static>>;
 thread_local! {
@@ -81,7 +86,15 @@ impl Rof {
     ctx.set_template_path(tmpl_file);
     template.render(&mut ctx, buffer, &code)
   }
-
+  /// register function
+  pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
+    match fn_type {
+      FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+    };
+  }
   /// render code
   pub fn render_code<W: Write>(
     &self,

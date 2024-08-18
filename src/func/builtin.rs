@@ -8,10 +8,10 @@ use crate::{
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
-use std::{collections::HashMap, ops::Deref, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
 thread_local! {
-  pub static ROF_BUILTIN_FUNCS: HashMap<&'static str, FuncHandle> = {
+  pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
@@ -73,7 +73,6 @@ thread_local! {
         _ => Err(RuntimeError::InvalidIncludePath.into())
       }
     }));
-
-    fns
+    RefCell::new(fns)
   };
 }

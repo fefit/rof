@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::HashMap, ops::Deref, rc::Rc};
+use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
 use anyhow::Ok;
 
@@ -11,7 +11,7 @@ use crate::{
 };
 
 thread_local! {
-  pub static ARRAY_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
+  pub static ARRAY_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // map method
     fns.insert(
@@ -347,6 +347,6 @@ thread_local! {
         Ok(RofValue::from(false))
       }),
     );
-    fns
+    RefCell::new(fns)
   };
 }

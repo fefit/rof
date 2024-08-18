@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, ops::Deref};
 
 use crate::error::ValueSerializeError;
 
-use super::{DateTime, RofValue, Value};
+use super::{RofDateTime, RofValue, Value};
 
 #[derive(Debug, Default)]
 pub struct RofSerializer {}
@@ -390,7 +390,7 @@ impl SerializeStructVariant for RofStructVariantSerializer {
   }
 }
 
-impl Serialize for DateTime {
+impl Serialize for RofDateTime {
   fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
   where
     S: ser::Serializer,

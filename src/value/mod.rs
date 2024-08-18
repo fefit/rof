@@ -9,7 +9,7 @@ use std::{
   vec,
 };
 
-use chrono::Utc;
+use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use impls::RofDynValue;
 use serde::Serialize;
 
@@ -21,7 +21,7 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   expr::typed::KeywordType,
-  func::{array::ARRAY_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
+  func::{array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
   types::{CodeRange, GenResult},
 };
 
@@ -40,7 +40,7 @@ pub enum Value {
   String(String),
   Array(Vec<RofValue>),
   Object(BTreeMap<String, RofValue>),
-  Date(DateTime),
+  Date(RofDateTime),
   Keyword(KeywordType),
   Function(Function),
   Extend(Box<dyn RofDynValue>),
@@ -174,18 +174,25 @@ impl Function {
 }
 
 /** datetime */
-#[derive(Debug, Default, Clone)]
-pub struct DateTime(chrono::DateTime<Utc>);
+#[derive(Clone, Debug)]
+pub struct RofDateTime(DateTime<FixedOffset>);
 
-impl Deref for DateTime {
-  type Target = chrono::DateTime<Utc>;
+impl Default for RofDateTime {
+  fn default() -> Self {
+    RofDateTime(Local::now().fixed_offset())
+  }
+}
+
+impl Deref for RofDateTime {
+  type Target = DateTime<FixedOffset>;
   fn deref(&self) -> &Self::Target {
     &self.0
   }
 }
 
-impl From<chrono::DateTime<Utc>> for DateTime {
-  fn from(dt: chrono::DateTime<Utc>) -> Self {
+impl<T: TimeZone> From<DateTime<T>> for RofDateTime {
+  fn from(dt: DateTime<T>) -> Self {
+    let dt: DateTime<FixedOffset> = dt.fixed_offset();
     Self(dt)
   }
 }
@@ -235,6 +242,20 @@ pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn Rof
     .map_err(|_| RuntimeError::UnexpectedThis(String::from("dyn value")).into())
   } else {
     Err(RuntimeError::UnexpectedThis(String::from("dyn value")).into())
+  }
+}
+
+pub fn extract_this_date(this: &Option<RofValue>) -> GenResult<Ref<RofDateTime>> {
+  if let Some(this_value) = this {
+    Ref::filter_map(this_value.borrow(), |v| {
+      if let Value::Date(date) = v {
+        return Some(date);
+      }
+      None
+    })
+    .map_err(|_| RuntimeError::UnexpectedThis(String::from("datetime value")).into())
+  } else {
+    Err(RuntimeError::UnexpectedThis(String::from("datetime value")).into())
   }
 }
 
@@ -332,7 +353,8 @@ impl RofValue {
             return Some(arr.len().into());
           }
           // prototype methods
-          if let Some(proto_handle) = ARRAY_PROTO_FUNCS.with(|fns| fns.get(name.as_str()).cloned())
+          if let Some(proto_handle) =
+            ARRAY_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
           {
             return Some(
               Value::Function(Function {
@@ -354,7 +376,26 @@ impl RofValue {
             return Some(RofValue::from(len));
           }
           // prototype methods
-          if let Some(proto_handle) = STRING_PROTO_FUNCS.with(|fns| fns.get(name.as_str()).cloned())
+          if let Some(proto_handle) =
+            STRING_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
+          {
+            return Some(
+              Value::Function(Function {
+                this: Some(self.clone()),
+                handle: proto_handle,
+              })
+              .into(),
+            );
+          }
+          None
+        }
+        _ => None,
+      },
+      Value::Date(_) => match key.borrow().deref() {
+        Value::String(name) => {
+          // prototype methods
+          if let Some(proto_handle) =
+            DATE_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
           {
             return Some(
               Value::Function(Function {
@@ -609,8 +650,8 @@ impl From<FuncHandle> for Value {
   }
 }
 
-impl From<chrono::DateTime<Utc>> for Value {
-  fn from(dt: chrono::DateTime<Utc>) -> Self {
-    Value::Date(DateTime::from(dt))
+impl<T: TimeZone> From<DateTime<T>> for Value {
+  fn from(dt: DateTime<T>) -> Self {
+    Value::Date(RofDateTime::from(dt))
   }
 }

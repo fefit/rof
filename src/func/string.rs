@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, collections::HashMap, ops::Deref, rc::Rc};
+use std::{cell::RefCell, cmp::Ordering, collections::HashMap, ops::Deref, rc::Rc};
 
 use regex::Captures;
 
@@ -11,7 +11,7 @@ use crate::{
 };
 
 thread_local! {
-  pub static STRING_PROTO_FUNCS: HashMap<&'static str, FuncHandle> = {
+  pub static STRING_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // slice method
     fns.insert(
@@ -393,6 +393,6 @@ thread_local! {
         Ok(this.clone().unwrap())
       }),
     );
-    fns
+    RefCell::new(fns)
   };
 }
