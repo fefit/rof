@@ -329,13 +329,20 @@ thread_local! {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
                 if let Value::Function(rep_handle) = to.borrow().deref(){
                   return Ok(RofValue::from(exp.replace(&cur_str, |caps: &Captures|{
-                      let args: Vec<RofValue> = caps.iter().map(|v|{
-                        if let Some(v) = v{
-                          RofValue::from(v.as_str())
+                      let mut args: Vec<RofValue> = vec![];
+                      for cap in caps.iter() {
+                        let v = if let Some(cap) = cap{
+                          RofValue::from(cap.as_str())
                         } else {
                           RofValue::undefined()
-                        }
-                      }).collect();
+                        };
+                        args.push(v);
+                      }
+                      // push offset
+                      let offset = caps.get(0).unwrap().start();
+                      args.push(RofValue::from(offset));
+                      // push the origin string
+                      args.push(this.clone().unwrap());
                       rep_handle.exec(args, ctx).unwrap().to_string()
                   })));
                 } else {
@@ -370,13 +377,20 @@ thread_local! {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
                 if let Value::Function(rep_handle) = to.borrow().deref(){
                   return Ok(RofValue::from(exp.replace_all(&cur_str, |caps: &Captures|{
-                      let args: Vec<RofValue> = caps.iter().map(|v|{
-                        if let Some(v) = v{
-                          RofValue::from(v.as_str())
+                      let mut args: Vec<RofValue> = vec![];
+                      for cap in caps.iter() {
+                        let v = if let Some(cap) = cap{
+                          RofValue::from(cap.as_str())
                         } else {
                           RofValue::undefined()
-                        }
-                      }).collect();
+                        };
+                        args.push(v);
+                      }
+                      // push offset
+                      let offset = caps.get(0).unwrap().start();
+                      args.push(RofValue::from(offset));
+                      // push the origin string
+                      args.push(this.clone().unwrap());
                       rep_handle.exec(args, ctx).unwrap().to_string()
                   })));
                 } else {
