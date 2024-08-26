@@ -21,7 +21,10 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   expr::typed::KeywordType,
-  func::{array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
+  func::{
+    array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, object::OBJECT_PROTO_FUNCS,
+    string::STRING_PROTO_FUNCS,
+  },
   types::{CodeRange, GenResult},
 };
 
@@ -228,6 +231,20 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue
     .map_err(|_| RuntimeError::UnexpectedThis(String::from("array")).into())
   } else {
     Err(RuntimeError::UnexpectedThis(String::from("array")).into())
+  }
+}
+
+pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<BTreeMap<String, RofValue>>> {
+  if let Some(this_value) = this {
+    Ref::filter_map(this_value.borrow(), |v| {
+      if let Value::Object(obj) = v {
+        return Some(obj);
+      }
+      None
+    })
+    .map_err(|_| RuntimeError::UnexpectedThis(String::from("object")).into())
+  } else {
+    Err(RuntimeError::UnexpectedThis(String::from("object")).into())
   }
 }
 

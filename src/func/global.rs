@@ -2,7 +2,7 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   types::GenResult,
-  value::{extend::RegExp, impls::RofDynValue, FuncHandle, RofValue, Value},
+  value::{extend::RegExp, extract_this_object, impls::RofDynValue, FuncHandle, RofValue, Value},
 };
 use anyhow::Error;
 use chrono::{DateTime, Local, TimeZone};
@@ -70,6 +70,29 @@ thread_local! {
       };
       Ok(RofValue::from(Local::now()))
     }));
+    // object keys
+    fns.insert("object_keys", Rc::new(|_: &Option<RofValue>,mut args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+      if !args.is_empty(){
+        let this = Some(args.remove(0));
+        let obj = extract_this_object(&this)?;
+        let keys = obj.keys().map(|key|RofValue::from(String::from(key))).collect::<Vec<RofValue>>();
+        Ok(RofValue::from(keys))
+      } else {
+        Err(RuntimeError::InvalidArgument(String::from("call 'object_keys' method need an object argument", )).into())
+      }
+    }));
+    // object values
+    fns.insert("object_values", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+      if !args.is_empty(){
+        let this = Some(args.remove(0));
+        let obj = extract_this_object(&this)?;
+        let values = obj.values().cloned().collect::<Vec<RofValue>>();
+        Ok(RofValue::from(values))
+      } else {
+        Err(RuntimeError::InvalidArgument(String::from("call 'object_values' method need an object argument")).into())
+      }
+    }));
+    // return fns
     RefCell::new(fns)
   };
 }
