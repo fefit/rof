@@ -4,7 +4,7 @@ use crate::{
   context::RofContext,
   error::ForInLoopLogic,
   expr::typed::TypedExpr,
-  types::{CodeRange, CowByteList, GenResult},
+  types::{Byte, CodeRange, CowByteList, GenResult},
   value::{ContextValueExecutor, RofValue, Value},
 };
 
@@ -140,6 +140,7 @@ pub enum Block<'s> {
   IfElseBlock(IfElseBlock<'s>),
   ForInBlock(ForInBlock<'s>),
   Keyword(Keyword<'s>),
+  Comment(Comment<'s>),
 }
 
 impl<'s> Default for Block<'s> {
@@ -181,6 +182,12 @@ impl<'s> From<IfElseBlock<'s>> for Block<'s> {
 impl<'s> From<ForInBlock<'s>> for Block<'s> {
   fn from(for_block: ForInBlock<'s>) -> Self {
     Block::ForInBlock(for_block)
+  }
+}
+
+impl<'s> From<Comment<'s>> for Block<'s> {
+  fn from(comment: Comment<'s>) -> Self {
+    Block::Comment(comment)
   }
 }
 
@@ -238,6 +245,11 @@ impl<'s> Block<'s> {
         next_node: tran_option_block_into_owned(keyword.next_node),
         ..keyword
       }),
+      Block::Comment(comment) => Block::Comment(Comment {
+        content: Cow::Owned(comment.content.into_owned()),
+        next_node: tran_option_block_into_owned(comment.next_node),
+        ..comment
+      }),
     }
   }
   // get first node
@@ -263,6 +275,7 @@ impl<'s> Block<'s> {
       Block::Assign(assign) => get_linked_next_node(&mut assign.next_node),
       Block::Output(output) => get_linked_next_node(&mut output.next_node),
       Block::Keyword(keyword) => get_linked_next_node(&mut keyword.next_node),
+      Block::Comment(comment) => get_linked_next_node(&mut comment.next_node),
     }
   }
   pub(crate) fn get_pos(&self) -> CodeRange {
@@ -273,6 +286,7 @@ impl<'s> Block<'s> {
       Block::ForInBlock(for_in) => for_in.location,
       Block::Keyword(keyword) => keyword.location,
       Block::Text(text) => text.location,
+      Block::Comment(comment) => comment.location,
     }
   }
   // render
@@ -426,6 +440,13 @@ impl<'s> Block<'s> {
           LoopKeyword::Continue => Err(ForInLoopLogic::ShouldContinue.into()),
         }
       }
+      Block::Comment(comment) => {
+        // ignore comment node's content
+        // just render next sibling nodes
+        if let Some(next_node) = &comment.next_node {
+          next_node.render_block(ctx, buffer, block_pos)?;
+        }
+      }
     };
     Ok(())
   }
@@ -450,5 +471,12 @@ pub struct Output<'s> {
   pub location: CodeRange,
   pub executor: ContextValueExecutor,
   pub expr: Option<TypedExpr<'s>>,
+  pub next_node: Option<Box<Block<'s>>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Comment<'s> {
+  pub location: CodeRange,
+  pub content: Cow<'s, [Byte]>,
   pub next_node: Option<Box<Block<'s>>>,
 }

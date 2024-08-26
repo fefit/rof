@@ -13,7 +13,7 @@ use crate::{
 use anyhow::Error;
 use lazy_static::lazy_static;
 use node::{
-  Assign, Block, EndBlock, EndBlockType, ForInBlock, IfElseBlock, IfElseType,
+  Assign, Block, Comment, EndBlock, EndBlockType, ForInBlock, IfElseBlock, IfElseType,
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
 use std::{
@@ -178,19 +178,9 @@ impl<'s> Template<'s> {
   pub(crate) fn get_last_block(&mut self) -> Option<&mut Block<'s>> {
     self.block_chains.last_mut().or(self.blocks.last_mut())
   }
-  // add text block
-  pub(crate) fn set_text_block(&mut self, text: Text<'s>) -> GenResult<()> {
-    let block = text.into();
-    if let Some(last_block) = self.get_last_block() {
-      (*last_block.get_mut_next_node()) = Some(Box::new(block));
-    } else {
-      self.blocks.push(block);
-    }
-    Ok(())
-  }
-  // add assign block
-  pub(crate) fn set_assign_block(&mut self, assign: Assign<'s>) -> GenResult<()> {
-    let block = assign.into();
+  // add block
+  pub(crate) fn set_normal_block<B: Into<Block<'s>>>(&mut self, block: B) -> GenResult<()> {
+    let block = block.into();
     if let Some(last_block) = self.get_last_block() {
       (*last_block.get_mut_next_node()) = Some(Box::new(block));
     } else {
@@ -276,16 +266,6 @@ impl<'s> Template<'s> {
     self.block_chains.push(Block::from(for_block));
     Ok(())
   }
-  // add output block
-  pub(crate) fn set_output_block(&mut self, output: Output<'s>) -> GenResult<()> {
-    let block = output.into();
-    if let Some(last_block) = self.get_last_block() {
-      (*last_block.get_mut_next_node()) = Some(Box::new(block));
-    } else {
-      self.blocks.push(block);
-    }
-    Ok(())
-  }
   // for loop keyword: break/continue
   pub(crate) fn set_keyword_block(&mut self, keyword: KeywordNode<'s>) -> GenResult<()> {
     let mut is_in_for_block = false;
@@ -325,10 +305,42 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
         Ok((ContextValueExecutor::try_from(typed_expr)?, None))
       }
     };
+    // comment right delimiter
+    let mut c_rd = vec![b'*'];
+    c_rd.extend_from_slice(rd);
     loop {
       if let Some(ld_idx) = find_bytes_pos_in(all_left_code, ld) {
         let search_idx = ld_idx + ld_len;
         let next_code = &all_left_code[search_idx..];
+        // first, check if is a comment block
+        let is_comment = next_code.starts_with(b"*");
+        if is_comment {
+          let left_code = &next_code[1..];
+          if let Some(rd_idx) = find_bytes_pos_in(left_code, &c_rd) {
+            // set comment block
+            let left_code_idx = start_index + search_idx + 1;
+            let right_code_idx = left_code_idx + rd_idx;
+            template.set_normal_block(Comment {
+              location: (left_code_idx, right_code_idx),
+              content: Cow::Borrowed(&left_code[..rd_idx]),
+              next_node: None,
+            })?;
+            // change start_index and left code
+            let done_len = search_idx + 2 + rd_idx + rd_len;
+            start_index += done_len;
+            all_left_code = &all_left_code[done_len..];
+            // jump over the next steps
+            continue;
+          } else {
+            return Err(
+              TemplateError::UnexpectedCommentBlock(
+                options.left_delimiter.clone(),
+                (start_index + ld_idx, start_index + search_idx),
+              )
+              .into(),
+            );
+          }
+        }
         if let Some(mut rd_idx) = find_bytes_pos_in(next_code, rd) {
           let mut seg = &next_code[..rd_idx];
           let left_code_idx = start_index + search_idx;
@@ -342,7 +354,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
           {
             // end block
             if ld_idx != 0 {
-              template.set_text_block(Text {
+              template.set_normal_block(Text {
                 code: Cow::Borrowed(&all_left_code[..ld_idx]),
                 location: (start_index, start_index + ld_idx),
                 next_node: None,
@@ -352,12 +364,12 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             template.set_end_block(end_block)?;
           } else {
             let mut left_code = &next_code[rd_idx + rd_len..];
-            let mut expr = Expr::new();
             loop {
+              let mut expr = Expr::new();
               match expr.parse(seg) {
                 Ok(_) => {
                   if ld_idx != 0 {
-                    template.set_text_block(Text {
+                    template.set_normal_block(Text {
                       code: Cow::Borrowed(&all_left_code[..ld_idx]),
                       location: (start_index, start_index + ld_idx),
                       next_node: None,
@@ -370,7 +382,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
                   match &typed_expr {
                     TypedExpr::Assign(_) => {
                       let (executor, expr) = transform_typed_expr(typed_expr)?;
-                      template.set_assign_block(Assign {
+                      template.set_normal_block(Assign {
                         executor,
                         expr,
                         ..Default::default()
@@ -402,7 +414,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
                       }
                       _ => {
                         let (executor, expr) = transform_typed_expr(typed_expr)?;
-                        template.set_output_block(Output {
+                        template.set_normal_block(Output {
                           is_include: false,
                           location,
                           executor,
@@ -454,7 +466,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
                           _ => {
                             let is_include = matches!(kt, KeywordType::Include);
                             let (executor, expr) = transform_typed_expr(typed_expr)?;
-                            template.set_output_block(Output {
+                            template.set_normal_block(Output {
                               is_include,
                               location,
                               executor,
@@ -465,7 +477,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
                         };
                       } else {
                         let (executor, expr) = transform_typed_expr(typed_expr)?;
-                        template.set_output_block(Output {
+                        template.set_normal_block(Output {
                           is_include: false,
                           location,
                           executor,
@@ -476,7 +488,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
                     }
                     _ => {
                       let (executor, expr) = transform_typed_expr(typed_expr)?;
-                      template.set_output_block(Output {
+                      template.set_normal_block(Output {
                         is_include: false,
                         location,
                         executor,
@@ -527,7 +539,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
       } else {
         // set text block
         if !all_left_code.is_empty() {
-          template.set_text_block(Text {
+          template.set_normal_block(Text {
             code: Cow::from(all_left_code),
             location: (start_index, code.len()),
             next_node: None,

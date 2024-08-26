@@ -10,7 +10,8 @@
       {%include("inc/header.html", { title: "title from index.html" })%}
     </header>
     <body>
-      {%1+2%} {%"你,great!".codePointAt(0)%} {%"你,great!".indexOf("greats")%}
+      {%* test comment *%}
+      {%1+2%} {%"你,g{%%}reat!".codePointAt(0)%} {%"你,great!".indexOf("greats")%}
       {%"abc".padEnd(10, "123")%} {%"haha".repeat(8)%}
       {%"great,grow".replace(re("g"), (all, $0, $1) => $0 + $1)%}
       {%[1,2,3].toReversed()%} {%test = "abc23".match(re("\\w{3}(\\d{2})"))%}

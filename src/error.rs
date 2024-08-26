@@ -59,6 +59,8 @@ impl SerdeSerError for ValueSerializeError {
 pub enum TemplateError {
   #[error("{1:?} unpaird left delimiter '{0}'")]
   UnexpectedLeftDelimiter(String, CodeRange),
+  #[error("{1:?} unexpected comment block '{0}'")]
+  UnexpectedCommentBlock(String, CodeRange),
   #[error("{1:?} unkown end block '{0}'")]
   UnkownEndBlock(String, CodeRange),
   #[error("{0:?} empty expression")]
@@ -87,6 +89,13 @@ impl TemplateError {
       TemplateError::UnexpectedLeftDelimiter(ld, location) => {
         println!(
           "{:?} unexpected left delimiter '{}'",
+          get_code_line_col(code, location.0),
+          ld
+        );
+      }
+      TemplateError::UnexpectedCommentBlock(ld, location) => {
+        println!(
+          "{:?} unexpected comment block '{}*'",
           get_code_line_col(code, location.0),
           ld
         );
