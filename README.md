@@ -2,10 +2,10 @@
 
 ROF is a template engine for Rust that utilizes syntax and data types akin to JavaScript, and incorporates a variety of methods for different data types, offering robust capabilities for template processing.
 
-## Features
+## Usage
 
 1. Condition
-   
+
    ```php
    {%a = 100%}
    {%if($.a > 1 && $.a < 100)%}
@@ -16,7 +16,9 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
      {%a%} <= 1
    {%/if%}
    ```
+
 2. Loop
+
    ```php
    {%arr = [1, 2, 'test', true]%}
    {%for(item in arr)%}
@@ -38,7 +40,7 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
    ```
 
 3. Assignment
-  
+
    ```php
-   {%a = true%}  
+   {%a = true%}
    ```

@@ -5,12 +5,13 @@ use rof::{
   rof_ctx, rof_value,
   types::GenResult,
   value::{ContextValueExecutor, RofDateTime, RofValue, Value},
-  Rof,
+  Rof, RofOptions,
 };
 use serde::Serialize;
 use std::{
   cell::RefCell,
   collections::{BTreeMap, HashMap},
+  path::PathBuf,
   rc::Rc,
   str::FromStr,
   time::Instant,
@@ -48,7 +49,10 @@ fn main() -> GenResult<()> {
   // println!("{:?}", executor(&mut ctx));
   // println!("ctx==>{:?}", ctx);
   let start_time = Instant::now();
-  let rof = Rof::new(Default::default());
+  let rof = Rof::new(RofOptions {
+    template_dir: PathBuf::from("./examples/"),
+    ..Default::default()
+  });
 
   let mut mates = HashMap::new();
   mates.insert(
@@ -99,7 +103,6 @@ fn main() -> GenResult<()> {
   //   ctx,
   // )?;
   let ctx = rof_ctx!({ a: 1, b: 2.0, "person": person });
-  println!("{:?}", ctx);
   let mut buf = vec![];
   rof.render("./template/index.html", ctx, &mut buf)?;
   println!("render time:{:?}µs", start_time.elapsed().as_micros());
