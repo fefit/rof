@@ -45,6 +45,33 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("ifelse.rof", rof_ctx!(), &mut buf)?;
   assert!(buf_to_string(&buf).contains("a=100"));
-
+  // for in
+  buf.clear();
+  rof.render("for_in.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "a,b,c,");
+  // for in array with key
+  buf.clear();
+  rof.render("for_in_key.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "0:a,1:b,2:c,");
+  // for in obj with key
+  buf.clear();
+  rof.render("for_in_key_obj.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "a:1,b:2,c:3,");
+  // for in obj with key and index
+  buf.clear();
+  rof.render("for_in_key_obj_index.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "a:1:0,b:2:1,c:3:2,");
+  // for in keyword break
+  buf.clear();
+  rof.render("for_in_break.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "a,b,c,d,");
+  // for in keyword continue
+  buf.clear();
+  rof.render("for_in_continue.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "a,b,c,e,");
+  // include
+  buf.clear();
+  rof.render("include.rof", rof_ctx!({ title: "title.rof"}), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "from:title.rof,include:nav.rof");
   Ok(())
 }

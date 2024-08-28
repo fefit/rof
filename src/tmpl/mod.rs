@@ -179,16 +179,20 @@ impl<'s> Template<'s> {
     self.block_chains.last_mut().or(self.blocks.last_mut())
   }
   // add block
-  pub(crate) fn set_normal_block<B: Into<Block<'s>>>(&mut self, block: B) -> GenResult<()> {
-    let block = block.into();
+  #[inline]
+  pub(crate) fn add_block(&mut self, block: Block<'s>) {
     if let Some(last_block) = self.get_last_block() {
       (*last_block.get_mut_next_node()) = Some(Box::new(block));
     } else {
       self.blocks.push(block);
     }
+  }
+  // set normal block
+  pub(crate) fn set_normal_block<B: Into<Block<'s>>>(&mut self, block: B) -> GenResult<()> {
+    self.add_block(block.into());
     Ok(())
   }
-  // add end block
+  // set end block
   pub(crate) fn set_end_block(&mut self, end_block: EndBlock) -> GenResult<()> {
     match end_block.r#type {
       EndBlockType::For => {
@@ -198,11 +202,7 @@ impl<'s> Template<'s> {
           // pop the for block
           let block = self.block_chains.pop().unwrap();
           // add the for block to the blocks
-          if let Some(last_block) = self.get_last_block() {
-            (*last_block.get_mut_next_node()) = Some(Box::new(block));
-          } else {
-            self.blocks.push(block);
-          }
+          self.add_block(block);
           return Ok(());
         }
         Err(TemplateError::UnexpectedEndBlock(end_block).into())
@@ -220,11 +220,7 @@ impl<'s> Template<'s> {
               // into block
               let block = Block::from(ifelse_block);
               // add the for block to the blocks
-              if let Some(last_block) = self.get_last_block() {
-                (*last_block.get_mut_next_node()) = Some(Box::new(block));
-              } else {
-                self.blocks.push(block);
-              }
+              self.add_block(block);
               return Ok(());
             }
             IfElseType::Elseif | IfElseType::Else => {

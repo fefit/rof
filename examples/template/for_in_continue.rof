@@ -1,0 +1,1 @@
+{%arr = ['a', 'b', 'c','d','e']%}{%for(item in arr)%}{%if(item === 'd')%}{%continue%}{%/if%}{%item%},{%/for%}

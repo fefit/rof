@@ -442,7 +442,11 @@ impl RofValue {
   }
 }
 
-pub enum RofValueIntoIter {
+pub struct RofValueIntoIter {
+  pub(crate) index: usize,
+  pub(crate) inner: RofValueIntoIterInner,
+}
+pub enum RofValueIntoIterInner {
   String(std::vec::IntoIter<char>),
   Object(btree_map::IntoIter<String, RofValue>),
   Array(std::vec::IntoIter<RofValue>),
@@ -451,24 +455,28 @@ pub enum RofValueIntoIter {
 impl Iterator for RofValueIntoIter {
   type Item = Vec<RofValue>;
   fn next(&mut self) -> Option<Self::Item> {
-    match self {
-      RofValueIntoIter::Object(obj_iter) => {
+    match &mut self.inner {
+      RofValueIntoIterInner::Object(obj_iter) => {
         if let Some((key, value)) = obj_iter.next() {
           Some(vec![value.clone(), RofValue::from(key.clone())])
         } else {
           None
         }
       }
-      RofValueIntoIter::Array(arr_iter) => {
-        if let Some((index, value)) = arr_iter.enumerate().next() {
-          Some(vec![value.clone(), RofValue::from(index)])
+      RofValueIntoIterInner::Array(arr_iter) => {
+        if let Some(value) = arr_iter.next() {
+          let cur_index = self.index;
+          self.index += 1;
+          Some(vec![value.clone(), RofValue::from(cur_index)])
         } else {
           None
         }
       }
-      RofValueIntoIter::String(str_iter) => {
-        if let Some((index, ch)) = str_iter.enumerate().next() {
-          Some(vec![RofValue::from(ch), RofValue::from(index)])
+      RofValueIntoIterInner::String(str_iter) => {
+        if let Some(ch) = str_iter.next() {
+          let cur_index = self.index;
+          self.index += 1;
+          Some(vec![RofValue::from(ch), RofValue::from(cur_index)])
         } else {
           None
         }
@@ -481,14 +489,15 @@ impl<'a> IntoIterator for &'a RofValue {
   type IntoIter = RofValueIntoIter;
   type Item = Vec<RofValue>;
   fn into_iter(self) -> Self::IntoIter {
-    return match self.borrow().deref() {
-      Value::Array(arr) => RofValueIntoIter::Array(arr.clone().into_iter()),
-      Value::Object(obj) => RofValueIntoIter::Object(obj.clone().into_iter()),
+    let inner = match self.borrow().deref() {
+      Value::Array(arr) => RofValueIntoIterInner::Array(arr.clone().into_iter()),
+      Value::Object(obj) => RofValueIntoIterInner::Object(obj.clone().into_iter()),
       Value::String(str) => {
-        RofValueIntoIter::String(str.chars().collect::<Vec<char>>().into_iter())
+        RofValueIntoIterInner::String(str.chars().collect::<Vec<char>>().into_iter())
       }
       _ => panic!("{:?} is not iterable", self),
     };
+    RofValueIntoIter { index: 0, inner }
   }
 }
 
