@@ -312,6 +312,14 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
       if let Some(ld_idx) = find_bytes_pos_in(all_left_code, ld) {
         let search_idx = ld_idx + ld_len;
         let next_code = &all_left_code[search_idx..];
+        // add previous plain text
+        if ld_idx != 0 {
+          template.set_normal_block(Text {
+            code: Cow::Borrowed(&all_left_code[..ld_idx]),
+            location: (start_index, start_index + ld_idx),
+            next_node: None,
+          })?;
+        }
         // first, check if is a comment block
         let is_comment = next_code.starts_with(b"*");
         if is_comment {
@@ -341,6 +349,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             );
           }
         }
+        // other block types
         if let Some(mut rd_idx) = find_bytes_pos_in(next_code, rd) {
           let mut seg = &next_code[..rd_idx];
           let left_code_idx = start_index + search_idx;
@@ -352,14 +361,6 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
           // check if /if or /for end block first
           if let Some(mut end_block) = detect_if_endblock(seg, || (left_code_idx, right_code_idx))?
           {
-            // end block
-            if ld_idx != 0 {
-              template.set_normal_block(Text {
-                code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                location: (start_index, start_index + ld_idx),
-                next_node: None,
-              })?;
-            }
             end_block.location = (left_code_idx, right_code_idx);
             template.set_end_block(end_block)?;
           } else {
@@ -368,13 +369,6 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
               let mut expr = Expr::new();
               match expr.parse(seg) {
                 Ok(_) => {
-                  if ld_idx != 0 {
-                    template.set_normal_block(Text {
-                      code: Cow::Borrowed(&all_left_code[..ld_idx]),
-                      location: (start_index, start_index + ld_idx),
-                      next_node: None,
-                    })?;
-                  }
                   // the expression is ok
                   let right_code_idx = left_code_idx + seg.len();
                   let location = (left_code_idx, right_code_idx);

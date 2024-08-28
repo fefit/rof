@@ -17,6 +17,10 @@ use std::{
   time::Instant,
 };
 
+fn buf_to_string(buf: &[u8]) -> &str {
+  std::str::from_utf8(buf).unwrap()
+}
+
 #[derive(Serialize)]
 pub struct Person {
   pub name: &'static str,
@@ -27,85 +31,20 @@ pub struct Person {
 }
 
 fn main() -> GenResult<()> {
-  // let mut expr = Expr::default();
-  // let sen = r#"if(a)"#;
-  // println!("sen:{}", sen);
-  // expr.parse(sen)?;
-  // println!("expr:{:?}", expr);
-  // let mut executor = ContextValueExecutor::try_from(expr.queue.remove(0))?;
-  // let mut ctx = RofContext::default();
-  // let mut data = HashMap::new();
-  // let mut test_data = HashMap::new();
-  // test_data.insert(
-  //   String::from("a"),
-  //   RofValue::from(Value::String(String::from("hello,rof!"))),
-  // );
-  // data.insert(
-  //   String::from("test"),
-  //   RofValue::from(Value::Object(test_data)),
-  // );
-  // data.insert(String::from("a"), 1.into());
-  // ctx.set_data(Value::Object(data).into());
-  // println!("{:?}", executor(&mut ctx));
-  // println!("ctx==>{:?}", ctx);
-  let start_time = Instant::now();
+  // create a new ROF engine
   let rof = Rof::new(RofOptions {
-    template_dir: PathBuf::from("./examples/"),
+    template_dir: PathBuf::from("./examples/template"),
     ..Default::default()
   });
-
-  let mut mates = HashMap::new();
-  mates.insert(
-    "one",
-    Box::new(Person {
-      name: "Gaven",
-      age: 24,
-      is_student: true,
-      mates: None,
-      date: RofDateTime::from(
-        chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_micros()).unwrap(),
-      ),
-    }),
-  );
-  let person = Person {
-    name: "jack",
-    age: 25,
-    is_student: true,
-    mates: Some(mates),
-    date: RofDateTime::from(
-      chrono::DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap(),
-    ),
-  };
-  // let ctx = RofContext::from_ser(&person)?;
-  // let ctx = RofContext::from_str(
-  //   r##"{
-  //   name: "rof",
-  //   age: 24,
-  //   is_student: false,
-  //   date: 123,
-  //   mates: [{
-  //     name: "pow",
-  //     age: 20,
-  //     is_student: true
-  //   }]
-  // }"##,
-  //   None,
-  // )?;
-  // println!("ctx===>{:?}", ctx);
-  // let result = rof.render_code(
-  //   r#"name:{%$.name%}|age:{%$.age%}|is_student:{%$.is_student%}{%$.date%}
-  //   {%if($.mates)%}
-  //     {%for(mate in $.mates)%}
-  //       {%mate.name%}|{%mate.age%}|{%mate.is_student%}
-  //     {%/for%}
-  //   {%/if%}
-  //   "#,
-  //   ctx,
-  // )?;
-  let ctx = rof_ctx!({ a: 1, b: 2.0, "person": person });
+  // buffer
   let mut buf = vec![];
-  rof.render("./template/index.html", ctx, &mut buf)?;
-  println!("render time:{:?}µs", start_time.elapsed().as_micros());
-  println!("render result:{:?}", std::str::from_utf8(&buf).unwrap());
+  // comment
+  rof.render("comment.rof", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "12");
+  // ifelse
+  buf.clear();
+  rof.render("ifelse.rof", rof_ctx!(), &mut buf)?;
+  assert!(buf_to_string(&buf).contains("a=100"));
+
   Ok(())
 }

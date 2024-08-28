@@ -166,6 +166,10 @@ macro_rules! rof_value {
   ($expr: expr) => {
     $crate::value::RofValue::from($expr)
   };
+  // empty
+  () => {
+    $crate::value::RofValue::undefined()
+  };
 }
 
 #[macro_export]
