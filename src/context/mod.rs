@@ -78,8 +78,16 @@ impl RofContext {
     self.pipe = value;
   }
   pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
+    // root data
     if name == "$" {
       return Some(self.data.clone());
+    }
+    // global constants
+    if name == "ROF_LD" {
+      return Some(RofValue::from(self.rof_options.left_delimiter.clone()));
+    }
+    if name == "ROF_RD" {
+      return Some(RofValue::from(self.rof_options.right_delimiter.clone()));
     }
     // get from template scope first
     for scope in self.scopes.iter().rev() {
