@@ -1,4 +1,5 @@
 use crate::{
+  constants::RAW_BLOCK_BYTES,
   context::RofContext,
   error::{RuntimeError, SyntaxError, TemplateError},
   expr::{
@@ -6,7 +7,7 @@ use crate::{
     Expr,
   },
   types::{Byte, GenResult},
-  utils::{detect_if_endblock, find_bytes_pos_in},
+  utils::{detect_if_endblock, find_bytes_pos_in, find_end_raw_block, is_equal_bytes_trimed},
   value::ContextValueExecutor,
   RofOptions,
 };
@@ -345,7 +346,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             );
           }
         }
-        // other block types
+        // otherwise, other block types
         if let Some(mut rd_idx) = find_bytes_pos_in(next_code, rd) {
           let mut seg = &next_code[..rd_idx];
           let left_code_idx = start_index + search_idx;
@@ -354,12 +355,28 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
           if seg.iter().all(|byte| byte.is_ascii_whitespace()) {
             return Err(TemplateError::EmptyBlock((left_code_idx, right_code_idx)).into());
           }
-          // check if /if or /for end block first
+          // check blocks
           if let Some(mut end_block) = detect_if_endblock(seg, || (left_code_idx, right_code_idx))?
           {
+            // [/if] [/for] end block first
             end_block.location = (left_code_idx, right_code_idx);
             template.set_end_block(end_block)?;
+          } else if is_equal_bytes_trimed(seg, RAW_BLOCK_BYTES) {
+            // raw block
+            let left_code = &next_code[rd_idx + rd_len..];
+            if let Some((eb_start_idx, eb_end_idx)) = find_end_raw_block(left_code, ld, rd) {
+              // find end raw block
+              if eb_start_idx != 0 {}
+              // change start_index and left code
+              let done_len = search_idx + rd_idx + rd_len + eb_end_idx;
+              start_index += done_len;
+              all_left_code = &all_left_code[done_len..];
+              continue;
+            } else {
+              return Err(TemplateError::UnmatchedRawBlock((left_code_idx, right_code_idx)).into());
+            }
           } else {
+            // other blocks
             let mut left_code = &next_code[rd_idx + rd_len..];
             loop {
               let mut expr = Expr::new();

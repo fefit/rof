@@ -14,3 +14,5 @@ pub const TRUE_BYTES: &[u8] = b"true";
 pub const FALSE_BYTES: &[u8] = b"false";
 pub const OBJECT_TOSTRING_BYTES: &[u8] = b"[object Object]";
 pub const FUNCTION_TOSTRING_BYTES: &[u8] = b"function(){ [native code] }";
+pub const RAW_BLOCK_BYTES: &[u8] = b"raw";
+pub const RAW_END_BLOCK_BYTES: &[u8] = b"/raw";

@@ -71,6 +71,8 @@ pub enum TemplateError {
   UnexpectedConditionBlock(IfElseType, CodeRange),
   #[error("unexpected end block {0:?}")]
   UnexpectedEndBlock(EndBlock),
+  #[error("unmatched raw block {0:?}")]
+  UnmatchedRawBlock(CodeRange),
   #[error("{location:?} runtime error: {source:?}")]
   Runtime {
     location: CodeRange,
@@ -103,6 +105,13 @@ impl TemplateError {
       TemplateError::EmptyBlock(location) => {
         println!(
           "{:?}-{:?} unexpected empty block",
+          get_code_line_col(code, location.0),
+          get_code_line_col(code, location.1)
+        );
+      }
+      TemplateError::UnmatchedRawBlock(location) => {
+        println!(
+          "{:?}-{:?} unmatched raw block",
           get_code_line_col(code, location.0),
           get_code_line_col(code, location.1)
         );

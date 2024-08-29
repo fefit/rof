@@ -1,5 +1,6 @@
 use std::{
   cmp::Ordering,
+  io::Read,
   ops::Deref,
   path::{Path, PathBuf},
 };
@@ -7,6 +8,7 @@ use std::{
 use path_absolutize::Absolutize;
 
 use crate::{
+  constants::RAW_END_BLOCK_BYTES,
   error::TemplateError,
   tmpl::node::{EndBlock, EndBlockType},
   types::{Byte, CodeRange, CodeRegion, GenResult},
@@ -210,4 +212,58 @@ pub fn get_code_line_col(code: &[Byte], start: usize) -> CodeRegion {
     }
   }
   CodeRegion(line_no, col_no)
+}
+
+pub fn is_equal_bytes(a: &[Byte], b: &[Byte]) -> bool {
+  a.len() == b.len() && a.iter().enumerate().all(|(index, byte)| *byte == b[index])
+}
+
+pub fn is_equal_bytes_trimed(bytes: &[Byte], detected: &[Byte]) -> bool {
+  let mut cur_bytes = bytes;
+  for (index, byte) in bytes.iter().enumerate() {
+    if !byte.is_ascii_whitespace() {
+      if index != 0 {
+        cur_bytes = &bytes[index..];
+      }
+      break;
+    }
+  }
+  let min_len = detected.len();
+  let cur_len = cur_bytes.len();
+  (cur_len == min_len && is_equal_bytes(cur_bytes, detected))
+    || (cur_len > min_len
+      && is_equal_bytes(&cur_bytes[..min_len], detected)
+      && cur_bytes[min_len..]
+        .iter()
+        .all(|byte| byte.is_ascii_whitespace()))
+}
+
+pub(crate) fn find_end_raw_block(
+  bytes: &[Byte],
+  ld: &[Byte],
+  rd: &[Byte],
+) -> Option<(usize, usize)> {
+  let mut start_idx = 0;
+  let mut left_code = bytes;
+  let count = RAW_END_BLOCK_BYTES.len();
+  let rd_last = rd.last().unwrap();
+  let ld_first = ld.first().unwrap();
+  while let Some(index) = find_bytes_pos_in(left_code, RAW_END_BLOCK_BYTES) {
+    let left_side = &left_code[..index];
+    let right_side = &left_code[index + count..];
+    if let Some(rd_end_idx) = right_side.iter().position(|byte| byte == rd_last) {
+      if is_equal_bytes_trimed(&right_side[..rd_end_idx + 1], rd) {
+        if let Some(ld_idx) = left_side.iter().rev().position(|byte| byte == ld_first) {
+          let ld_start_idx = left_side.len() - ld_idx - 1;
+          if is_equal_bytes_trimed(&left_side[ld_start_idx..], ld) {
+            let cur_idx = start_idx + index;
+            return Some((cur_idx - ld_idx - 1, cur_idx + count + rd_end_idx + 1));
+          }
+        }
+      }
+    }
+    start_idx += index + count;
+    left_code = right_side;
+  }
+  None
 }
