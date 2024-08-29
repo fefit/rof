@@ -77,5 +77,9 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("include.rof", rof_ctx!({ title: "title.rof"}), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "from:title.rof,include:nav.rof");
+  // string
+  buf.clear();
+  rof.render("string.rof", rof_ctx!(), &mut buf)?;
+  assert!(buf_to_string(&buf).contains("split:a,b,c,,"));
   Ok(())
 }

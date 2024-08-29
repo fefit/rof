@@ -311,12 +311,37 @@ thread_local! {
         Ok(RofValue::from(chars[start_index..end_index].iter().collect::<String>()))
       }),
     );
+    // split method
+    fns.insert(
+      "split",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
+        let cur_str = extract_this_string(this)?;
+        if let Some(first_arg) = args.first(){
+          match first_arg.borrow().deref(){
+            Value::String(sep) => {
+              return Ok(RofValue::from(cur_str.split(sep).map(RofValue::from).collect::<Vec<RofValue>>()));
+            },
+            Value::Extend(ext_value) => {
+              if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+                let segs = exp.split(&cur_str).map(RofValue::from).collect::<Vec<RofValue>>();
+                return Ok(RofValue::from(segs));
+              }
+              return Ok(RofValue::from(cur_str.split(&ext_value.to_string()).map(RofValue::from).collect::<Vec<RofValue>>()));
+            }
+            other => {
+              return Ok(RofValue::from(cur_str.split(&other.to_string()).map(RofValue::from).collect::<Vec<RofValue>>()));
+            }
+          };
+        }
+        Ok(RofValue::from(vec![this.clone().unwrap()]))
+      }),
+    );
     // replace method
     fns.insert(
       "replace",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+        let cur_str = extract_this_string(this)?;
         if !args.is_empty(){
-          let cur_str = extract_this_string(this)?;
           let undef = RofValue::undefined();
           let to = if let Some(to) = args.get(1){
             to
@@ -363,8 +388,8 @@ thread_local! {
     fns.insert(
       "replaceAll",
       Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+        let cur_str = extract_this_string(this)?;
         if !args.is_empty(){
-          let cur_str = extract_this_string(this)?;
           let undef = RofValue::undefined();
           let to = if let Some(to) = args.get(1){
             to

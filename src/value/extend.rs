@@ -2,7 +2,7 @@ use core::f64;
 use std::{any::Any, convert::TryFrom, fmt::Display, ops::Deref, rc::Rc};
 
 use anyhow::Error;
-use regex::{Regex, Replacer};
+use regex::{Regex, Replacer, Split};
 
 use crate::{context::RofContext, types::GenResult};
 
@@ -54,6 +54,9 @@ impl RegExp {
   }
   pub fn replace_all<P: Replacer>(&self, haystack: &str, rep: P) -> String {
     self.regex.replace_all(haystack, rep).to_string()
+  }
+  pub fn split<'a, 'h>(&'a self, haystack: &'h str) -> Split<'a, 'h> {
+    self.regex.split(haystack)
   }
 }
 

@@ -1,0 +1,1 @@
+split:{%for(item in "a1b1c1".split('1'))%}{%item%},{%/for%}
