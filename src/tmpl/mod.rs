@@ -365,12 +365,19 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             // raw block
             let left_code = &next_code[rd_idx + rd_len..];
             if let Some((eb_start_idx, eb_end_idx)) = find_end_raw_block(left_code, ld, rd) {
+              let block_end_idx = search_idx + rd_idx + rd_len;
+              start_index += block_end_idx;
               // find end raw block
-              if eb_start_idx != 0 {}
+              if eb_start_idx != 0 {
+                template.set_normal_block(Text {
+                  code: Cow::Borrowed(&left_code[..eb_start_idx]),
+                  location: (start_index, start_index + eb_start_idx),
+                  next_node: None,
+                })?;
+              }
               // change start_index and left code
-              let done_len = search_idx + rd_idx + rd_len + eb_end_idx;
-              start_index += done_len;
-              all_left_code = &all_left_code[done_len..];
+              start_index += eb_end_idx;
+              all_left_code = &all_left_code[block_end_idx + eb_end_idx..];
               continue;
             } else {
               return Err(TemplateError::UnmatchedRawBlock((left_code_idx, right_code_idx)).into());

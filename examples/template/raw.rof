@@ -1,0 +1,1 @@
+{%raw%}<script>var a = "{%abc%}{b% /raw %}def";</script>{%$%}{% /raw  %}very good!

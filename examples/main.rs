@@ -69,6 +69,10 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("for_in_continue.rof", rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "a,b,c,e,");
+  // raw
+  buf.clear();
+  rof.render("raw.rof", rof_ctx!("test fine!"), &mut buf)?;
+  assert!(!buf_to_string(&buf).contains("test fine!"));
   // include
   buf.clear();
   rof.render("include.rof", rof_ctx!({ title: "title.rof"}), &mut buf)?;
