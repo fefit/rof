@@ -307,6 +307,35 @@ thread_local! {
         Ok(RofValue::from(arr[start_index..end_index].to_vec()))
       }),
     );
+    // chunk method
+    fns.insert(
+      "chunk",
+      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue>  {
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          if let &Value::Int(count) = first_arg.borrow().deref(){
+            if count > 0 {
+              let count = count as usize;
+              let total = arr.len();
+              let dec_count = if total % count != 0 { 1 } else { 0 };
+              let group_count = total / count + dec_count;
+              let mut chunks: Vec<RofValue> = Vec::with_capacity(group_count);
+              let mut start_idx = 0;
+              if group_count > 1{
+                for _ in 0..(group_count-1){
+                  let end_idx = start_idx + count;
+                  chunks.push(RofValue::from(arr[start_idx .. end_idx].to_vec()));
+                  start_idx = end_idx;
+                }
+              }
+              chunks.push(RofValue::from(arr[start_idx..].to_vec()));
+              return Ok(RofValue::from(chunks));
+            }
+          }
+        }
+        Ok(RofValue::from(vec![this.clone().unwrap()]))
+      }),
+    );
     // concat method
     fns.insert(
       "concat",

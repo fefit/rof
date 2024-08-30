@@ -5,7 +5,7 @@ use crate::{
   error::ForInLoopLogic,
   expr::typed::TypedExpr,
   types::{Byte, CodeRange, CowByteList, GenResult},
-  value::{ContextValueExecutor, RofValue, Value},
+  value::{impls::Iterable, ContextValueExecutor, RofValue, Value},
 };
 
 #[derive(Debug, Default)]

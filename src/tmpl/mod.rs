@@ -355,13 +355,8 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
           if seg.iter().all(|byte| byte.is_ascii_whitespace()) {
             return Err(TemplateError::EmptyBlock((left_code_idx, right_code_idx)).into());
           }
-          // check blocks
-          if let Some(mut end_block) = detect_if_endblock(seg, || (left_code_idx, right_code_idx))?
-          {
-            // [/if] [/for] end block first
-            end_block.location = (left_code_idx, right_code_idx);
-            template.set_end_block(end_block)?;
-          } else if is_equal_bytes_trimed(seg, RAW_BLOCK_BYTES) {
+          // check if row block
+          if is_equal_bytes_trimed(seg, RAW_BLOCK_BYTES) {
             // raw block
             let left_code = &next_code[rd_idx + rd_len..];
             if let Some((eb_start_idx, eb_end_idx)) = find_end_raw_block(left_code, ld, rd) {
@@ -382,6 +377,13 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             } else {
               return Err(TemplateError::UnmatchedRawBlock((left_code_idx, right_code_idx)).into());
             }
+          }
+          // check blocks
+          if let Some(mut end_block) = detect_if_endblock(seg, || (left_code_idx, right_code_idx))?
+          {
+            // [/if] [/for] end block first
+            end_block.location = (left_code_idx, right_code_idx);
+            template.set_end_block(end_block)?;
           } else {
             // other blocks
             let mut left_code = &next_code[rd_idx + rd_len..];

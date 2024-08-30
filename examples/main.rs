@@ -85,5 +85,9 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("string.rof", rof_ctx!(), &mut buf)?;
   assert!(buf_to_string(&buf).contains("split:a,b,c,,"));
+  // array
+  buf.clear();
+  rof.render("array.rof", rof_ctx!(), &mut buf)?;
+  assert!(buf_to_string(&buf).contains("chunk:12,34,5,"));
   Ok(())
 }

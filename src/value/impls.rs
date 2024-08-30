@@ -29,7 +29,7 @@ impl<T: Into<Value>> From<T> for RofValue {
   }
 }
 
-pub trait RofDynValue: ToString + ToNumber + Debug + DynClone {
+pub trait RofDynValue: ToString + ToNumber + Iterable + Debug + DynClone {
   fn as_any(&self) -> &dyn Any;
   fn get(&self, key: &RofValue) -> Option<RofValue>;
 }
@@ -48,6 +48,22 @@ impl Serialize for RofValue {
     S: serde::Serializer,
   {
     self.borrow().deref().serialize(serializer)
+  }
+}
+
+pub trait Iterable {
+  fn is_iterable(&self) -> bool {
+    false
+  }
+}
+
+impl Iterable for RofValue {
+  fn is_iterable(&self) -> bool {
+    match self.borrow().deref() {
+      Value::Array(_) | Value::Object(_) | Value::String(_) => true,
+      Value::Extend(ext_value) => ext_value.is_iterable(),
+      _ => false,
+    }
   }
 }
 

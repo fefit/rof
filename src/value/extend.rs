@@ -8,7 +8,7 @@ use crate::{context::RofContext, types::GenResult};
 
 use super::{
   extract_this_extend,
-  impls::{RofDynValue, ToNumber},
+  impls::{Iterable, RofDynValue, ToNumber},
   Function, RofValue, Value,
 };
 
@@ -29,6 +29,8 @@ impl Display for RegExp {
     write!(f, "{}", self.regex)
   }
 }
+
+impl Iterable for RegExp {}
 
 impl RegExp {
   pub fn test(&self, haystack: &str) -> bool {

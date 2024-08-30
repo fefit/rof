@@ -21,10 +21,7 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   expr::typed::KeywordType,
-  func::{
-    array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, object::OBJECT_PROTO_FUNCS,
-    string::STRING_PROTO_FUNCS,
-  },
+  func::{array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
   types::{CodeRange, GenResult},
 };
 
@@ -315,12 +312,6 @@ impl RofValue {
   pub fn is_false(&self) -> bool {
     self.borrow().deref().is_false()
   }
-  pub fn is_iterable(&self) -> bool {
-    matches!(
-      self.borrow().deref(),
-      Value::Array(_) | Value::Object(_) | Value::String(_)
-    )
-  }
   pub fn is_array(&self) -> bool {
     matches!(self.borrow().deref(), Value::Array(_))
   }
@@ -432,7 +423,7 @@ impl RofValue {
     };
     maybe_value
   }
-  //
+  // unshift
   pub fn unshift(&self, el: RofValue) {
     if let Value::Array(arr) = self.borrow().deref() {
       let mut cur_arr = vec![el];
