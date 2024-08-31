@@ -49,6 +49,14 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("for_in.rof", rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "a,b,c,");
+  // for in range
+  buf.clear();
+  rof.render("for_in_range.rof", rof_ctx!(), &mut buf)?;
+  let output = buf_to_string(&buf);
+  assert!(output.contains("range1:1,3,"));
+  assert!(output.contains("range2:1,2.5,4,"));
+  assert!(output.contains("range3:1,2,3,4,"));
+  assert!(output.contains("range4:5,4,3,2,"));
   // for in array with key
   buf.clear();
   rof.render("for_in_key.rof", rof_ctx!(), &mut buf)?;

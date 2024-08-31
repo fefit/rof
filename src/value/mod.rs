@@ -441,6 +441,7 @@ pub enum RofValueIntoIterInner {
   String(std::vec::IntoIter<char>),
   Object(btree_map::IntoIter<String, RofValue>),
   Array(std::vec::IntoIter<RofValue>),
+  Extend(Box<dyn Iterator<Item = RofValue>>),
 }
 
 impl Iterator for RofValueIntoIter {
@@ -472,6 +473,15 @@ impl Iterator for RofValueIntoIter {
           None
         }
       }
+      RofValueIntoIterInner::Extend(ext_iter) => {
+        if let Some(value) = ext_iter.next() {
+          let cur_index = self.index;
+          self.index += 1;
+          Some(vec![value.clone(), RofValue::from(cur_index)])
+        } else {
+          None
+        }
+      }
     }
   }
 }
@@ -486,7 +496,16 @@ impl<'a> IntoIterator for &'a RofValue {
       Value::String(str) => {
         RofValueIntoIterInner::String(str.chars().collect::<Vec<char>>().into_iter())
       }
-      _ => panic!("{:?} is not iterable", self),
+      Value::Extend(ext_value) => {
+        if ext_value.is_iterable() {
+          return RofValueIntoIter {
+            index: 0,
+            inner: RofValueIntoIterInner::Extend(ext_value.as_iterator().unwrap()),
+          };
+        }
+        panic!("the extend value {:?} is not iterable", ext_value);
+      }
+      _ => panic!("the value {:?} is not iterable", self),
     };
     RofValueIntoIter { index: 0, inner }
   }

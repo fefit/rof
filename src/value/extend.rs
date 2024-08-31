@@ -127,3 +127,85 @@ impl RofDynValue for RegExp {
     }
   }
 }
+
+#[derive(Debug, Clone, Default)]
+pub struct ForRange {
+  pub(crate) is_int: bool,
+  pub(crate) from: f64,
+  pub(crate) to: f64,
+  pub(crate) current: f64,
+  pub(crate) step: f64,
+}
+
+impl ForRange {
+  pub fn new(range: (f64, f64, f64)) -> Self {
+    let (from, to, step) = range;
+    let is_int = from % 1.0 == 0.0 && to % 1.0 == 0.0 && step % 1.0 == 0.0;
+    Self {
+      is_int,
+      from,
+      to,
+      current: from,
+      step,
+    }
+  }
+}
+
+impl ToNumber for ForRange {
+  fn to_number(&self) -> RofValue {
+    RofValue::from(f64::NAN)
+  }
+}
+
+impl Display for ForRange {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(f, "{:?}", self)
+  }
+}
+
+impl Iterable for ForRange {
+  fn is_iterable(&self) -> bool {
+    true
+  }
+  fn as_iterator(&self) -> Option<Box<dyn Iterator<Item = RofValue>>> {
+    Some(Box::new(self.clone()))
+  }
+}
+
+impl RofDynValue for ForRange {
+  fn as_any(&self) -> &dyn Any {
+    self
+  }
+  fn get(&self, _: &RofValue) -> Option<RofValue> {
+    None
+  }
+}
+
+impl From<ForRange> for RofValue {
+  fn from(value: ForRange) -> Self {
+    RofValue::from(Value::Extend(Box::new(value)))
+  }
+}
+
+impl Iterator for ForRange {
+  type Item = RofValue;
+  fn next(&mut self) -> Option<Self::Item> {
+    let current = self.current;
+    let is_end = if self.step >= 0.0 {
+      current >= self.to
+    } else {
+      current <= self.to
+    };
+    if is_end {
+      None
+    } else {
+      self.current += self.step;
+      let value = if self.is_int {
+        RofValue::from(current as i64)
+      } else {
+        RofValue::from(current)
+      };
+      Some(value)
+    }
+  }
+}

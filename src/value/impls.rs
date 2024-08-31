@@ -55,6 +55,9 @@ pub trait Iterable {
   fn is_iterable(&self) -> bool {
     false
   }
+  fn as_iterator(&self) -> Option<Box<dyn Iterator<Item = RofValue>>> {
+    None
+  }
 }
 
 impl Iterable for RofValue {

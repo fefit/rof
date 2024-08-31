@@ -2,7 +2,10 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   types::GenResult,
-  value::{extend::RegExp, extract_this_object, impls::RofDynValue, FuncHandle, RofValue, Value},
+  value::{
+    extend::ForRange, extend::RegExp, extract_this_object, impls::RofDynValue, FuncHandle,
+    RofValue, Value,
+  },
 };
 use anyhow::Error;
 use chrono::{DateTime, Local, TimeZone};
@@ -20,6 +23,41 @@ thread_local! {
         }
       }
       Err(RuntimeError::InvalidRegExpContext.into())
+    }));
+    // global 'range' method: creating a for range loop
+    fns.insert("range", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+      if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
+        let maybe_step = if let Some(third_arg) = args.get(2){
+          match third_arg.borrow().deref(){
+            Value::Int(step) => Some(*step as f64),
+            Value::Float(step) => Some(*step),
+            _ => None
+          }
+        } else {
+          Some(1.0)
+        };
+        if let Some(step) = maybe_step{
+          let cur_range = match (first_arg.borrow().deref(), second_arg.borrow().deref()){
+            (&Value::Int(from), &Value::Int(to)) => {
+              (from as f64, to as f64, step)
+            }
+            (&Value::Int(from), &Value::Float(to)) => {
+              (from as f64, to, step)
+            }
+            (&Value::Float(from), &Value::Int(to)) => {
+              (from, to as f64, step)
+            }
+            (&Value::Float(from), &Value::Float(to)) => {
+              (from, to , step)
+            }
+            _ => {
+              return Ok(RofValue::from(ForRange::default()));
+            }
+          };
+          return Ok(RofValue::from(ForRange::new(cur_range)));
+        }
+      }
+      Ok(RofValue::from(ForRange::default()))
     }));
     // global 'date' method: creating a DateTime instance
     fns.insert("date", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
