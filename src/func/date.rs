@@ -10,7 +10,7 @@ thread_local! {
   pub static DATE_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // date object 'format' method
-    fns.insert("format", Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("format", Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       if let Some(first_arg) = args.first(){
         if let Value::String(fmt) = first_arg.borrow().deref(){
@@ -21,7 +21,7 @@ thread_local! {
       Err(RuntimeError::InvalidRegExpContext.into())
     }));
     // date object 'format' method
-    fns.insert("now", Rc::new(|this: &Option<RofValue>, _: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("now", Rc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       Ok(RofValue::from(date.timestamp_millis()))
     }));

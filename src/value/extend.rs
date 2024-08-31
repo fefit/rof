@@ -1,5 +1,5 @@
 use core::f64;
-use std::{any::Any, convert::TryFrom, fmt::Display, ops::Deref, rc::Rc};
+use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::Rc};
 
 use anyhow::Error;
 use regex::{Regex, Replacer, Split};
@@ -104,7 +104,8 @@ impl RofDynValue for RegExp {
             handle: Rc::new(
               |this: &Option<RofValue>,
                args: Vec<RofValue>,
-               _: &mut RofContext|
+               _: &mut RofContext,
+               _: &mut dyn Write|
                -> GenResult<RofValue> {
                 let cur_regexp = extract_this_extend(this)?;
                 if let Some(cur_regexp) = cur_regexp.deref().as_any().downcast_ref::<RegExp>() {
@@ -191,7 +192,7 @@ impl Iterator for ForRange {
   type Item = RofValue;
   fn next(&mut self) -> Option<Self::Item> {
     let current = self.current;
-    let is_end = if self.step >= 0.0 {
+    let is_end = if self.from >= self.to {
       current >= self.to
     } else {
       current <= self.to

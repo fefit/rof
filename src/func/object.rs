@@ -1,16 +1,14 @@
 use crate::{
-  context::RofContext,
-  error::RuntimeError,
   types::GenResult,
-  value::{extend::RegExp, extract_this_object, impls::RofDynValue, FuncHandle, RofValue, Value},
+  value::{extract_this_object, FuncHandle, RofValue, Value},
 };
-use std::{cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
 thread_local! {
   pub static OBJECT_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // hasOwnProperty
-    fns.insert("hasOwnProperty", Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("hasOwnProperty", Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       let obj = extract_this_object(this)?;
       let flag = if let Some(first_arg) = args.first(){
         match first_arg.borrow().deref(){

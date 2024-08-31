@@ -3,7 +3,6 @@ use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, rc::R
 use anyhow::Ok;
 
 use crate::{
-  context::RofContext,
   error::RuntimeError,
   types::GenResult,
   utils::fix_array_index,
@@ -16,7 +15,7 @@ thread_local! {
     // map method
     fns.insert(
       "map",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'map' method needs a function parameter".to_string()).into());
         }
@@ -29,7 +28,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            new_arr.push(fn_handle.exec(args, ctx)?);
+            new_arr.push(fn_handle.exec(args, ctx, output)?);
           }
           Ok(RofValue::from(new_arr))
         } else {
@@ -40,7 +39,7 @@ thread_local! {
     // reduce method
     fns.insert(
       "reduce",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'reduce' method needs a function parameter".to_string()).into());
         }
@@ -58,7 +57,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            init_value = fn_handle.exec(args, ctx)?;
+            init_value = fn_handle.exec(args, ctx, output)?;
           }
           Ok(init_value)
         }  else {
@@ -69,7 +68,7 @@ thread_local! {
     // filter method
     fns.insert(
       "filter",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'filter' method needs a function parameter".to_string()).into());
         }
@@ -82,7 +81,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               new_arr.push(value.clone());
             }
@@ -96,7 +95,7 @@ thread_local! {
     // find method
     fns.insert(
       "find",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'find' method needs a function parameter".to_string()).into());
         }
@@ -108,7 +107,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               return Ok(ret);
             }
@@ -122,7 +121,7 @@ thread_local! {
     // findLast method
     fns.insert(
       "findLast",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'findLast' method needs a function parameter".to_string()).into());
         }
@@ -135,7 +134,7 @@ thread_local! {
               RofValue::from(last_index - index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               return Ok(ret);
             }
@@ -149,7 +148,7 @@ thread_local! {
     // findIndex method
     fns.insert(
       "findIndex",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'findIndex' method needs a function parameter".to_string()).into());
         }
@@ -161,7 +160,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               return Ok(RofValue::from(index));
             }
@@ -175,7 +174,7 @@ thread_local! {
     // findLastIndex method
     fns.insert(
       "findLastIndex",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'findLastIndex' method needs a function parameter".to_string()).into());
         }
@@ -189,7 +188,7 @@ thread_local! {
               RofValue::from(actual_index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               return Ok(RofValue::from(actual_index));
             }
@@ -203,7 +202,7 @@ thread_local! {
     // every method
     fns.insert(
       "every",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'every' method needs a function parameter".to_string()).into());
         }
@@ -215,7 +214,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_false(){
               return Ok(RofValue::from(false));
             }
@@ -229,7 +228,7 @@ thread_local! {
     // some method
     fns.insert(
       "some",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         if args.is_empty() {
           return Err(RuntimeError::InvalidArgument("the 'some' method needs a function parameter".to_string()).into());
         }
@@ -241,7 +240,7 @@ thread_local! {
               RofValue::from(index),
               RofValue::from(arr.clone())
             ];
-            let ret = fn_handle.exec(args, ctx)?;
+            let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
               return Ok(RofValue::from(true));
             }
@@ -255,7 +254,7 @@ thread_local! {
     // join method
     fns.insert(
       "join",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let ret = if total == 0{
@@ -287,7 +286,7 @@ thread_local! {
     // slice method
     fns.insert(
       "slice",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let args_count = args.len();
@@ -310,7 +309,7 @@ thread_local! {
     // chunk method
     fns.insert(
       "chunk",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           if let &Value::Int(count) = first_arg.borrow().deref(){
@@ -319,7 +318,7 @@ thread_local! {
               let total = arr.len();
               let dec_count = if total % count != 0 { 1 } else { 0 };
               let group_count = total / count + dec_count;
-              let mut chunks: Vec<RofValue> = Vec::with_capacity(group_count);
+              let mut chunks = Vec::with_capacity(group_count);
               let mut start_idx = 0;
               if group_count > 1{
                 for _ in 0..(group_count-1){
@@ -339,7 +338,7 @@ thread_local! {
     // concat method
     fns.insert(
       "concat",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let mut ret = arr.borrow().deref().to_vec();
         for item in args.iter(){
@@ -355,7 +354,7 @@ thread_local! {
      // toReversed method
      fns.insert(
       "toReversed",
-      Rc::new(|this: &Option<RofValue>, _: Vec<RofValue>, _| -> GenResult<RofValue> {
+      Rc::new(|this, _, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let ret = arr.iter().rev().cloned().collect::<Vec<RofValue>>();
         Ok(RofValue::from(ret))
@@ -364,7 +363,7 @@ thread_local! {
     // includes method
     fns.insert(
       "includes",
-      Rc::new(|this: &Option<RofValue>, args: Vec<RofValue>, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for item in arr.iter() {

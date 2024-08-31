@@ -4,6 +4,7 @@ use std::{
   cell::{Ref, RefCell, RefMut},
   collections::{btree_map, BTreeMap},
   fmt::{Debug, Display},
+  io::Write,
   ops::Deref,
   rc::Rc,
   vec,
@@ -152,8 +153,14 @@ impl Serialize for Value {
   }
 }
 
-pub type FuncHandle =
-  Rc<dyn Fn(&Option<RofValue>, Vec<RofValue>, &mut RofContext) -> GenResult<RofValue>>;
+pub type FuncHandle = Rc<
+  dyn for<'a, 'b, 'c> Fn(
+    &'a Option<RofValue>,
+    Vec<RofValue>,
+    &'b mut RofContext,
+    &'c mut dyn Write,
+  ) -> GenResult<RofValue>,
+>;
 #[derive(Clone)]
 pub struct Function {
   pub this: Option<RofValue>,
@@ -162,14 +169,19 @@ pub struct Function {
 
 impl Debug for Function {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    Ok(())
+    write!(f, "function (){{}}")
   }
 }
 
 impl Function {
-  pub fn exec(&self, args: Vec<RofValue>, ctx: &mut RofContext) -> GenResult<RofValue> {
+  pub fn exec(
+    &self,
+    args: Vec<RofValue>,
+    ctx: &mut RofContext,
+    output: &mut dyn Write,
+  ) -> GenResult<RofValue> {
     let handle = &self.handle;
-    handle(&self.this, args, ctx)
+    handle(&self.this, args, ctx, output)
   }
 }
 
@@ -511,7 +523,8 @@ impl<'a> IntoIterator for &'a RofValue {
   }
 }
 
-pub type ExecutorHandle = Box<dyn for<'a> Fn(&'a mut RofContext) -> GenResult<RofValue>>;
+pub type ExecutorHandle =
+  Box<dyn for<'a, 'b> Fn(&'a mut RofContext, &'b mut dyn Write) -> GenResult<RofValue>>;
 // dynamic value
 pub enum ContextValue {
   Raw(RofValue),
@@ -567,10 +580,10 @@ impl Default for ContextValue {
 }
 
 impl ContextValueExecutor {
-  pub(crate) fn exec(&self, ctx: &mut RofContext) -> GenResult<RofValue> {
+  pub(crate) fn exec(&self, ctx: &mut RofContext, output: &mut dyn Write) -> GenResult<RofValue> {
     match &self.value {
       ContextValue::Raw(value) => Ok(value.clone()),
-      ContextValue::Dynamic(handle) => handle(ctx),
+      ContextValue::Dynamic(handle) => handle(ctx, output),
     }
   }
   pub(crate) fn get_pos(&self) -> CodeRange {

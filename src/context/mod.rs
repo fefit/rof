@@ -1,7 +1,7 @@
 use crate::{
   expr::Expr,
   func::global::ROF_GLOBAL_FUNCS,
-  types::{Byte, GenResult},
+  types::GenResult,
   value::{ContextValueExecutor, RofValue, Value},
   RofOptions,
 };
@@ -15,7 +15,6 @@ pub struct RofContext {
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
   pub(crate) template_path: PathBuf,
   pub(crate) rof_options: RofOptions,
-  pub(crate) include_data: Vec<Byte>,
 }
 
 impl Default for RofContext {
@@ -41,7 +40,6 @@ impl RofContext {
       scopes: vec![HashMap::new()],
       rof_options: Default::default(),
       template_path: Default::default(),
-      include_data: vec![],
     }
   }
   /// from value impl serialize
@@ -60,11 +58,12 @@ impl RofContext {
     expr.parse(value)?;
     let typed_expr = expr.typed()?;
     let executor = ContextValueExecutor::try_from(typed_expr)?;
+    let mut output: Vec<_> = vec![];
     let data = if let Some(ctx) = ctx {
-      executor.exec(ctx)?
+      executor.exec(ctx, &mut output)?
     } else {
       let mut ctx = RofContext::new();
-      executor.exec(&mut ctx)?
+      executor.exec(&mut ctx, &mut output)?
     };
     Ok(RofContext {
       data,
@@ -130,13 +129,6 @@ impl RofContext {
   // get template path
   pub(crate) fn get_template_path(&mut self) -> &PathBuf {
     &self.template_path
-  }
-  // include data
-  pub(crate) fn set_include_data(&mut self, include_data: Vec<Byte>) {
-    self.include_data = include_data;
-  }
-  pub(crate) fn get_include_data(&mut self) -> Vec<Byte> {
-    std::mem::take(&mut self.include_data)
   }
 }
 

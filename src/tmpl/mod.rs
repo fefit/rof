@@ -146,10 +146,10 @@ impl<'s> Template<'s> {
     }
   }
   // render to vector bytes
-  pub(crate) fn render<W: Write>(
+  pub(crate) fn render(
     &self,
     ctx: &mut RofContext,
-    writer: &mut W,
+    writer: &mut dyn Write,
     code: &[Byte],
   ) -> GenResult<()> {
     if !self.blocks.is_empty() {

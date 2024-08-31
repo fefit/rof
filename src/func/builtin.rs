@@ -1,24 +1,23 @@
 use crate::{
   context::RofContext,
   error::RuntimeError,
-  expr::typed::KeywordType,
   tmpl::set_include_chain,
   types::GenResult,
   utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
-use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, rc::Rc};
 
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
-    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
         return Ok(RofValue::from(last_arg.is_true()));
       }
       Ok(RofValue::from(false))
-    });
+    }) as FuncHandle;
     // if method
     fns.insert(
       "if",
@@ -32,16 +31,16 @@ thread_local! {
     // else
     fns.insert(
       "else",
-      Rc::new(|_: &Option<RofValue>, _: Vec<RofValue>, _| -> GenResult<RofValue> {
+      Rc::new(|_, _, _, _| -> GenResult<RofValue> {
         Ok(RofValue::from(true))
       }),
     );
     // for
-    fns.insert("for", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _| -> GenResult<RofValue> {
+    fns.insert("for", Rc::new(|_, mut args, _, _| -> GenResult<RofValue> {
       Ok(args.remove(0))
     }));
     // include
-    fns.insert("include", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, ctx: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
       match args.remove(0).borrow().deref(){
         Value::String(file_path) => {
           // get info from context
@@ -63,12 +62,9 @@ thread_local! {
           cur_context.set_rof_options(rof_options);
           cur_context.set_template_path(cur_tmpl_file);
           // render the include template
-          let mut data = vec![];
-          cur_template.render(&mut cur_context, &mut data, &code)?;
-          // cache the return data into context
-          ctx.set_include_data(data);
+          cur_template.render(&mut cur_context, output, &code)?;
           // return a temp value
-          Ok(RofValue::from(Value::Keyword(KeywordType::Include)))
+          Ok(RofValue::undefined())
         },
         _ => Err(RuntimeError::InvalidIncludePath.into())
       }

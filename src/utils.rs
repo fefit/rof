@@ -1,6 +1,4 @@
 use std::{
-  cmp::Ordering,
-  io::Read,
   ops::Deref,
   path::{Path, PathBuf},
 };

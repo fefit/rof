@@ -290,10 +290,10 @@ impl<'s> Block<'s> {
     }
   }
   // render
-  pub(crate) fn render_block<W: Write>(
+  pub(crate) fn render_block(
     &self,
     ctx: &mut RofContext,
-    buffer: &mut W,
+    buffer: &mut dyn Write,
     block_pos: &mut CodeRange,
   ) -> GenResult<()> {
     *block_pos = self.get_pos();
@@ -307,7 +307,7 @@ impl<'s> Block<'s> {
       Block::Assign(assign) => {
         // set scope value
         let executor = &assign.executor;
-        executor.exec(ctx)?;
+        executor.exec(ctx, buffer)?;
         // set new variable
         if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, buffer, block_pos)?;
@@ -315,10 +315,8 @@ impl<'s> Block<'s> {
       }
       Block::Output(output) => {
         let executor = &output.executor;
-        let value = executor.exec(ctx)?;
-        if output.is_include {
-          buffer.write_all(&ctx.get_include_data())?;
-        } else {
+        let value = executor.exec(ctx, buffer)?;
+        if !output.is_include {
           buffer.write_all(&value.borrow().deref().as_bytes())?;
         }
         if let Some(next_node) = &output.next_node {
@@ -329,7 +327,7 @@ impl<'s> Block<'s> {
         // add scope first
         ctx.push_scope();
         let executor = &ifelse_block.executor;
-        if executor.exec(ctx)?.is_true() {
+        if executor.exec(ctx, buffer)?.is_true() {
           // render child nodes
           if let Some(first_node) = &ifelse_block.first_node {
             first_node.render_block(ctx, buffer, block_pos)?;
@@ -359,7 +357,7 @@ impl<'s> Block<'s> {
         ctx.push_scope();
         // get for args
         let executor = &for_block.executor;
-        let args = executor.exec(ctx)?;
+        let args = executor.exec(ctx, buffer)?;
         // loop
         let data = match args.borrow().deref() {
           Value::Array(for_arr) => {

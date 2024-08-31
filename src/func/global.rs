@@ -1,5 +1,4 @@
 use crate::{
-  context::RofContext,
   error::RuntimeError,
   types::GenResult,
   value::{
@@ -15,7 +14,7 @@ thread_local! {
   pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // global 're' method: creating a Regex instance
-    fns.insert("re", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("re", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         if let Value::String(rule) = first_arg.borrow().deref(){
           let re = RegExp::try_from(rule.as_str())?;
@@ -25,7 +24,7 @@ thread_local! {
       Err(RuntimeError::InvalidRegExpContext.into())
     }));
     // global 'range' method: creating a for range loop
-    fns.insert("range", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("range", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
         let maybe_step = if let Some(third_arg) = args.get(2){
           match third_arg.borrow().deref(){
@@ -60,7 +59,7 @@ thread_local! {
       Ok(RofValue::from(ForRange::default()))
     }));
     // global 'date' method: creating a DateTime instance
-    fns.insert("date", Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("date", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         let maybe_format = if let Some(second_arg) = args.get(1){
           if let Value::String(format) = second_arg.borrow().deref(){
@@ -109,7 +108,7 @@ thread_local! {
       Ok(RofValue::from(Local::now()))
     }));
     // object keys
-    fns.insert("object_keys", Rc::new(|_: &Option<RofValue>,mut args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("object_keys", Rc::new(|_,mut args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if !args.is_empty(){
         let this = Some(args.remove(0));
         let obj = extract_this_object(&this)?;
@@ -120,7 +119,7 @@ thread_local! {
       }
     }));
     // object values
-    fns.insert("object_values", Rc::new(|_: &Option<RofValue>, mut args: Vec<RofValue>, _: &mut RofContext| -> GenResult<RofValue> {
+    fns.insert("object_values", Rc::new(|_, mut args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if !args.is_empty(){
         let this = Some(args.remove(0));
         let obj = extract_this_object(&this)?;
