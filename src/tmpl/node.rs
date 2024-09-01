@@ -307,7 +307,9 @@ impl<'s> Block<'s> {
       Block::Assign(assign) => {
         // set scope value
         let executor = &assign.executor;
+        ctx.set_assign(true);
         executor.exec(ctx, buffer)?;
+        ctx.set_assign(false);
         // set new variable
         if let Some(next_node) = &assign.next_node {
           next_node.render_block(ctx, buffer, block_pos)?;

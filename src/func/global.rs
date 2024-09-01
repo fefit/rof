@@ -115,7 +115,7 @@ thread_local! {
         let keys = obj.keys().map(|key|RofValue::from(String::from(key))).collect::<Vec<RofValue>>();
         Ok(RofValue::from(keys))
       } else {
-        Err(RuntimeError::InvalidArgument(String::from("call 'object_keys' method need an object argument", )).into())
+        Err(RuntimeError::InvalidArgument(String::from("the 'object_keys' method need an object argument", )).into())
       }
     }));
     // object values
@@ -126,8 +126,39 @@ thread_local! {
         let values = obj.values().cloned().collect::<Vec<RofValue>>();
         Ok(RofValue::from(values))
       } else {
-        Err(RuntimeError::InvalidArgument(String::from("call 'object_values' method need an object argument")).into())
+        Err(RuntimeError::InvalidArgument(String::from("the 'object_values' method need an object argument")).into())
       }
+    }));
+    // object parse
+    fns.insert("object_parse", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      if let Some(first_arg) = args.first() {
+        let second_arg = args.get(1);
+        return match first_arg.borrow().deref(){
+          Value::String(code) => {
+            match RofValue::from_str(code, None){
+              Ok(json_value) => Ok(json_value),
+              Err(e) => {
+                if let Some(alt_value) = second_arg{
+                  Ok(alt_value.clone())
+                } else {
+                  Err(RuntimeError::InvalidArgument(format!("invalid json data({:?}): {}", e, code)).into())
+                }
+              }
+            }
+          }
+          Value::Undefined => {
+            if let Some(alt_value) = second_arg{
+              Ok(alt_value.clone())
+            } else {
+              Err(RuntimeError::InvalidArgument(String::from("invalid json data: undefined")).into())
+            }
+          }
+          _ => {
+            Ok(first_arg.clone())
+          }
+        };
+      }
+      Err(RuntimeError::InvalidArgument(String::from("the 'json_parse' method need at least one argument")).into())
     }));
     // return fns
     RefCell::new(fns)

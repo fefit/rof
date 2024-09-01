@@ -192,7 +192,7 @@ impl Iterator for ForRange {
   type Item = RofValue;
   fn next(&mut self) -> Option<Self::Item> {
     let current = self.current;
-    let is_end = if self.from >= self.to {
+    let is_end = if self.from <= self.to {
       current >= self.to
     } else {
       current <= self.to

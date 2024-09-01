@@ -10,6 +10,7 @@ use std::{collections::HashMap, convert::TryFrom, path::PathBuf};
 
 #[derive(Debug)]
 pub struct RofContext {
+  pub(crate) is_assign: bool,
   pub(crate) data: RofValue,
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
@@ -35,6 +36,7 @@ impl From<RofValue> for RofContext {
 impl RofContext {
   pub fn new() -> Self {
     Self {
+      is_assign: false,
       data: RofValue::from(Value::Undefined),
       pipe: RofValue::from(Value::Undefined),
       scopes: vec![HashMap::new()],
@@ -53,18 +55,8 @@ impl RofContext {
     })
   }
   /// from string
-  pub fn from_str(value: &str, ctx: Option<&mut RofContext>) -> GenResult<Self> {
-    let mut expr = Expr::new();
-    expr.parse(value)?;
-    let typed_expr = expr.typed()?;
-    let executor = ContextValueExecutor::try_from(typed_expr)?;
-    let mut output: Vec<_> = vec![];
-    let data = if let Some(ctx) = ctx {
-      executor.exec(ctx, &mut output)?
-    } else {
-      let mut ctx = RofContext::new();
-      executor.exec(&mut ctx, &mut output)?
-    };
+  pub fn from_str(code: &str, maybe_ctx: Option<&mut RofContext>) -> GenResult<Self> {
+    let data = RofValue::from_str(code, maybe_ctx)?;
     Ok(RofContext {
       data,
       ..Default::default()
@@ -75,6 +67,12 @@ impl RofContext {
   }
   pub(crate) fn set_pipe(&mut self, value: RofValue) {
     self.pipe = value;
+  }
+  pub(crate) fn set_assign(&mut self, value: bool) {
+    self.is_assign = value;
+  }
+  pub(crate) fn get_assign(&self) -> bool {
+    self.is_assign
   }
   pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
     // root data

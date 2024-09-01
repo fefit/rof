@@ -41,6 +41,7 @@ thread_local! {
     }));
     // include
     fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
+      let is_assign = ctx.get_assign();
       match args.remove(0).borrow().deref(){
         Value::String(file_path) => {
           // get info from context
@@ -61,10 +62,19 @@ thread_local! {
           // save template info to context
           cur_context.set_rof_options(rof_options);
           cur_context.set_template_path(cur_tmpl_file);
-          // render the include template
-          cur_template.render(&mut cur_context, output, &code)?;
-          // return a temp value
-          Ok(RofValue::undefined())
+          // check if assign
+          if is_assign{
+            let mut cur_output = vec![];
+            // render the include template
+            cur_template.render(&mut cur_context, &mut cur_output, &code)?;
+            // return the render value
+            Ok(RofValue::from(std::str::from_utf8(&cur_output).unwrap()))
+          } else {
+            // render the include template
+            cur_template.render(&mut cur_context, output, &code)?;
+            // return empty
+            Ok(RofValue::undefined())
+          }
         },
         _ => Err(RuntimeError::InvalidIncludePath.into())
       }

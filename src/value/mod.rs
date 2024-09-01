@@ -3,6 +3,7 @@ use std::{
   borrow::Cow,
   cell::{Ref, RefCell, RefMut},
   collections::{btree_map, BTreeMap},
+  convert::TryFrom,
   fmt::{Debug, Display},
   io::Write,
   ops::Deref,
@@ -21,7 +22,7 @@ use crate::{
   },
   context::RofContext,
   error::RuntimeError,
-  expr::typed::KeywordType,
+  expr::{typed::KeywordType, Expr},
   func::{array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
   types::{CodeRange, GenResult},
 };
@@ -442,6 +443,21 @@ impl RofValue {
       cur_arr.extend_from_slice(arr);
       (*self.value.borrow_mut()) = Value::Array(cur_arr);
     }
+  }
+  // parse from str
+  pub fn from_str(code: &str, maybe_ctx: Option<&mut RofContext>) -> GenResult<Self> {
+    let mut expr = Expr::new();
+    expr.parse(code)?;
+    let typed_expr = expr.typed()?;
+    let executor = ContextValueExecutor::try_from(typed_expr)?;
+    let mut output: Vec<_> = vec![];
+    let value = if let Some(ctx) = maybe_ctx {
+      executor.exec(ctx, &mut output)?
+    } else {
+      let mut ctx = RofContext::new();
+      executor.exec(&mut ctx, &mut output)?
+    };
+    Ok(value)
   }
 }
 
