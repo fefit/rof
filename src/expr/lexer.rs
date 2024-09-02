@@ -220,7 +220,7 @@ lazy_static! {
     // object
     handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
       if expr.cur_byte == b'{' {
-        if !expr.after_operand{
+        if expr.allow_complex_literal(token){
           // set new object token
           expr.set_new_token(token, Box::new(ObjectToken{
             start_idx: expr.cur_idx,
@@ -241,7 +241,9 @@ lazy_static! {
      handles.insert(SMR_ARR_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       // check if array start '['
       // if after an operand, '[' should take as member visitor
-      if !expr.after_operand && expr.cur_byte == b'['  {
+      println!("expr.after_operand:{}", expr.after_operand);
+      if expr.cur_byte == b'[' && expr.allow_complex_literal(token) {
+        println!("当前为array");
         // set new array token
         expr.set_new_token(token, Box::new(ArrayToken{
           start_idx: expr.cur_idx,
@@ -850,6 +852,7 @@ lazy_static! {
       let op_idx = expr.cache_idx.expect("operator index must exist");
       let cur_op = &OPERATORS[op_idx];
       let mark_idx = expr.mark_idx;
+      println!("cur_op===>{:?}", cur_op);
       if !cur_op.last {
         let cur_byte = expr.cur_byte;
         let cur_idx = expr.cur_idx;

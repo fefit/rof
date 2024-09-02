@@ -29,8 +29,34 @@ fn test_raw() -> GenResult<()> {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
   // raw
-  rof.render_code(r##"{%raw%}{%$%}{%/raw%}"##, rof_ctx!("hello"), &mut buf)?;
-  assert_eq!(buf_to_string(&buf), "{%$%}");
+  rof.render_code(
+    r##"{%raw%}{%$%}{%/raw%} world!"##,
+    rof_ctx!("hello"),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "{%$%} world!");
+  Ok(())
+}
+
+#[test]
+fn test_assign() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  // assign
+  rof.render_code(r##"{%a = {b:1}%}{%a.b%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1");
+  // assign
+  buf.clear();
+  rof.render_code(r##"{%a = {b:1}%}{%a.b = 2%}{%a.b%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "2");
+  // assign
+  buf.clear();
+  rof.render_code(
+    r##"{%a = {b:1}%}{%a["b"] = 3%}{%a.b%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "3");
   Ok(())
 }
 
