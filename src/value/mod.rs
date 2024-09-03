@@ -6,7 +6,7 @@ use std::{
   convert::TryFrom,
   fmt::{Debug, Display},
   io::Write,
-  ops::Deref,
+  ops::{Deref, DerefMut},
   rc::Rc,
   vec,
 };
@@ -23,7 +23,10 @@ use crate::{
   context::RofContext,
   error::RuntimeError,
   expr::{typed::KeywordType, Expr},
-  func::{array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, string::STRING_PROTO_FUNCS},
+  func::{
+    array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, object::OBJECT_PROTO_FUNCS,
+    string::STRING_PROTO_FUNCS,
+  },
   types::{CodeRange, GenResult},
 };
 
@@ -358,7 +361,22 @@ impl RofValue {
     let maybe_value = match self.borrow().deref() {
       Value::Object(obj) => {
         let key = key.to_string();
-        obj.get(&key).cloned()
+        if let Some(value) = obj.get(&key) {
+          Some(value.clone())
+        } else {
+          if let Some(proto_handle) =
+            OBJECT_PROTO_FUNCS.with_borrow(|fns| fns.get(key.as_str()).cloned())
+          {
+            return Some(
+              Value::Function(Function {
+                this: Some(self.clone()),
+                handle: proto_handle,
+              })
+              .into(),
+            );
+          }
+          None
+        }
       }
       Value::Array(arr) => match key.borrow().deref() {
         &Value::Int(index) => {
@@ -443,6 +461,35 @@ impl RofValue {
       cur_arr.extend_from_slice(arr);
       (*self.value.borrow_mut()) = Value::Array(cur_arr);
     }
+  }
+  // set value
+  pub fn set_property(&self, prop: &RofValue, value: &RofValue) -> GenResult<()> {
+    match self.borrow_mut().deref_mut() {
+      Value::Object(obj) => {
+        match prop.borrow().deref() {
+          Value::String(key) => {
+            obj.insert(key.clone(), value.clone());
+          }
+          _ => {
+            obj.insert(prop.to_string(), value.clone());
+          }
+        };
+      }
+      Value::Array(arr) => {
+        match prop.borrow().deref() {
+          &Value::Int(index) => {
+            if index >= 0 {
+              arr[index as usize] = value.clone();
+            }
+          }
+          _ => {
+            // ignore
+          }
+        };
+      }
+      _ => {}
+    }
+    Ok(())
   }
   // parse from str
   pub fn from_str(code: &str, maybe_ctx: Option<&mut RofContext>) -> GenResult<Self> {

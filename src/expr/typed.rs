@@ -434,34 +434,38 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       }
       TypedExpr::Assign(assign) => {
         let location = (assign.left.get_start_index(), assign.right.get_end_index());
-        if let TypedExpr::Ident(ident) = &assign.left.deref() {
-          let right_executor = ContextValueExecutor::try_from(*assign.right)?;
-          let name = ident.to_string();
-          (
-            (Box::new(
-              move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
-                let value = right_executor.exec(ctx, output)?;
-                ctx.set(&name, value.clone());
-                Ok(value)
-              },
-            ) as ExecutorHandle),
-            location,
-          )
-            .into()
-        } else {
-          let left_executor = ContextValueExecutor::try_from(*assign.left)?;
-          let right_executor = ContextValueExecutor::try_from(*assign.right)?;
-          (
-            (Box::new(
-              move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
-                let left_value = left_executor.exec(ctx, output)?;
-                (*left_value.borrow_mut()) = right_executor.exec(ctx, output)?.borrow().clone();
-                Ok(left_value)
-              },
-            ) as ExecutorHandle),
-            location,
-          )
-            .into()
+        match &assign.left.deref() {
+          TypedExpr::Ident(ident) => {
+            let right_executor = ContextValueExecutor::try_from(*assign.right)?;
+            let name = ident.to_string();
+            (
+              (Box::new(
+                move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
+                  let value = right_executor.exec(ctx, output)?;
+                  ctx.set(&name, value.clone());
+                  Ok(value)
+                },
+              ) as ExecutorHandle),
+              location,
+            )
+              .into()
+          }
+          _ => {
+            let left_executor = ContextValueExecutor::try_from(*assign.left)?;
+            let right_executor = ContextValueExecutor::try_from(*assign.right)?;
+            (
+              (Box::new(
+                move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
+                  let left_value = left_executor.exec(ctx, output)?;
+                  let new_value = right_executor.exec(ctx, output)?.borrow().clone();
+                  (*left_value.borrow_mut()) = new_value;
+                  Ok(left_value)
+                },
+              ) as ExecutorHandle),
+              location,
+            )
+              .into()
+          }
         }
       }
       TypedExpr::Groups(group_exprs) => {
@@ -494,15 +498,34 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
             move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
               let obj = obj_executor.exec(ctx, output)?;
               let key = key_executor.exec(ctx, output)?;
+              let is_assign = ctx.get_assign();
               let value = if is_optional {
                 if obj.is_nullish() {
                   RofValue::undefined()
                 } else {
-                  let value = obj.get(&key);
-                  value.unwrap_or(RofValue::undefined())
+                  obj.get(&key).unwrap_or(RofValue::undefined())
                 }
               } else {
-                obj.get(&key).context("")?
+                // not optional
+                if is_assign {
+                  // null/undefined
+                  if obj.is_nullish() {
+                    return Err(
+                      RuntimeError::SetPropertyNullish(obj.is_undefined(), obj_executor.get_pos())
+                        .into(),
+                    );
+                  }
+                  match obj.get(&key) {
+                    Some(value) => value,
+                    None => {
+                      let value = RofValue::undefined();
+                      obj.set_property(&key, &value)?;
+                      value
+                    }
+                  }
+                } else {
+                  obj.get(&key).context("")?
+                }
               };
               Ok(value)
             },
@@ -537,15 +560,36 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           (Box::new(
             move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
               let obj = obj_executor.exec(ctx, output)?;
-              if is_optional {
+              let is_assign = ctx.get_assign();
+              let value = if is_optional {
                 if obj.is_nullish() {
-                  Ok(RofValue::undefined())
+                  RofValue::undefined()
                 } else {
-                  Ok(obj.get(&key).unwrap_or(RofValue::undefined()))
+                  obj.get(&key).unwrap_or(RofValue::undefined())
                 }
               } else {
-                obj.get(&key).context("")
-              }
+                // not optional
+                if is_assign {
+                  // null/undefined
+                  if obj.is_nullish() {
+                    return Err(
+                      RuntimeError::SetPropertyNullish(obj.is_undefined(), obj_executor.get_pos())
+                        .into(),
+                    );
+                  }
+                  match obj.get(&key) {
+                    Some(value) => value,
+                    None => {
+                      let value = RofValue::undefined();
+                      obj.set_property(&key, &value)?;
+                      value
+                    }
+                  }
+                } else {
+                  obj.get(&key).context("")?
+                }
+              };
+              Ok(value)
             },
           ) as ExecutorHandle),
           location,

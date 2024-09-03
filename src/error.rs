@@ -187,6 +187,8 @@ pub enum RuntimeError {
   InvalidRegExpContext,
   #[error("invalid argument '{0}'")]
   InvalidArgument(String),
+  #[error("")]
+  SetPropertyNullish(bool, CodeRange),
   #[error("unexpected {0}")]
   UnexpectedThis(String),
   #[error("{0:?}")]

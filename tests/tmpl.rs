@@ -1,4 +1,10 @@
-use rof::{rof_ctx, types::GenResult, value::RofValue, Rof};
+use rof::{
+  error::{RuntimeError, TemplateError},
+  rof_ctx,
+  types::GenResult,
+  value::RofValue,
+  Rof,
+};
 fn buf_to_string(buf: &[u8]) -> &str {
   std::str::from_utf8(buf).unwrap()
 }
@@ -28,13 +34,51 @@ fn test_comment() -> GenResult<()> {
 fn test_raw() -> GenResult<()> {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
-  // raw
+  // raw1
   rof.render_code(
     r##"{%raw%}{%$%}{%/raw%} world!"##,
     rof_ctx!("hello"),
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "{%$%} world!");
+  // raw2
+  buf.clear();
+  rof.render_code(
+    r##"{%raw%}{%{%/raw%}{%raw%}%}{%/raw%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "{%%}");
+  Ok(())
+}
+
+#[test]
+fn test_expressions() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  // +
+  rof.render_code(r##"{%a = 1%}{%a + 2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "3");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%a = 1%}{%a + 2 + 'x'%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "3x");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%a = 1%}{%a + 'x' + 2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1x2");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%a = 1%}{%a + `${a}`%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "11");
+  // op
+  buf.clear();
+  rof.render_code(
+    r##"{%a = 'ha'%}{%a + `|${a.repeat(2)}|`%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "ha|haha|");
   Ok(())
 }
 
@@ -57,6 +101,27 @@ fn test_assign() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "3");
+  // assign
+  buf.clear();
+  rof.render_code(r##"{%a = {b:1}%}{%a.c = 4%}{%a.c%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "4");
+  // assign
+  buf.clear();
+  let assign_undefined = rof.render_code(r##"{%a = {b:1}%}{%a.c.d = 5%}"##, rof_ctx!(), &mut buf);
+  assert!(assign_undefined.is_err());
+  let assign_err = assign_undefined.unwrap_err();
+  assert!(assign_err.downcast_ref::<TemplateError>().is_some());
+  assert!(matches!(
+    assign_err.downcast_ref::<TemplateError>().unwrap(),
+    TemplateError::Runtime {
+      location: _,
+      source: RuntimeError::SetPropertyNullish(_, _)
+    }
+  ));
+  // assign
+  buf.clear();
+  let assign_chain = rof.render_code(r##"{%a = {b:1}%}{%a.c?.d = 6%}"##, rof_ctx!(), &mut buf);
+  assert!(assign_chain.is_err());
   Ok(())
 }
 
@@ -126,6 +191,37 @@ fn test_for() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "a:100:0,b:100:1,c:200:2,");
+  Ok(())
+}
+
+#[test]
+fn test_object_methods() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let ctx = rof_ctx!();
+  let mut buf = vec![];
+  // object methods
+  rof.render_code(
+    r##"
+    {%json_data = object_parse("{a:1,b:2}")%}
+    {%keys = object_keys(json_data)%}
+    keys.length:{%keys.length%}
+    keys.join:{%keys.join('|')%}
+    {%values = object_values(json_data)%}
+    values.length:{%values.length%}
+    values.join:{%values.join('|')%}
+    hasOwnProperty:a:{%json_data.hasOwnProperty('a')%}
+    hasOwnProperty:c:{%json_data.hasOwnProperty('c')%}
+    "##,
+    ctx,
+    &mut buf,
+  )?;
+  let result = buf_to_string(&buf);
+  assert!(result.contains("keys.length:2"));
+  assert!(result.contains("keys.join:a|b"));
+  assert!(result.contains("values.length:2"));
+  assert!(result.contains("values.join:1|2"));
+  assert!(result.contains("hasOwnProperty:a:true"));
+  assert!(result.contains("hasOwnProperty:c:false"));
   Ok(())
 }
 

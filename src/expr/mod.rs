@@ -57,10 +57,8 @@ lazy_static! {
   // ']' computed member access operator
   static ref OP_RIGHT_SQUARE_BRACKET_POP_HANDLE: OpStackPopHandle = {
     Box::new(|op: &Operator|{
-      println!("执行右中括号===>");
       // find matched operator
       if matches!(op.otype, OperatorType::ComputedMemberAccess){
-        println!("发现member access");
         return Ok(false);
       }
       // unmatched pair
@@ -257,11 +255,6 @@ impl<'s> Expr<'s> {
     std::mem::take(&mut self.nest_expr).unwrap().0.typed()
   }
 
-  #[inline]
-  fn allow_complex_literal(&self, token: &Token<'s>) -> bool {
-    !self.after_operand && token.is_end()
-  }
-
   // add token to queue
   #[inline]
   fn add_to_queue(&mut self, prev_token: Token<'s>, code: &'s [Byte]) -> GenResult<()> {
@@ -370,9 +363,7 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_right_square_bracket(&mut self, code: &'s [Byte]) -> GenResult<()> {
-    println!("add right square bracket");
     if !self.pop_op_stack_eles(&OP_RIGHT_SQUARE_BRACKET_POP_HANDLE, true, code)? {
-      println!("发现错误===>{:?}", self);
       return Err(SyntaxError::UnexpectedToken(self.cur_idx, vec![b']']).into());
     }
     self.after_operand = true;
@@ -764,7 +755,6 @@ impl<'s> Expr<'s> {
                 && right_expr.get_start_index() > op_start_idx
               {
                 let typed_expr = if op.assign {
-                  println!("assign====>{:?}", left_expr);
                   match &left_expr {
                     TypedExpr::Ident(_) | TypedExpr::MemberVisitor(_) => {
                       // ident and member access

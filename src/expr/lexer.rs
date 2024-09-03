@@ -220,7 +220,7 @@ lazy_static! {
     // object
     handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
       if expr.cur_byte == b'{' {
-        if expr.allow_complex_literal(token){
+        if !expr.after_operand {
           // set new object token
           expr.set_new_token(token, Box::new(ObjectToken{
             start_idx: expr.cur_idx,
@@ -241,9 +241,7 @@ lazy_static! {
      handles.insert(SMR_ARR_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       // check if array start '['
       // if after an operand, '[' should take as member visitor
-      println!("expr.after_operand:{}", expr.after_operand);
-      if expr.cur_byte == b'[' && expr.allow_complex_literal(token) {
-        println!("当前为array");
+      if expr.cur_byte == b'[' && !expr.after_operand {
         // set new array token
         expr.set_new_token(token, Box::new(ArrayToken{
           start_idx: expr.cur_idx,
@@ -328,8 +326,9 @@ lazy_static! {
       if expr.cur_byte == expr.mark_byte {
         let cur_idx = expr.cur_idx;
         // set token end
-        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
         token.set_end(cur_idx+1);
+        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        expr.end_token(token, code)?;
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -475,8 +474,9 @@ lazy_static! {
       if expr.cur_byte == b'`'{
         let cur_idx = expr.cur_idx;
         // set token end index
-        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
         token.set_end(cur_idx+1);
+        expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, None)?;
+        expr.end_token(token, code)?;
         // jump to initial
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if expr.cur_byte == b'\\'{
@@ -592,6 +592,7 @@ lazy_static! {
             token.set_end(cur_idx);
             // // add content to token
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
+            expr.end_token(token, code)?;
             // jump to initial match
             expr.smr_idx = SMR_JUDGE_INITIAL;
             expr.process_handle(code, token)?;
@@ -656,8 +657,9 @@ lazy_static! {
         }
         _ => {
           // only number zero 0
-          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
           token.set_end(cur_idx);
+          expr.add_content_to_token(code, token, cur_idx - 1, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
+          expr.end_token(token, code)?;
           // back to initial
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)?;
@@ -723,9 +725,10 @@ lazy_static! {
         } else {
           // end of the number
           let cur_idx = expr.cur_idx;
-          expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
           // set token end index
           token.set_end(cur_idx);
+          expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(MarkByte::NumberIntPart as u8))?;
+          expr.end_token(token, code)?;
           // back to the initial match
           expr.smr_idx = SMR_JUDGE_INITIAL;
           expr.process_handle(code, token)
@@ -756,7 +759,9 @@ lazy_static! {
         Ok(())
       } else {
         // add identifier token
+        token.set_end(expr.cur_idx);
         expr.add_content_to_token(code, token, expr.mark_idx, expr.cur_idx, None)?;
+        expr.end_token(token, code)?;
         // back to the initial match
         expr.smr_idx = SMR_JUDGE_INITIAL;
         expr.process_handle(code, token)
@@ -852,7 +857,6 @@ lazy_static! {
       let op_idx = expr.cache_idx.expect("operator index must exist");
       let cur_op = &OPERATORS[op_idx];
       let mark_idx = expr.mark_idx;
-      println!("cur_op===>{:?}", cur_op);
       if !cur_op.last {
         let cur_byte = expr.cur_byte;
         let cur_idx = expr.cur_idx;
