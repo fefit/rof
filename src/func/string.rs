@@ -397,7 +397,7 @@ thread_local! {
             &undef
           };
           let ret = match args[0].borrow().deref(){
-            Value::String(from) => cur_str.replacen(from, &to.to_string(), 1),
+            Value::String(from) => cur_str.replace(from, &to.to_string()),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
                 if let Value::Function(rep_handle) = to.borrow().deref(){

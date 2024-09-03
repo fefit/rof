@@ -195,6 +195,61 @@ fn test_for() -> GenResult<()> {
 }
 
 #[test]
+fn test_string_methods() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let ctx = rof_ctx!();
+  let mut buf = vec![];
+  // object methods
+  rof.render_code(
+    r##"
+    {%str = "a|b|c|d|e"%}
+    replace:{%str.replace('|', '')%}
+    replace_regex:{%str.replace(re('\\|'),'')%}
+    replace_regex2:{%str.replace(re('\\w'), '')%}
+    replaceAll:{%str.replaceAll('|', '')%}
+    replaceAll_regex:{%str.replaceAll(re('\\|'), '')%}
+    split:{%str.split("|").join(",")%}
+    includes:{%str.includes('b|c')%}
+    startsWith:{%str.startsWith('a|b')%}
+    endsWith:{%str.endsWith('d|e')%}
+    indexOf:{%str.indexOf('c')%}
+    indexOf2:{%str.indexOf('f')%}
+    slice:{%str.slice(2, -2)%}.
+    repeat:{%str.repeat(2)%}.
+    {%str = " a "%}
+    trimStart:{%str.trimStart()%}.
+    trimEnd:{%str.trimEnd()%}.
+    trim:{%str.trim()%}.
+    padStart:{%str.padStart(5, "0")%}.
+    padEnd:{%str.padEnd(5, "0")%}.
+    "##,
+    ctx,
+    &mut buf,
+  )?;
+  let result = buf_to_string(&buf);
+  println!("{}", result);
+  assert!(result.contains("replace:ab|c|d|e"));
+  assert!(result.contains("replace_regex:ab|c|d|e"));
+  assert!(result.contains("replace_regex2:|b|c|d|e"));
+  assert!(result.contains("replaceAll:abcde"));
+  assert!(result.contains("replaceAll_regex:abcde"));
+  assert!(result.contains("split:a,b,c,d,e"));
+  assert!(result.contains("includes:true"));
+  assert!(result.contains("startsWith:true"));
+  assert!(result.contains("endsWith:true"));
+  assert!(result.contains("indexOf:4"));
+  assert!(result.contains("indexOf2:-1"));
+  assert!(result.contains("slice:b|c|d."));
+  assert!(result.contains("repeat:a|b|c|d|ea|b|c|d|e."));
+  assert!(result.contains("trimStart:a ."));
+  assert!(result.contains("trimEnd: a."));
+  assert!(result.contains("trim:a."));
+  assert!(result.contains("padStart:00 a ."));
+  assert!(result.contains("padEnd: a 00."));
+  Ok(())
+}
+
+#[test]
 fn test_object_methods() -> GenResult<()> {
   let rof = Rof::new(Default::default());
   let ctx = rof_ctx!();
@@ -226,7 +281,7 @@ fn test_object_methods() -> GenResult<()> {
 }
 
 #[test]
-fn test_json_parse() -> GenResult<()> {
+fn test_global_methods() -> GenResult<()> {
   let rof = Rof::new(Default::default());
   let ctx = rof_ctx!();
   let mut buf = vec![];
