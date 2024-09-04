@@ -7,7 +7,8 @@ use crate::{
   },
 };
 use anyhow::Error;
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, FixedOffset, Local, TimeZone};
+use std::str::FromStr;
 use std::{cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
 
 thread_local! {
@@ -77,7 +78,7 @@ thread_local! {
         } else {
           None
         };
-        return match first_arg.borrow().deref(){
+        return match first_arg.borrow().deref() {
           Value::Int(timestamp) => {
             if let Some(format) = maybe_format{
               if format == "local"{
@@ -86,7 +87,11 @@ thread_local! {
                 let dt = DateTime::from_timestamp_millis(*timestamp).ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;
                 return Ok(RofValue::from(dt));
               } else {
-                return Err(RuntimeError::InvalidArgument(format!("unexpecte argument '{}' is not a valid timezone for timestamp", format)).into())
+                let fixed_offset = FixedOffset::from_str(&format).map_err(|e|{
+                  RuntimeError::InvalidArgument(format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
+                })?;
+                let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;
+                return Ok(RofValue::from(fixed_dt));
               }
             }
             let local_dt = Local.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;

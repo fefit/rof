@@ -175,19 +175,17 @@ pub enum ForInLoopLogic {
 
 #[derive(Debug, Error)]
 pub enum RuntimeError {
-  #[error("")]
-  CallMethodArgs,
   #[error("cicle include: chains {0:?}")]
-  CircleInclude(Vec<String>),
-  #[error("")]
+  CircleInclude(CodeRange, Vec<String>),
+  #[error("call non function")]
   CallNonFunction(CodeRange),
   #[error("invalid include path argument")]
-  InvalidIncludePath,
+  InvalidIncludePath(CodeRange, String),
   #[error("invalid regexp")]
   InvalidRegExpContext,
-  #[error("invalid argument '{0}'")]
+  #[error("invalid parameter '{0}'")]
   InvalidArgument(String),
-  #[error("")]
+  #[error("set property of {0}")]
   SetPropertyNullish(bool, CodeRange),
   #[error("unexpected {0}")]
   UnexpectedThis(String),

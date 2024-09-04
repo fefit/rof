@@ -56,7 +56,7 @@ impl Value {
     match self {
       Value::Bool(bl) => !bl,
       Value::Int(a) => *a == 0,
-      Value::Float(a) => *a == 0.0,
+      Value::Float(a) => *a == 0.0 || a.is_nan(),
       Value::Null | Value::Undefined => true,
       Value::String(str) => str.is_empty(),
       _ => false,
@@ -215,7 +215,7 @@ impl<T: TimeZone> From<DateTime<T>> for RofDateTime {
 
 #[derive(Debug, Default, Clone)]
 pub struct RofValue {
-  location: CodeRange,
+  pub location: CodeRange,
   value: Rc<RefCell<Value>>,
 }
 

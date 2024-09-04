@@ -393,3 +393,32 @@ fn test_global_methods() -> GenResult<()> {
   // return
   Ok(())
 }
+
+#[test]
+fn test_date_methods() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof.render_code(
+    r##"{%date(1725467509603, "utc").format("%Y-%m-%d %H:%M:%S")%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "2024-09-04 16:31:49");
+  // date
+  buf.clear();
+  rof.render_code(
+    r##"{%date(1725467509603, "+0800").format("%Y-%m-%d %H:%M:%S")%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  // date
+  buf.clear();
+  rof.render_code(
+    r##"{%date(1725467509603, "local").format("%Y-%m-%d %H:%M:%S")%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "2024-09-05 00:31:49");
+  // return
+  Ok(())
+}

@@ -6,7 +6,7 @@ use crate::{
     typed::{Keyword, KeywordType, TypedExpr},
     Expr,
   },
-  types::{Byte, GenResult},
+  types::{Byte, CodeRange, GenResult},
   utils::{detect_if_endblock, find_bytes_pos_in, find_end_raw_block, is_equal_bytes_trimed},
   value::ContextValueExecutor,
   RofOptions,
@@ -27,9 +27,9 @@ lazy_static! {
 
 pub mod node;
 
-pub fn set_include_chain(cur_path: &PathBuf, inc_path: &PathBuf) -> GenResult<()> {
+pub fn set_include_chain(cur_path: &PathBuf, inc_path: &PathBuf, pos: &CodeRange) -> GenResult<()> {
   let mut include_chains = ROF_INCLUDE_CHAINS.lock().unwrap();
-  include_chains.add_include(cur_path, inc_path)
+  include_chains.add_include(cur_path, inc_path, pos)
 }
 
 #[derive(Debug, Default)]
@@ -39,7 +39,12 @@ pub struct IncludeChains {
 }
 
 impl IncludeChains {
-  pub(crate) fn calc_circle_include(&self, cur_id: u32, inc_id: u32) -> GenResult<()> {
+  pub(crate) fn calc_circle_include(
+    &self,
+    cur_id: u32,
+    inc_id: u32,
+    pos: &CodeRange,
+  ) -> GenResult<()> {
     // calc if inc_id includes cur_id
     let mut chains = vec![vec![inc_id]];
     loop {
@@ -56,7 +61,7 @@ impl IncludeChains {
                 .iter()
                 .map(|id| self.ids.get(id).as_ref().unwrap().display().to_string())
                 .collect::<Vec<String>>();
-              return Err(RuntimeError::CircleInclude(circles).into());
+              return Err(RuntimeError::CircleInclude(*pos, circles).into());
             } else {
               // set next chain
               let mut chain = cur_chain.clone();
@@ -74,9 +79,14 @@ impl IncludeChains {
     }
     Ok(())
   }
-  pub fn add_include(&mut self, cur_path: &PathBuf, inc_path: &PathBuf) -> GenResult<()> {
+  pub fn add_include(
+    &mut self,
+    cur_path: &PathBuf,
+    inc_path: &PathBuf,
+    pos: &CodeRange,
+  ) -> GenResult<()> {
     if cur_path == inc_path {
-      return Err(RuntimeError::CircleInclude(vec![cur_path.display().to_string()]).into());
+      return Err(RuntimeError::CircleInclude(*pos, vec![cur_path.display().to_string()]).into());
     }
     let mut cur_id: Option<u32> = None;
     let mut inc_id: Option<u32> = None;
@@ -120,7 +130,7 @@ impl IncludeChains {
       // new depends
       self.deps.insert(cur_id, vec![inc_id]);
     }
-    self.calc_circle_include(cur_id, inc_id)
+    self.calc_circle_include(cur_id, inc_id, pos)
   }
 }
 /**

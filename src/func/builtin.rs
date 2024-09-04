@@ -41,8 +41,13 @@ thread_local! {
     }));
     // include
     fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
+      if args.is_empty() {
+        return Err(RuntimeError::InvalidIncludePath((0, 0), String::from("the include function must provide a path parameter")).into());
+      }
+      let first_arg = args.remove(0);
+      let location = first_arg.location;
       let is_assign = ctx.get_assign();
-      match args.remove(0).borrow().deref(){
+      return match first_arg.borrow().deref(){
         Value::String(file_path) => {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();
@@ -51,7 +56,7 @@ thread_local! {
           let parent_tmpl_dir = parent_tmpl_file.parent().unwrap();
           let cur_tmpl_file = get_absolute_path(file_path, parent_tmpl_dir);
           // check include chains
-          set_include_chain(&parent_tmpl_file, &cur_tmpl_file)?;
+          set_include_chain(&parent_tmpl_file, &cur_tmpl_file, &location)?;
           // parse the include template file
           let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, &rof_options)?;
           // set the include template file's context
@@ -76,8 +81,8 @@ thread_local! {
             Ok(RofValue::undefined())
           }
         },
-        _ => Err(RuntimeError::InvalidIncludePath.into())
-      }
+        _ => Err(RuntimeError::InvalidIncludePath(location, format!("invalid include path parameter: {:?}", first_arg)).into())
+      };
     }));
     RefCell::new(fns)
   };

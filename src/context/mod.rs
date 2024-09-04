@@ -1,6 +1,6 @@
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
-  types::GenResult,
+  types::{CodeRange, GenResult},
   value::{RofValue, Value},
   RofOptions,
 };
@@ -15,6 +15,7 @@ pub struct RofContext {
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
   pub(crate) template_path: PathBuf,
   pub(crate) rof_options: RofOptions,
+  pub(crate) position: CodeRange,
 }
 
 impl Default for RofContext {
@@ -41,6 +42,7 @@ impl RofContext {
       scopes: vec![HashMap::new()],
       rof_options: Default::default(),
       template_path: Default::default(),
+      position: Default::default(),
     }
   }
   /// from value impl serialize
@@ -72,6 +74,12 @@ impl RofContext {
   }
   pub(crate) fn get_assign(&self) -> bool {
     self.is_assign
+  }
+  pub(crate) fn set_position(&mut self, position: CodeRange) {
+    self.position = position;
+  }
+  pub(crate) fn get_position(&self) -> &CodeRange {
+    &self.position
   }
   pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
     // root data
