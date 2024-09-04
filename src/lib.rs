@@ -96,14 +96,14 @@ impl Rof {
     };
   }
   /// render code
-  pub fn render_code<W: Write>(
+  pub fn render_code<C: AsRef<[Byte]> + ?Sized, W: Write>(
     &self,
-    code: &str,
+    code: &C,
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
     let template = Rof::parse_code(code, &self.options)?;
-    template.render(&mut ctx, buffer, code.as_bytes())
+    template.render(&mut ctx, buffer, code)
   }
 
   // parse template

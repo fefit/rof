@@ -29,7 +29,7 @@ impl<T: Into<Value>> From<T> for RofValue {
   }
 }
 
-pub trait RofDynValue: ToString + ToNumber + Iterable + Debug + DynClone {
+pub trait RofDynValue: ToString + ToNumber + Iterable + TypeOf + Debug + DynClone {
   fn as_any(&self) -> &dyn Any;
   fn get(&self, key: &RofValue) -> Option<RofValue>;
 }
@@ -66,6 +66,29 @@ impl Iterable for RofValue {
       Value::Array(_) | Value::Object(_) | Value::String(_) => true,
       Value::Extend(ext_value) => ext_value.is_iterable(),
       _ => false,
+    }
+  }
+}
+
+pub trait TypeOf {
+  fn type_of(&self) -> &'static str;
+}
+
+impl TypeOf for RofValue {
+  fn type_of(&self) -> &'static str {
+    match self.borrow().deref() {
+      Value::String(_) => "string",
+      Value::Int(_) => "number",
+      Value::Float(_) => "number",
+      Value::Array(_) => "array",
+      Value::Object(_) => "object",
+      Value::Bool(_) => "boolean",
+      Value::Null => "null",
+      Value::Undefined => "undefined",
+      Value::Function(_) => "function",
+      Value::Date(_) => "date",
+      Value::Extend(ext) => ext.type_of(),
+      Value::Keyword(_) => "keyword",
     }
   }
 }

@@ -146,11 +146,11 @@ impl<'s> Template<'s> {
     }
   }
   // render to vector bytes
-  pub(crate) fn render(
+  pub(crate) fn render<C: AsRef<[Byte]> + ?Sized>(
     &self,
     ctx: &mut RofContext,
     writer: &mut dyn Write,
-    code: &[Byte],
+    code: &'s C,
   ) -> GenResult<()> {
     if !self.blocks.is_empty() {
       let mut block_pos = self.blocks[0].get_pos();
@@ -168,7 +168,7 @@ impl<'s> Template<'s> {
             }
           };
           // dump the error message
-          last_err.dump(code);
+          last_err.dump(code.as_ref());
           return Err(last_err.into());
         }
       }

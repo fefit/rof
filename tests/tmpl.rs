@@ -203,17 +203,18 @@ fn test_string_methods() -> GenResult<()> {
   rof.render_code(
     r##"
     {%str = "a|b|c|d|e"%}
-    replace:{%str.replace('|', '')%}
-    replace_regex:{%str.replace(re('\\|'),'')%}
-    replace_regex2:{%str.replace(re('\\w'), '')%}
-    replaceAll:{%str.replaceAll('|', '')%}
-    replaceAll_regex:{%str.replaceAll(re('\\|'), '')%}
-    split:{%str.split("|").join(",")%}
-    includes:{%str.includes('b|c')%}
-    startsWith:{%str.startsWith('a|b')%}
-    endsWith:{%str.endsWith('d|e')%}
-    indexOf:{%str.indexOf('c')%}
-    indexOf2:{%str.indexOf('f')%}
+    length:{%str.length%}.
+    replace:{%str.replace('|', '')%}.
+    replace_regex:{%str.replace(re('\\|'),'')%}.
+    replace_regex2:{%str.replace(re('\\w'), '')%}.
+    replaceAll:{%str.replaceAll('|', '')%}.
+    replaceAll_regex:{%str.replaceAll(re('\\|'), '')%}.
+    split:{%str.split("|").join(",")%}.
+    includes:{%str.includes('b|c')%}.
+    startsWith:{%str.startsWith('a|b')%}.
+    endsWith:{%str.endsWith('d|e')%}.
+    indexOf:{%str.indexOf('c')%}.
+    indexOf2:{%str.indexOf('f')%}.
     slice:{%str.slice(2, -2)%}.
     repeat:{%str.repeat(2)%}.
     {%str = " a "%}
@@ -227,18 +228,18 @@ fn test_string_methods() -> GenResult<()> {
     &mut buf,
   )?;
   let result = buf_to_string(&buf);
-  println!("{}", result);
-  assert!(result.contains("replace:ab|c|d|e"));
-  assert!(result.contains("replace_regex:ab|c|d|e"));
-  assert!(result.contains("replace_regex2:|b|c|d|e"));
-  assert!(result.contains("replaceAll:abcde"));
-  assert!(result.contains("replaceAll_regex:abcde"));
-  assert!(result.contains("split:a,b,c,d,e"));
-  assert!(result.contains("includes:true"));
-  assert!(result.contains("startsWith:true"));
-  assert!(result.contains("endsWith:true"));
-  assert!(result.contains("indexOf:4"));
-  assert!(result.contains("indexOf2:-1"));
+  assert!(result.contains("length:9."));
+  assert!(result.contains("replace:ab|c|d|e."));
+  assert!(result.contains("replace_regex:ab|c|d|e."));
+  assert!(result.contains("replace_regex2:|b|c|d|e."));
+  assert!(result.contains("replaceAll:abcde."));
+  assert!(result.contains("replaceAll_regex:abcde."));
+  assert!(result.contains("split:a,b,c,d,e."));
+  assert!(result.contains("includes:true."));
+  assert!(result.contains("startsWith:true."));
+  assert!(result.contains("endsWith:true."));
+  assert!(result.contains("indexOf:4."));
+  assert!(result.contains("indexOf2:-1."));
   assert!(result.contains("slice:b|c|d."));
   assert!(result.contains("repeat:a|b|c|d|ea|b|c|d|e."));
   assert!(result.contains("trimStart:a ."));
@@ -246,6 +247,69 @@ fn test_string_methods() -> GenResult<()> {
   assert!(result.contains("trim:a."));
   assert!(result.contains("padStart:00 a ."));
   assert!(result.contains("padEnd: a 00."));
+  Ok(())
+}
+
+#[test]
+fn test_array_methods() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let ctx = rof_ctx!();
+  let mut buf = vec![];
+  // object methods
+  rof.render_code(
+    r##"
+    {%arr = [1, 2, 3, 5, 8, 13]%}
+    length:{%arr.length%}.
+    join:{%arr.join('@@')%}.
+    includes:{%arr.includes(8)%}.
+    concat:{%arr.concat([21, 34]).join(',')%}.
+    chunk:{%arr.chunk(2).map(item => item.join(',')).join('|')%}.
+    indexOf:{%arr.indexOf(1)%}.
+    indexOf2:{%arr.indexOf(6)%}.
+    lastIndexOf:{%arr.concat([1]).lastIndexOf(1)%}.
+    lastIndexOf2:{%arr.lastIndexOf(1)%}.
+    find:{%arr.find(item => item > 1)%}.
+    find2:{%arr.find(item => item > 100)%}.
+    findLast:{%arr.findLast(item => item > 1)%}.
+    findLast2:{%arr.findLast(item => item > 100)%}.
+    findIndex:{%arr.findIndex(item => item > 1)%}.
+    findIndex2:{%arr.findIndex(item => item > 100)%}.
+    findLastIndex:{%arr.findLastIndex(item => item > 1)%}.
+    findLastIndex2:{%arr.findLastIndex(item => item > 100)%}.
+    slice:{%arr.slice(1,4).join('|')%}.
+    map:{%arr.map((item, index) => item + index).join('|')%}.
+    filter:{%arr.filter((item, index) => item % 2 === 0).join('|')%}.
+    every:{%arr.every(item => item % 2 === 0)%}.
+    some:{%arr.some(item => item % 2 === 0)%}.
+    reduce:{%arr.reduce((total, item) => total + item, 0)%}.
+    "##,
+    ctx,
+    &mut buf,
+  )?;
+  let result = buf_to_string(&buf);
+  assert!(result.contains("length:6."));
+  assert!(result.contains("join:1@@2@@3@@5@@8@@13."));
+  assert!(result.contains("includes:true."));
+  assert!(result.contains("concat:1,2,3,5,8,13,21,34."));
+  assert!(result.contains("chunk:1,2|3,5|8,13."));
+  assert!(result.contains("indexOf:0."));
+  assert!(result.contains("indexOf2:-1."));
+  assert!(result.contains("lastIndexOf:6."));
+  assert!(result.contains("lastIndexOf2:0."));
+  assert!(result.contains("find:2."));
+  assert!(result.contains("find2:undefined."));
+  assert!(result.contains("findLast:13."));
+  assert!(result.contains("findLast2:undefined."));
+  assert!(result.contains("findIndex:1."));
+  assert!(result.contains("findIndex2:-1."));
+  assert!(result.contains("findLastIndex:5."));
+  assert!(result.contains("findLastIndex2:-1."));
+  assert!(result.contains("slice:2|3|5."));
+  assert!(result.contains("map:1|3|5|8|12|18."));
+  assert!(result.contains("filter:2|8."));
+  assert!(result.contains("every:false."));
+  assert!(result.contains("some:true."));
+  assert!(result.contains("reduce:32."));
   Ok(())
 }
 
@@ -283,13 +347,49 @@ fn test_object_methods() -> GenResult<()> {
 #[test]
 fn test_global_methods() -> GenResult<()> {
   let rof = Rof::new(Default::default());
-  let ctx = rof_ctx!();
   let mut buf = vec![];
   rof.render_code(
     r##"{%json_data = object_parse("{a:1}")%}json_data:{%json_data.a%}"##,
-    ctx,
+    rof_ctx!(),
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "json_data:1");
+  // typeOf
+  buf.clear();
+  rof.render_code(
+    r##"
+    {%matched = "abc".match(re('(\\w)'))%}
+    typeof:{%typeof(matched)%}.
+    typeof1:{%typeof(1)%}.
+    typeof2:{%typeof(1.5)%}.
+    typeof3:{%typeof(true)%}.
+    typeof4:{%typeof(false)%}.
+    typeof5:{%typeof("abc")%}.
+    typeof6:{%typeof(null)%}.
+    typeof7:{%typeof(undefined)%}.
+    typeof8:{%typeof([1,2])%}.
+    typeof9:{%typeof({a:1})%}.
+    typeof10:{%typeof(date())%}.
+    typeof11:{%typeof(re("[a-z]"))%}.
+    typeof12:{%typeof(range(1,5))%}.
+    "##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  let result = buf_to_string(&buf);
+  assert!(result.contains("typeof:array."));
+  assert!(result.contains("typeof1:number."));
+  assert!(result.contains("typeof2:number."));
+  assert!(result.contains("typeof3:boolean."));
+  assert!(result.contains("typeof4:boolean."));
+  assert!(result.contains("typeof5:string."));
+  assert!(result.contains("typeof6:null."));
+  assert!(result.contains("typeof7:undefined."));
+  assert!(result.contains("typeof8:array."));
+  assert!(result.contains("typeof9:object."));
+  assert!(result.contains("typeof10:date."));
+  assert!(result.contains("typeof11:regexp."));
+  assert!(result.contains("typeof12:range."));
+  // return
   Ok(())
 }

@@ -109,7 +109,7 @@ thread_local! {
             ];
             let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
-              return Ok(ret);
+              return Ok(value.clone());
             }
           }
           Ok(RofValue::undefined())
@@ -136,7 +136,7 @@ thread_local! {
             ];
             let ret = fn_handle.exec(args, ctx, output)?;
             if ret.is_true(){
-              return Ok(ret);
+              return Ok(value.clone());
             }
           }
           Ok(RofValue::undefined())
@@ -373,6 +373,36 @@ thread_local! {
           }
         }
         Ok(RofValue::from(false))
+      }),
+    );
+    // indexOf method
+    fns.insert(
+      "indexOf",
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+        let arr = extract_this_array(this)?;
+        if let Some(search) = args.first() {
+          for (index, item) in arr.iter().enumerate() {
+            if item.strict_eq(search) {
+              return Ok(RofValue::from(index));
+            }
+          }
+        }
+        Ok(RofValue::from(-1))
+      }),
+    );
+    // lastIndexOf method
+    fns.insert(
+      "lastIndexOf",
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+        let arr = extract_this_array(this)?;
+        if let Some(search) = args.first() {
+          for (index, item) in arr.iter().rev().enumerate() {
+            if item.strict_eq(search) {
+              return Ok(RofValue::from(arr.len() - index - 1));
+            }
+          }
+        }
+        Ok(RofValue::from(-1))
       }),
     );
     RefCell::new(fns)

@@ -241,9 +241,6 @@ pub struct Object<'s> {
   pub fields: Vec<(TypedExpr<'s>, TypedExpr<'s>)>,
 }
 
-/**
- *
- */
 #[derive(Debug)]
 pub enum TypedExpr<'s> {
   Ident(Identifier<'s>),

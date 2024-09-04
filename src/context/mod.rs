@@ -1,12 +1,11 @@
 use crate::{
-  expr::Expr,
   func::global::ROF_GLOBAL_FUNCS,
   types::GenResult,
-  value::{ContextValueExecutor, RofValue, Value},
+  value::{RofValue, Value},
   RofOptions,
 };
 use serde::Serialize;
-use std::{collections::HashMap, convert::TryFrom, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Debug)]
 pub struct RofContext {

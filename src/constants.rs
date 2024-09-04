@@ -9,7 +9,7 @@ pub const TEMP_STR_END_BYTES: [Byte; 1] = [b'}'];
 pub const ARRAY_END_BYTES: [Byte; 2] = [b',', b']'];
 // global bytes
 pub const NULL_BYTES: &[u8] = b"null";
-pub const UNDEFINED_BYTES: &[u8] = b"null";
+pub const UNDEFINED_BYTES: &[u8] = b"undefined";
 pub const TRUE_BYTES: &[u8] = b"true";
 pub const FALSE_BYTES: &[u8] = b"false";
 pub const OBJECT_TOSTRING_BYTES: &[u8] = b"[object Object]";

@@ -2,8 +2,8 @@ use crate::{
   error::RuntimeError,
   types::GenResult,
   value::{
-    extend::ForRange, extend::RegExp, extract_this_object, impls::RofDynValue, FuncHandle,
-    RofValue, Value,
+    extend::ForRange, extend::RegExp, extract_this_object, impls::RofDynValue, impls::TypeOf,
+    FuncHandle, RofValue, Value,
   },
 };
 use anyhow::Error;
@@ -13,6 +13,13 @@ use std::{cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc:
 thread_local! {
   pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
+    // global 'typeof' method: get the type of the argument
+    fns.insert("typeof", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      if let Some(first_arg) = args.first(){
+        return Ok(RofValue::from(first_arg.type_of()));
+      }
+      Ok(RofValue::from("undefined"))
+    }));
     // global 're' method: creating a Regex instance
     fns.insert("re", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
