@@ -98,7 +98,7 @@ thread_local! {
             Ok(RofValue::from(local_dt))
           },
           Value::String(dt_str) => {
-            let result = if let Some(fmt) = maybe_format{
+            let result = if let Some(fmt) = maybe_format {
               DateTime::parse_from_str(dt_str, &fmt)
             } else {
               let ret = DateTime::parse_from_rfc2822(dt_str);

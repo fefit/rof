@@ -148,6 +148,8 @@ lazy_static! {
       let byte = expr.cur_byte;
       if matches!(byte, b'1'..=b'9'){
         let cur_idx = expr.cur_idx;
+        // init stat
+        expr.stat = 0;
         // mark the type
         expr.mark_byte = MarkByte::NumberIntPart as u8;
         // mark the index
@@ -161,6 +163,8 @@ lazy_static! {
         expr.smr_idx = SMR_NUM_PROCESS;
       } else if byte == b'0'{
         let cur_idx = expr.cur_idx;
+        // init stat
+        expr.stat = 0;
         // mark the index
         expr.mark_idx = cur_idx;
         // set new token
@@ -565,7 +569,7 @@ lazy_static! {
             // jump to must digit
             expr.smr_idx = SMR_NUM_MUST_DIGIT;
           }
-          b'.' if (cur_stat & NUM_EXIST_DOT) == 0   => {
+          b'.' if (cur_stat & NUM_EXIST_DOT) == 0 => {
             // float numbers
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
             expr.mark_byte = MarkByte::NumberDecimalPart as u8;
@@ -590,7 +594,7 @@ lazy_static! {
           _ => {
             // set token end index
             token.set_end(cur_idx);
-            // // add content to token
+            // add content to token
             expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(expr.mark_byte))?;
             expr.end_token(token, code)?;
             // jump to initial match

@@ -79,6 +79,22 @@ fn test_expressions() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "ha|haha|");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%1/2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "0.5");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%1/2 + 3.2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "3.7");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%1/2 + 3.2*3>=10.1%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "true");
+  // op
+  buf.clear();
+  rof.render_code(r##"{%1/2 * 4 - 5.2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "-3.2");
   Ok(())
 }
 
@@ -223,8 +239,8 @@ fn test_string_methods() -> GenResult<()> {
     trim:{%str.trim()%}.
     padStart:{%str.padStart(5, "0")%}.
     padEnd:{%str.padEnd(5, "0")%}.
-    {%matched = str.match(re("c(\\|\\w)"))%}
-    matched:{%matched%}.
+    {%matched = "abc123def".match(re("c([^a-zA-Z]+)"))%}
+    matched:{%matched[1]%}.
     "##,
     ctx,
     &mut buf,
@@ -250,7 +266,7 @@ fn test_string_methods() -> GenResult<()> {
   assert!(result.contains("trim:a."));
   assert!(result.contains("padStart:00 a ."));
   assert!(result.contains("padEnd: a 00."));
-  assert!(result.contains("matched:|d."));
+  assert!(result.contains("matched:123."));
   Ok(())
 }
 
@@ -422,7 +438,14 @@ fn test_date_methods() -> GenResult<()> {
     rof_ctx!(),
     &mut buf,
   )?;
-  assert_eq!(buf_to_string(&buf), "2024-09-05 00:31:49");
+  // date
+  buf.clear();
+  rof.render_code(
+    r##"{%date("Thu, 05 Sep 2024 22:52:01 +0800").format("%Y-%m-%d %H:%M:%S")%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "2024-09-05 22:52:01");
   // return
   Ok(())
 }

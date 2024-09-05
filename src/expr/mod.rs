@@ -212,17 +212,14 @@ impl<'s> Expr<'s> {
   // end the previous token
   #[inline]
   fn end_token(&mut self, token: &mut Token<'s>, code: &'s [Byte]) -> GenResult<()> {
-    if !is_space_token(token) {
-      self.set_new_token(
-        token,
-        Box::new(SpacesToken {
-          start_idx: self.cur_idx,
-          content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES),
-        }),
-        code,
-      )?;
-    }
-    Ok(())
+    self.set_new_token(
+      token,
+      Box::new(SpacesToken {
+        start_idx: self.cur_idx,
+        content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES),
+      }),
+      code,
+    )
   }
 
   // set new token
@@ -235,8 +232,12 @@ impl<'s> Expr<'s> {
   ) -> GenResult<()> {
     // use new token replace previous token
     let prev_token = std::mem::replace(prev_token, new_token);
-    // push previous token to queue
-    self.add_to_queue(prev_token, code)
+    if !is_space_token(&prev_token) {
+      // push previous token to queue
+      self.add_to_queue(prev_token, code)
+    } else {
+      Ok(())
+    }
   }
 
   #[inline]
@@ -904,10 +905,12 @@ impl<'s> Expr<'s> {
     if token.end_symbol().is_some() && !token.is_end() {
       self.is_wait_end = true;
       let start_idx = token.get_start_index();
+
       return Err(
         SyntaxError::UnexpectedToken(token.get_start_index(), code[start_idx..].to_vec()).into(),
       );
     }
+    println!("not end token===>");
     self.cur_idx += 1;
     self.cur_byte = b' ';
     self.process_handle(code, token)?;
