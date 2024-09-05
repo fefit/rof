@@ -4,7 +4,7 @@ use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::R
 use anyhow::Error;
 use regex::{Regex, Replacer, Split};
 
-use crate::{context::RofContext, types::GenResult};
+use crate::{context::RofContext, error::RuntimeError, types::GenResult};
 
 use super::{
   extract_this_extend,
@@ -122,8 +122,10 @@ impl RofDynValue for RegExp {
                     };
                     return Ok(RofValue::from(flag));
                   }
+                  Ok(RofValue::from(false))
+                } else {
+                  Err(RuntimeError::UnexpectedThis(String::from("")).into())
                 }
-                Ok(RofValue::from(false))
               },
             ),
           })));
@@ -189,8 +191,34 @@ impl RofDynValue for ForRange {
   fn as_any(&self) -> &dyn Any {
     self
   }
-  fn get(&self, _: &RofValue) -> Option<RofValue> {
-    None
+  fn get(&self, key: &RofValue) -> Option<RofValue> {
+    match key.borrow().deref() {
+      Value::String(str) => {
+        if str == "toArray" {
+          return Some(RofValue::from(Value::Function(Function {
+            this: Some(RofValue::from(self.clone())),
+            handle: Rc::new(
+              |this: &Option<RofValue>,
+               _: Vec<RofValue>,
+               _: &mut RofContext,
+               _: &mut dyn Write|
+               -> GenResult<RofValue> {
+                let cur_range = extract_this_extend(this)?;
+                if let Some(cur_range) = cur_range.deref().as_any().downcast_ref::<ForRange>() {
+                  Ok(RofValue::from(
+                    cur_range.as_iterator().unwrap().collect::<Vec<RofValue>>(),
+                  ))
+                } else {
+                  Err(RuntimeError::UnexpectedThis(String::from("")).into())
+                }
+              },
+            ),
+          })));
+        }
+        None
+      }
+      _ => None,
+    }
   }
 }
 

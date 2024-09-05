@@ -223,11 +223,14 @@ fn test_string_methods() -> GenResult<()> {
     trim:{%str.trim()%}.
     padStart:{%str.padStart(5, "0")%}.
     padEnd:{%str.padEnd(5, "0")%}.
+    {%matched = str.match(re("c(\\|\\w)"))%}
+    matched:{%matched%}.
     "##,
     ctx,
     &mut buf,
   )?;
   let result = buf_to_string(&buf);
+  println!("string:{}", result);
   assert!(result.contains("length:9."));
   assert!(result.contains("replace:ab|c|d|e."));
   assert!(result.contains("replace_regex:ab|c|d|e."));
@@ -247,6 +250,7 @@ fn test_string_methods() -> GenResult<()> {
   assert!(result.contains("trim:a."));
   assert!(result.contains("padStart:00 a ."));
   assert!(result.contains("padEnd: a 00."));
+  assert!(result.contains("matched:|d."));
   Ok(())
 }
 
@@ -419,6 +423,28 @@ fn test_date_methods() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "2024-09-05 00:31:49");
+  // return
+  Ok(())
+}
+
+#[test]
+fn test_range() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof.render_code(
+    r##"{%for(i in range(1,5))%}{%i%},{%/for%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "1,2,3,4,");
+  // date
+  buf.clear();
+  rof.render_code(
+    r##"{%range(1,5).toArray().reduce((total, item) => total + item, 0)%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "10");
   // return
   Ok(())
 }
