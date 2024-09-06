@@ -905,12 +905,10 @@ impl<'s> Expr<'s> {
     if token.end_symbol().is_some() && !token.is_end() {
       self.is_wait_end = true;
       let start_idx = token.get_start_index();
-
       return Err(
         SyntaxError::UnexpectedToken(token.get_start_index(), code[start_idx..].to_vec()).into(),
       );
     }
-    println!("not end token===>");
     self.cur_idx += 1;
     self.cur_byte = b' ';
     self.process_handle(code, token)?;

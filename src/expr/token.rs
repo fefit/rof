@@ -258,6 +258,7 @@ impl<'s> IToken<'s> for NumberToken<'s> {
     let content_type = content_type
       .expect("number token call the `add_content` must pass the content type parameter");
     let content_type = MarkByte::try_from(content_type).expect("wrong content_type parameter");
+    println!("增加content_type:{:?}", content_type);
     let content = match content {
       LexicalContent::Bytes(bytes) => bytes,
       _ => unreachable!("number token only accept bytes content"),
@@ -330,6 +331,7 @@ impl<'s> IToken<'s> for NumberToken<'s> {
         (is_int, value)
       }
       number_radix => {
+        println!("self.int:{:?}", self.int);
         let value = digits_to_number(&self.int, number_radix.radix()).0;
         (true, value)
       }

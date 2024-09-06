@@ -95,6 +95,10 @@ fn test_expressions() -> GenResult<()> {
   buf.clear();
   rof.render_code(r##"{%1/2 * 4 - 5.2%}"##, rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "-3.2");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%0x1f%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "31");
   Ok(())
 }
 
@@ -207,6 +211,30 @@ fn test_for() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "a:100:0,b:100:1,c:200:2,");
+  // for4
+  buf.clear();
+  rof.render_code(
+    r##"{%for((item,key,index) in $)%}{%key%}:{%item%}:{%index%},{%/for%}"##,
+    rof_ctx!("abc"),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "0:a:0,1:b:1,2:c:2,");
+  // for5
+  buf.clear();
+  rof.render_code(
+    r##"{%for(item in $)%}{%if(item % 2 === 0)%}{%break%}{%/if%}{%item%},{%/for%}"##,
+    rof_ctx!([1, 3, 8, 5]),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "1,3,");
+  // for6
+  buf.clear();
+  rof.render_code(
+    r##"{%for(item in $)%}{%if(item % 2 === 0)%}{%continue%}{%/if%}{%item%},{%/for%}"##,
+    rof_ctx!([1, 3, 8, 5]),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "1,3,5,");
   Ok(())
 }
 
