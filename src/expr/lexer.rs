@@ -627,7 +627,6 @@ lazy_static! {
           expr.mark_byte = MarkByte::NumberHexRadix as u8;
           expr.mark_idx = next_idx;
           // add content
-          println!("设置16进制:{}", expr.mark_byte);
           expr.add_content_to_token(code, token, cur_idx, next_idx, Some(expr.mark_byte))?;
           // set stat and jump to radix number
           expr.stat = 1;
@@ -733,7 +732,6 @@ lazy_static! {
         } else {
           // end of the number
           let cur_idx = expr.cur_idx;
-          println!("结束radix解析===>{}:{:?}", expr.cur_byte as char, token);
           // set token end index
           token.set_end(cur_idx);
           expr.add_content_to_token(code, token, expr.mark_idx, cur_idx, Some(MarkByte::NumberIntPart as u8))?;

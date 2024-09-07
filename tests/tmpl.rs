@@ -9,6 +9,19 @@ fn buf_to_string(buf: &[u8]) -> &str {
   std::str::from_utf8(buf).unwrap()
 }
 
+fn is_expr_syntax_error(e: anyhow::Error) -> bool {
+  if let Some(e) = e.downcast_ref::<TemplateError>() {
+    return matches!(
+      e,
+      TemplateError::Expression {
+        location: _,
+        source: _
+      }
+    );
+  }
+  false
+}
+
 #[test]
 fn test_comment() -> GenResult<()> {
   let rof = Rof::new(Default::default());
@@ -97,8 +110,74 @@ fn test_expressions() -> GenResult<()> {
   assert_eq!(buf_to_string(&buf), "-3.2");
   // number
   buf.clear();
+  let ret = rof.render_code(r##"{%0x_1f%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
+  let ret = rof.render_code(r##"{%0x1__f%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
+  let ret = rof.render_code(r##"{%0x1f_%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
+  let ret = rof.render_code(r##"{%0x1gf%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
+  let ret = rof.render_code(r##"{%0b1021%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
+  let ret = rof.render_code(r##"{%0o18%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // number
+  buf.clear();
   rof.render_code(r##"{%0x1f%}"##, rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "31");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%0x1_f%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "31");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%0X1f%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "31");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%0b01_100_111%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "103");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%0o755%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "493");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%1e0%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%1e+0%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%2e+02%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "200");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%2.53e2 >= 253%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "true");
+  // number
+  buf.clear();
+  rof.render_code(r##"{%2e-2%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "0.02");
   Ok(())
 }
 
