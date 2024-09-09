@@ -178,6 +178,46 @@ fn test_expressions() -> GenResult<()> {
   buf.clear();
   rof.render_code(r##"{%2e-2%}"##, rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "0.02");
+  // string
+  buf.clear();
+  rof.render_code(r##"{%"abc"%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "abc");
+  // string
+  buf.clear();
+  rof.render_code(r##"{%"a\tbc"%}"##, rof_ctx!(), &mut buf)?;
+  // string
+  buf.clear();
+  rof.render_code(r##"{%"ab\c"%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "abc");
+  // string
+  buf.clear();
+  rof.render_code(r##"{%"ab\u0063"%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "abc");
+  // string
+  buf.clear();
+  rof.render_code(r##"{%"ab\u{63}"%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "abc");
+  // string
+  buf.clear();
+  let ret = rof.render_code(r##"{%"ab\u63"%}"##, rof_ctx!(), &mut buf);
+  assert!(ret.is_err());
+  assert!(is_expr_syntax_error(ret.unwrap_err()));
+  // string
+  buf.clear();
+  rof.render_code(r##"{%'ab\x63'%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "abc");
+  // string
+  buf.clear();
+  rof.render_code(r##"{%'ab"c'%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "ab\"c");
+  // template string
+  buf.clear();
+  rof.render_code(r##"{%`ab${3}`%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "ab3");
+  // template string
+  buf.clear();
+  rof.render_code(r##"{%`${$}hello`%}"##, rof_ctx!(3.12), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "3.12hello");
   Ok(())
 }
 
