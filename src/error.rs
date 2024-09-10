@@ -185,8 +185,12 @@ pub enum RuntimeError {
   InvalidRegExpContext,
   #[error("invalid parameter '{0}'")]
   InvalidArgument(String),
+  #[error("get property of {0}")]
+  GetPropertyNullish(String, CodeRange),
   #[error("set property of {0}")]
-  SetPropertyNullish(bool, CodeRange),
+  SetPropertyNullish(String, CodeRange),
+  #[error("undefined variable {0}")]
+  UndefinedVariable(String, CodeRange),
   #[error("unexpected {0}")]
   UnexpectedThis(String),
   #[error("{0:?}")]

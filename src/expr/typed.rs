@@ -7,7 +7,7 @@ use std::{
   rc::Rc,
 };
 
-use anyhow::{Context, Error};
+use anyhow::Error;
 
 use crate::{
   context::RofContext,
@@ -508,7 +508,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   // null/undefined
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::SetPropertyNullish(obj.is_undefined(), obj_executor.get_pos())
+                      RuntimeError::SetPropertyNullish(obj.to_string(), obj_executor.get_pos())
                         .into(),
                     );
                   }
@@ -521,7 +521,13 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     }
                   }
                 } else {
-                  obj.get(&key).context("")?
+                  if obj.is_nullish() {
+                    return Err(
+                      RuntimeError::GetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                        .into(),
+                    );
+                  }
+                  obj.get(&key).unwrap_or_else(RofValue::undefined)
                 }
               };
               Ok(value)
@@ -533,18 +539,18 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
       }
       TypedExpr::Ident(ident) => {
         let name = std::str::from_utf8(&ident.value).unwrap().to_string();
+        let code_range = (ident.start_idx, ident.end_idx);
         (
           (Box::new(
             move |ctx: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
-              let value = if let Some(value) = ctx.get(&name) {
-                value
+              if let Some(value) = ctx.get(&name) {
+                Ok(value)
               } else {
-                RofValue::undefined()
-              };
-              Ok(value)
+                Err(RuntimeError::UndefinedVariable(name.clone(), code_range).into())
+              }
             },
           ) as ExecutorHandle),
-          (ident.start_idx, ident.end_idx),
+          code_range,
         )
           .into()
       }
@@ -570,7 +576,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   // null/undefined
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::SetPropertyNullish(obj.is_undefined(), obj_executor.get_pos())
+                      RuntimeError::SetPropertyNullish(obj.to_string(), obj_executor.get_pos())
                         .into(),
                     );
                   }
@@ -583,7 +589,13 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     }
                   }
                 } else {
-                  obj.get(&key).context("")?
+                  if obj.is_nullish() {
+                    return Err(
+                      RuntimeError::GetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                        .into(),
+                    );
+                  }
+                  obj.get(&key).unwrap_or_else(RofValue::undefined)
                 }
               };
               Ok(value)

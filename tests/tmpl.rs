@@ -218,6 +218,41 @@ fn test_expressions() -> GenResult<()> {
   buf.clear();
   rof.render_code(r##"{%`${$}hello`%}"##, rof_ctx!(3.12), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "3.12hello");
+  // template string
+  buf.clear();
+  rof.render_code(r##"{%`good${$}hello`%}"##, rof_ctx!(true), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "goodtruehello");
+  // template string
+  buf.clear();
+  rof.render_code(r##"{%`ab${3}`%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "ab3");
+  // template string
+  buf.clear();
+  rof.render_code(r##"{%`${$}hello`%}"##, rof_ctx!(3.12), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "3.12hello");
+  // conditonal
+  buf.clear();
+  rof.render_code(
+    r##"{%$.a > $.b ? $.a : $.b%}"##,
+    rof_ctx!({ a: 1, b: 2}),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "2");
+  // conditonal
+  buf.clear();
+  rof.render_code(
+    r##"{%$.a > $.b ? $.a : $.b > $.c ? $.b : $.c + " is c"%}"##,
+    rof_ctx!({ a: 1, b: 2, c: 3}),
+    &mut buf,
+  )?;
+  // function
+  buf.clear();
+  rof.render_code(
+    r##"{%((a, b) => a + b)($.a, $.b)%}"##,
+    rof_ctx!({ a: 1, b: 2}),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "3");
   Ok(())
 }
 
