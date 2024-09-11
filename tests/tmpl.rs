@@ -230,6 +230,14 @@ fn test_expressions() -> GenResult<()> {
   buf.clear();
   rof.render_code(r##"{%`${$}hello`%}"##, rof_ctx!(3.12), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "3.12hello");
+  // object
+  buf.clear();
+  rof.render_code(r##"{%{a:1}["a"]%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1");
+  // object
+  buf.clear();
+  rof.render_code(r##"{%{a:1}.a%}"##, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "1");
   // conditonal
   buf.clear();
   rof.render_code(
@@ -241,10 +249,11 @@ fn test_expressions() -> GenResult<()> {
   // conditonal
   buf.clear();
   rof.render_code(
-    r##"{%$.a > $.b ? $.a : $.b > $.c ? $.b : $.c + " is c"%}"##,
+    r##"{%$.a > $.b ? $.a : $.b > $.c ? $.b : "c is " + $.c%}"##,
     rof_ctx!({ a: 1, b: 2, c: 3}),
     &mut buf,
   )?;
+  assert_eq!(buf_to_string(&buf), "c is 3");
   // function
   buf.clear();
   rof.render_code(

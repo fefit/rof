@@ -35,12 +35,16 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-pub(crate) fn get_cached_template(pathbuf: &PathBuf) -> Option<RefTemplate> {
-  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(pathbuf).cloned())
+pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<RefTemplate> {
+  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
 }
 
-pub(crate) fn set_cached_template(pathbuf: PathBuf, template: RefTemplate) {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(pathbuf, template));
+pub(crate) fn set_cached_template(tmpl_path: PathBuf, template: RefTemplate) {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, template));
+}
+
+pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
 }
 
 #[derive(Default)]
@@ -104,6 +108,11 @@ impl Rof {
   ) -> GenResult<()> {
     let template = Rof::parse_code(code, &self.options)?;
     template.render(&mut ctx, buffer, code)
+  }
+  /// clear template
+  pub fn clear_cache(&self, tmpl_file: &PathBuf) -> bool {
+    let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
+    remove_cached_template(&tmpl_file)
   }
 
   // parse template
