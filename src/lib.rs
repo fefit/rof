@@ -4,6 +4,7 @@ use std::{
   convert::TryFrom,
   fs::File,
   io::{Read, Write},
+  ops::Deref,
   path::PathBuf,
   rc::Rc,
 };
@@ -49,6 +50,13 @@ pub(crate) fn set_cached_template(tmpl_path: PathBuf, template: RefTemplate) {
 
 pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
+}
+
+#[derive(Debug)]
+pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
+  precompile: bool,
+  exclude: Vec<S>,
+  include: Vec<S>,
 }
 
 #[derive(Default)]
