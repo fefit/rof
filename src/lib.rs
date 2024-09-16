@@ -15,6 +15,8 @@ use func::{
   array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, global::ROF_GLOBAL_FUNCS,
   string::STRING_PROTO_FUNCS, FuncType,
 };
+use glob::{glob, Pattern};
+use notify::{EventKind, RecursiveMode, Watcher};
 use tmpl::Template;
 use types::{Byte, GenResult};
 use utils::{get_absolute_path, get_work_dir};
@@ -40,8 +42,8 @@ pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<RefTemplate> {
   CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
 }
 
-pub(crate) fn has_cached_template(tmpl_path: &PathBuf) {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path));
+pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
 }
 
 pub(crate) fn set_cached_template(tmpl_path: PathBuf, template: RefTemplate) {
@@ -52,11 +54,11 @@ pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
-  precompile: bool,
-  exclude: Vec<S>,
-  include: Vec<S>,
+  pub precompile: bool,
+  pub exclude: Vec<S>,
+  pub include: Vec<S>,
 }
 
 #[derive(Default)]
@@ -121,14 +123,99 @@ impl Rof {
     let template = Rof::parse_code(code, &self.options)?;
     template.render(&mut ctx, buffer, code)
   }
-  /// clear template
-  pub fn clear_cache(&self, tmpl_file: &PathBuf) -> bool {
-    let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
-    remove_cached_template(&tmpl_file)
-  }
 
-  #[cfg(feature = "dev")]
-  pub fn watch(&self) -> GenResult<()> {
+  pub fn watch<'a, S: Deref<Target = &'a str>>(
+    &self,
+    options: &WatchOptions<'a, S>,
+  ) -> GenResult<()> {
+    // root directory
+    let root_dir = &self.options.template_dir;
+    // precompile
+    let precompile = options.precompile;
+    // set paths need to watch
+    let include_paths = if !options.include.is_empty() {
+      let mut glob_path_list = Vec::with_capacity(options.include.len());
+      for pat in &options.include {
+        let cur_pattern = root_dir.join(pat.deref());
+        let glob_path = glob(&cur_pattern.display().to_string())?;
+        glob_path_list.push(glob_path);
+      }
+      glob_path_list
+    } else {
+      let glob_root_path = root_dir.join("**/*.*");
+      vec![glob(&glob_root_path.display().to_string())?]
+    };
+    // create a watcher
+    let rof_options = self.options.clone();
+    let mut watcher =
+      notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| match res {
+        Ok(event) => {
+          // compile template when files change
+          match event.kind {
+            EventKind::Modify(_) => {
+              for cur_path in &event.paths {
+                if has_cached_template(cur_path) {
+                  // remove template cache
+                  remove_cached_template(cur_path);
+                  // compile again
+                  if let Err(e) = Rof::parse_template(cur_path, &rof_options) {
+                    println!("parse template file '{:?}' error:{}", cur_path, e);
+                  }
+                }
+              }
+            }
+            EventKind::Remove(_) => {
+              for cur_path in &event.paths {
+                remove_cached_template(cur_path);
+              }
+            }
+            _ => {
+              // ignore other kinds of file changes
+            }
+          }
+        }
+        Err(e) => {}
+      })?;
+    // check if has exclude files
+    if !options.exclude.is_empty() {
+      // create exclude patterns
+      let mut exclude = Vec::with_capacity(options.exclude.len());
+      for pat in &options.exclude {
+        let pat = Pattern::new(pat.as_ref())?;
+        exclude.push(pat);
+      }
+      // add watch files, exclude files match the patter in exclude option
+      for cur_path in include_paths {
+        for cur_file in cur_path.into_iter() {
+          let cur_file = cur_file?;
+          let cur_file_relative_path = cur_file.strip_prefix(root_dir)?;
+          let should_exclude = exclude
+            .iter()
+            .any(|pat| pat.matches(&cur_file_relative_path.display().to_string()));
+          if !should_exclude {
+            watcher.watch(&cur_file, RecursiveMode::NonRecursive)?;
+            // pre compile files
+            if precompile {
+              // compile the template file
+              Rof::parse_template(&cur_file, &self.options)?;
+            }
+          }
+        }
+      }
+    } else {
+      // watch all file match the include glob
+      for cur_path in include_paths {
+        for cur_file in cur_path.into_iter() {
+          let cur_file = cur_file?;
+          watcher.watch(&cur_file, RecursiveMode::NonRecursive)?;
+          // pre compile
+          if precompile {
+            // compile the template file
+            Rof::parse_template(&cur_file, &self.options)?;
+          }
+        }
+      }
+    }
     Ok(())
   }
 
