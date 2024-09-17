@@ -5,7 +5,7 @@ use std::{
   fs::File,
   io::{Read, Write},
   ops::Deref,
-  path::PathBuf,
+  path::{Path, PathBuf},
   rc::Rc,
 };
 
@@ -16,7 +16,10 @@ use func::{
   string::STRING_PROTO_FUNCS, FuncType,
 };
 use glob::{glob, Pattern};
-use notify::{EventKind, RecursiveMode, Watcher};
+use notify::{
+  event::{DataChange, ModifyKind, RemoveKind, RenameMode},
+  EventKind, RecursiveMode, Watcher,
+};
 use tmpl::Template;
 use types::{Byte, GenResult};
 use utils::{get_absolute_path, get_work_dir};
@@ -54,11 +57,19 @@ pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
 }
 
+pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
+    let orig_len = tmpls.len();
+    // keep the template not match the handle
+    tmpls.retain(|key, _| !handle(key));
+    orig_len - tmpls.len()
+  })
+}
+
 #[derive(Debug, Default)]
 pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
   pub precompile: bool,
   pub exclude: Vec<S>,
-  pub include: Vec<S>,
 }
 
 #[derive(Default)]
@@ -131,19 +142,23 @@ impl Rof {
     // root directory
     let root_dir = &self.options.template_dir;
     // precompile
-    let precompile = options.precompile;
-    // set paths need to watch
-    let include_paths = if !options.include.is_empty() {
-      let mut glob_path_list = Vec::with_capacity(options.include.len());
-      for pat in &options.include {
-        let cur_pattern = root_dir.join(pat.deref());
-        let glob_path = glob(&cur_pattern.display().to_string())?;
-        glob_path_list.push(glob_path);
-      }
-      glob_path_list
+    let need_precompile = options.precompile;
+    // check if has exclude
+    let is_exclude_path: Box<dyn Fn(&Path) -> bool> = if options.exclude.is_empty() {
+      Box::new(|_: &Path| -> bool { false })
     } else {
-      let glob_root_path = root_dir.join("**/*.*");
-      vec![glob(&glob_root_path.display().to_string())?]
+      // create exclude patterns
+      let mut exclude = Vec::with_capacity(options.exclude.len());
+      for pat in &options.exclude {
+        let pat = Pattern::new(pat.as_ref())?;
+        exclude.push(pat);
+      }
+      Box::new(move |cur_path: &Path| -> bool {
+        let cur_file = cur_path.strip_prefix(root_dir).unwrap();
+        exclude
+          .iter()
+          .any(|pat| pat.matches(&cur_file.display().to_string()))
+      })
     };
     // create a watcher
     let rof_options = self.options.clone();
@@ -152,22 +167,51 @@ impl Rof {
         Ok(event) => {
           // compile template when files change
           match event.kind {
-            EventKind::Modify(_) => {
-              for cur_path in &event.paths {
-                if has_cached_template(cur_path) {
-                  // remove template cache
-                  remove_cached_template(cur_path);
-                  // compile again
-                  if let Err(e) = Rof::parse_template(cur_path, &rof_options) {
-                    println!("parse template file '{:?}' error:{}", cur_path, e);
+            EventKind::Modify(modify_kind) => {
+              match modify_kind {
+                ModifyKind::Data(DataChange::Content) => {
+                  // change file data
+                  for cur_path in &event.paths {
+                    if has_cached_template(cur_path) {
+                      println!("Recompile the template file:{:?}", cur_path);
+                      // remove template cache
+                      remove_cached_template(cur_path);
+                      // compile again
+                      if let Err(e) = Rof::parse_template(cur_path, &rof_options) {
+                        println!("parse template file '{:?}' error:{}", cur_path, e);
+                      }
+                    }
                   }
                 }
-              }
+                ModifyKind::Name(RenameMode::From) => {
+                  // remove the cached template
+                  for cur_path in &event.paths {
+                    let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
+                    if remove_cached_template_by(handle) > 0 {
+                      println!("removed the cached template '{:?}'", cur_path);
+                    }
+                  }
+                }
+                _ => {}
+              };
             }
-            EventKind::Remove(_) => {
-              for cur_path in &event.paths {
-                remove_cached_template(cur_path);
-              }
+            EventKind::Remove(remove_kind) => {
+              match remove_kind {
+                RemoveKind::File => {
+                  // remove the files
+                  for cur_path in &event.paths {
+                    remove_cached_template(cur_path);
+                  }
+                }
+                RemoveKind::Folder => {
+                  // remove templates under the folder
+                  for cur_path in &event.paths {
+                    let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
+                    remove_cached_template_by(handle);
+                  }
+                }
+                _ => {}
+              };
             }
             _ => {
               // ignore other kinds of file changes
@@ -176,42 +220,15 @@ impl Rof {
         }
         Err(e) => {}
       })?;
-    // check if has exclude files
-    if !options.exclude.is_empty() {
-      // create exclude patterns
-      let mut exclude = Vec::with_capacity(options.exclude.len());
-      for pat in &options.exclude {
-        let pat = Pattern::new(pat.as_ref())?;
-        exclude.push(pat);
-      }
-      // add watch files, exclude files match the patter in exclude option
-      for cur_path in include_paths {
-        for cur_file in cur_path.into_iter() {
-          let cur_file = cur_file?;
-          let cur_file_relative_path = cur_file.strip_prefix(root_dir)?;
-          let should_exclude = exclude
-            .iter()
-            .any(|pat| pat.matches(&cur_file_relative_path.display().to_string()));
-          if !should_exclude {
-            watcher.watch(&cur_file, RecursiveMode::NonRecursive)?;
-            // pre compile files
-            if precompile {
-              // compile the template file
-              Rof::parse_template(&cur_file, &self.options)?;
-            }
-          }
-        }
-      }
-    } else {
-      // watch all file match the include glob
-      for cur_path in include_paths {
-        for cur_file in cur_path.into_iter() {
-          let cur_file = cur_file?;
-          watcher.watch(&cur_file, RecursiveMode::NonRecursive)?;
-          // pre compile
-          if precompile {
-            // compile the template file
-            Rof::parse_template(&cur_file, &self.options)?;
+    // watch the root dir
+    watcher.watch(root_dir, RecursiveMode::Recursive)?;
+    // judge if need precompile
+    if need_precompile {
+      for matched_paths in glob(&root_dir.join("**/*.*").display().to_string()).into_iter() {
+        for maybe_path in matched_paths {
+          let cur_path = maybe_path?;
+          if !is_exclude_path(&cur_path) {
+            Rof::parse_template(&cur_path, &self.options)?;
           }
         }
       }
@@ -246,11 +263,10 @@ impl Rof {
     code: &'s C,
     options: &RofOptions,
   ) -> GenResult<Template<'s>> {
-    Template::try_from((code.as_ref(), options, false)).map_err(|e| {
+    Template::try_from((code.as_ref(), options, false)).inspect_err(|e| {
       if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
         cur_e.dump(code.as_ref());
       }
-      e
     })
   }
 }
