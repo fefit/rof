@@ -13,6 +13,8 @@ use std::{
 
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use impls::RofDynValue;
+use lazy_static::lazy_static;
+use regex::Regex;
 use serde::Serialize;
 
 use crate::{
@@ -30,9 +32,17 @@ use crate::{
   types::{CodeRange, GenResult},
 };
 
+lazy_static! {
+  static ref QUOTE_REGEX: Regex = Regex::new("\"").unwrap();
+}
+
 pub mod extend;
 pub mod impls;
 pub mod ser;
+
+fn escape_str_json(cur_str: &str) -> String {
+  format!("\"{}\"", QUOTE_REGEX.replace_all(cur_str, "\\\""))
+}
 
 #[derive(Debug, Default, Clone)]
 pub enum Value {
@@ -503,6 +513,76 @@ impl RofValue {
     } else {
       let mut ctx = RofContext::new();
       executor.exec(&mut ctx, &mut output)?
+    };
+    Ok(value)
+  }
+  // to json stringify value
+  pub fn to_stringify_json(&self) -> GenResult<RofValue> {
+    let value = match self.borrow().deref() {
+      Value::Undefined | Value::Function(_) | Value::Extend(_) => RofValue::undefined(),
+      Value::Null => RofValue::from("null"),
+      Value::Bool(_) | Value::Int(_) | Value::Date(_) => RofValue::from(self.to_string()),
+      Value::Float(num) => {
+        if num.is_infinite() || num.is_nan() {
+          RofValue::from("null")
+        } else {
+          RofValue::from(num.to_string())
+        }
+      }
+      Value::String(cur_str) => RofValue::from(escape_str_json(cur_str)),
+      Value::Object(obj) => {
+        let mut output = String::with_capacity(10);
+        let mut is_first = true;
+        output.push('{');
+        for (key, value) in obj {
+          let json_value = value.to_stringify_json()?;
+          match json_value.borrow().deref() {
+            Value::Undefined => continue,
+            Value::String(value_str) => {
+              if !is_first {
+                output.push_str(", ");
+              } else {
+                is_first = false;
+              }
+              output.push_str(&escape_str_json(key));
+              output.push(':');
+              output.push_str(value_str);
+            }
+            _ => unreachable!(
+              "RofValue's to_stringify_json method must return a string or undefined value."
+            ),
+          };
+        }
+        output.push('}');
+        RofValue::from(output)
+      }
+      Value::Array(arr) => {
+        let mut output = String::with_capacity(10);
+        let mut is_first = true;
+        output.push('[');
+        for item in arr {
+          if !is_first {
+            output.push_str(", ");
+          } else {
+            is_first = false;
+          }
+          let json_value = item.to_stringify_json()?;
+          match json_value.borrow().deref() {
+            Value::Undefined => output.push_str("null"),
+            Value::String(value_str) => {
+              output.push_str(value_str);
+            }
+            _ => unreachable!(
+              "RofValue's to_stringify_json method must return a string or undefined value."
+            ),
+          };
+        }
+        output.push(']');
+        RofValue::from(output)
+      }
+      Value::Keyword(kw) => {
+        return Err(RuntimeError::UnexpectedValue(format!("unexpected value {}", kw)).into());
+      }
     };
     Ok(value)
   }

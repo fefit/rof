@@ -651,7 +651,7 @@ fn test_range() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "1,2,3,4,");
-  // date
+  // range
   buf.clear();
   rof.render_code(
     r##"{%range(1,5).toArray().reduce((total, item) => total + item, 0)%}"##,
@@ -659,6 +659,28 @@ fn test_range() -> GenResult<()> {
     &mut buf,
   )?;
   assert_eq!(buf_to_string(&buf), "10");
+  // return
+  Ok(())
+}
+
+#[test]
+fn test_json_stringify() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof.render_code(
+    r##"{%obj = {a: 1, b: undefined, c: null}%}{%json_stringify(obj)%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), r#"{"a":1, "c":null}"#);
+  // json stringify
+  buf.clear();
+  rof.render_code(
+    r##"{%arr = [1, undefined, true, null, 'a"bc']%}{%json_stringify(arr)%}"##,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), r#"[1, null, true, null, "a\"bc"]"#);
   // return
   Ok(())
 }

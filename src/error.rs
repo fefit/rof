@@ -193,6 +193,8 @@ pub enum RuntimeError {
   UndefinedVariable(String, CodeRange),
   #[error("unexpected {0}")]
   UnexpectedThis(String),
+  #[error("")]
+  UnexpectedValue(String),
   #[error("{0:?}")]
   Other(#[from] Error),
 }

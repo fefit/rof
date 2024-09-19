@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::Error;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
+use serde::Serialize;
 use std::str::FromStr;
 use std::{cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
 
@@ -170,7 +171,14 @@ thread_local! {
           }
         };
       }
-      Err(RuntimeError::InvalidArgument(String::from("the 'json_parse' method need at least one argument")).into())
+      Err(RuntimeError::InvalidArgument(String::from("the 'object_parse' method need at least one argument")).into())
+    }));
+    // json stringify
+    fns.insert("json_stringify", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      if let Some(first_arg) = args.first() {
+        return first_arg.to_stringify_json();
+      }
+      Ok(RofValue::undefined())
     }));
     // return fns
     RefCell::new(fns)
