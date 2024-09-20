@@ -676,11 +676,14 @@ fn test_json_stringify() -> GenResult<()> {
   // json stringify
   buf.clear();
   rof.render_code(
-    r##"{%arr = [1, undefined, true, null, 'a"bc']%}{%json_stringify(arr)%}"##,
+    "{%arr = [1, undefined, true, null, 'a\"bc', '\ta\nz\x00']%}{%json_stringify(arr)%}",
     rof_ctx!(),
     &mut buf,
   )?;
-  assert_eq!(buf_to_string(&buf), r#"[1, null, true, null, "a\"bc"]"#);
+  assert_eq!(
+    buf_to_string(&buf),
+    r#"[1, null, true, null, "a\"bc", "\ta\nz\u0000"]"#
+  );
   // return
   Ok(())
 }

@@ -2,7 +2,7 @@ use core::f64;
 use std::{
   borrow::Cow,
   cell::{Ref, RefCell, RefMut},
-  collections::{btree_map, BTreeMap},
+  collections::{btree_map, BTreeMap, HashMap},
   convert::TryFrom,
   fmt::{Debug, Display},
   io::Write,
@@ -14,7 +14,6 @@ use std::{
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use impls::RofDynValue;
 use lazy_static::lazy_static;
-use regex::Regex;
 use serde::Serialize;
 
 use crate::{
@@ -32,16 +31,70 @@ use crate::{
   types::{CodeRange, GenResult},
 };
 
-lazy_static! {
-  static ref QUOTE_REGEX: Regex = Regex::new("\"").unwrap();
-}
-
 pub mod extend;
 pub mod impls;
 pub mod ser;
 
+lazy_static! {
+  static ref JSON_ESCAPE_CHARS: HashMap<u8, Vec<u8>> = HashMap::from([
+    (b'\x00', b"\\u0000".to_vec()),
+    (b'\x01', b"\\u0001".to_vec()),
+    (b'\x02', b"\\u0002".to_vec()),
+    (b'\x03', b"\\u0003".to_vec()),
+    (b'\x04', b"\\u0004".to_vec()),
+    (b'\x05', b"\\u0005".to_vec()),
+    (b'\x06', b"\\u0006".to_vec()),
+    (b'\x07', b"\\u0007".to_vec()),
+    (b'\x08', b"\\b".to_vec()), // backspace
+    (b'\x09', b"\\t".to_vec()), // horizontal tab
+    (b'\x0a', b"\\n".to_vec()), // new line
+    (b'\x0b', b"\\u000b".to_vec()),
+    (b'\x0c', b"\\f".to_vec()), // form feed
+    (b'\x0d', b"\\r".to_vec()), // carriage return
+    (b'\x0e', b"\\u000e".to_vec()),
+    (b'\x0f', b"\\u000f".to_vec()),
+    (b'\x10', b"\\u0010".to_vec()),
+    (b'\x11', b"\\u0011".to_vec()),
+    (b'\x12', b"\\u0012".to_vec()),
+    (b'\x13', b"\\u0013".to_vec()),
+    (b'\x14', b"\\u0014".to_vec()),
+    (b'\x15', b"\\u0015".to_vec()),
+    (b'\x16', b"\\u0016".to_vec()),
+    (b'\x17', b"\\u0017".to_vec()),
+    (b'\x18', b"\\u0018".to_vec()),
+    (b'\x19', b"\\u0019".to_vec()),
+    (b'\x1a', b"\\u001a".to_vec()),
+    (b'\x1b', b"\\u001b".to_vec()),
+    (b'\x1c', b"\\u001c".to_vec()),
+    (b'\x1d', b"\\u001d".to_vec()),
+    (b'\x1e', b"\\u001e".to_vec()),
+    (b'\x1f', b"\\u001f".to_vec()),
+    (b'"', b"\\\"".to_vec()), // double quote
+    (b'/', b"\\/".to_vec()), // slash
+    (b'\\', b"\\\\".to_vec()), // back slash
+  ]);
+}
+
 fn escape_str_json(cur_str: &str) -> String {
-  format!("\"{}\"", QUOTE_REGEX.replace_all(cur_str, "\\\""))
+  let bytes = cur_str.as_bytes();
+  let mut start_idx = 0;
+  let mut last_bytes = vec![];
+  for (idx, cur_byte) in bytes.iter().enumerate() {
+    if let Some(escape_bytes) = JSON_ESCAPE_CHARS.get(cur_byte) {
+      if idx != start_idx {
+        last_bytes.extend_from_slice(&bytes[start_idx..idx]);
+      }
+      last_bytes.extend_from_slice(escape_bytes);
+      start_idx = idx + 1;
+    }
+  }
+  if start_idx == 0 {
+    return format!(r#""{}""#, cur_str);
+  }
+  if start_idx != bytes.len() {
+    last_bytes.extend_from_slice(&bytes[start_idx..]);
+  }
+  format!(r#""{}""#, std::str::from_utf8(&last_bytes).unwrap())
 }
 
 #[derive(Debug, Default, Clone)]
