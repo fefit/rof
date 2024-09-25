@@ -18,7 +18,12 @@ use node::{
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
 use std::{
-  borrow::Cow, collections::HashMap, convert::TryFrom, io::Write, path::PathBuf, sync::Mutex,
+  borrow::Cow,
+  collections::HashMap,
+  convert::TryFrom,
+  io::Write,
+  path::{Path, PathBuf},
+  sync::Mutex,
 };
 
 lazy_static! {
@@ -140,6 +145,7 @@ impl IncludeChains {
 pub struct Template<'s> {
   pub blocks: Vec<Block<'s>>,
   pub(crate) block_chains: Vec<Block<'s>>,
+  pub(crate) file_path: Option<PathBuf>,
 }
 
 impl<'s> Template<'s> {
@@ -153,6 +159,7 @@ impl<'s> Template<'s> {
     Template {
       blocks,
       block_chains: vec![],
+      file_path: self.file_path,
     }
   }
   // render to vector bytes
@@ -177,8 +184,8 @@ impl<'s> Template<'s> {
               source: RuntimeError::Other(err),
             }
           };
-          // dump the error message
-          last_err.dump(code.as_ref());
+          // report the error message
+          last_err.report(code.as_ref(), self.file_path.as_deref());
           return Err(last_err.into());
         }
       }
@@ -266,7 +273,7 @@ impl<'s> Template<'s> {
         return Ok(());
       }
     }
-    Err(TemplateError::UnexpectedConditionBlock(elif_block.r#type, elif_block.location).into())
+    Err(TemplateError::UnexpectedIfStatementFeature(elif_block.r#type, elif_block.location).into())
   }
   // for block
   pub(crate) fn set_for_block(&mut self, for_block: ForInBlock<'s>) -> GenResult<()> {
@@ -291,12 +298,15 @@ impl<'s> Template<'s> {
   }
 }
 
-impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
+impl<'s> TryFrom<(&'s [u8], &RofOptions, bool, Option<&Path>)> for Template<'s> {
   type Error = Error;
   fn try_from(
-    (code, options, use_expr): (&'s [u8], &RofOptions, bool),
+    (code, options, use_expr, maybe_file_path): (&'s [u8], &RofOptions, bool, Option<&Path>),
   ) -> Result<Self, Self::Error> {
-    let mut template = Template::default();
+    let mut template = Template {
+      file_path: maybe_file_path.map(|file_path| file_path.to_path_buf()),
+      ..Default::default()
+    };
     let ld = options.left_delimiter.as_bytes();
     let rd = options.right_delimiter.as_bytes();
     let ld_len = ld.len();
@@ -348,9 +358,9 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool)> for Template<'s> {
             continue;
           } else {
             return Err(
-              TemplateError::UnexpectedCommentBlock(
-                options.left_delimiter.clone(),
-                (start_index + ld_idx, start_index + search_idx),
+              TemplateError::UnclosedCommentBlock(
+                options.left_delimiter.clone() + "*",
+                (start_index + ld_idx, start_index + search_idx + 1),
               )
               .into(),
             );

@@ -1,4 +1,8 @@
-use std::{borrow::Cow, fmt::Debug, ops::Add};
+use std::{
+  borrow::Cow,
+  fmt::Debug,
+  ops::{Add, Range},
+};
 
 use anyhow::Result as AnyhowResult;
 pub type Byte = u8;
@@ -10,6 +14,9 @@ pub type GenResult<T> = AnyhowResult<T>;
 
 pub type CodeRange = (usize, usize);
 
+pub fn into_range(code_range: &CodeRange) -> Range<usize> {
+  code_range.0..code_range.1
+}
 #[derive(Clone)]
 pub struct CodeRegion(pub usize, pub usize);
 

@@ -1,11 +1,19 @@
-use std::fmt::Display;
+use std::{fmt::Display, path::Path};
 
 use crate::{
   tmpl::node::{EndBlock, IfElseType, LoopKeyword},
-  types::{Byte, CodeRange},
-  utils::get_code_line_col,
+  types::{into_range, Byte, CodeRange},
 };
 use anyhow::Error;
+use codespan_reporting::{
+  diagnostic::{Diagnostic, Label},
+  files::SimpleFile,
+  term::{
+    self,
+    termcolor::{ColorChoice, StandardStream},
+    Config as TermConfig,
+  },
+};
 use serde::ser::Error as SerdeSerError;
 use thiserror::Error;
 
@@ -57,18 +65,18 @@ impl SerdeSerError for ValueSerializeError {
 
 #[derive(Debug, Error)]
 pub enum TemplateError {
-  #[error("{1:?} unpaird left delimiter '{0}'")]
+  #[error("{1:?} unexpected left delimiter '{0}'")]
   UnexpectedLeftDelimiter(String, CodeRange),
-  #[error("{1:?} unexpected comment block '{0}'")]
-  UnexpectedCommentBlock(String, CodeRange),
+  #[error("{1:?} unclosed comment block '{0}'")]
+  UnclosedCommentBlock(String, CodeRange),
   #[error("{1:?} unkown end block '{0}'")]
   UnkownEndBlock(String, CodeRange),
   #[error("{0:?} empty expression")]
   EmptyBlock(CodeRange),
   #[error("{1:?} unexpected loop keyword '{0}'")]
   UnexpectedLoopKeyword(LoopKeyword, CodeRange),
-  #[error("{1:?} unexpected '{0}' block")]
-  UnexpectedConditionBlock(IfElseType, CodeRange),
+  #[error("{1:?} unexpected if statement feature '{0}' ")]
+  UnexpectedIfStatementFeature(IfElseType, CodeRange),
   #[error("unexpected end block {0:?}")]
   UnexpectedEndBlock(EndBlock),
   #[error("unmatched raw block {0:?}")]
@@ -86,82 +94,74 @@ pub enum TemplateError {
 }
 
 impl TemplateError {
-  pub fn dump(&self, code: &[Byte]) {
-    match self {
-      TemplateError::UnexpectedLeftDelimiter(ld, location) => {
-        println!(
-          "{:?} unexpected left delimiter '{}'",
-          get_code_line_col(code, location.0),
-          ld
-        );
-      }
-      TemplateError::UnexpectedCommentBlock(ld, location) => {
-        println!(
-          "{:?} unexpected comment block '{}*'",
-          get_code_line_col(code, location.0),
-          ld
-        );
-      }
+  pub fn report(&self, code: &[Byte], maybe_file_path: Option<&Path>) {
+    let mut is_runtime = false;
+    let (message, code_range) = match self {
+      TemplateError::UnexpectedLeftDelimiter(ld, location) => (
+        format!("unexpected left delimiter '{}'", ld),
+        into_range(location),
+      ),
+      TemplateError::UnclosedCommentBlock(start_tag, location) => (
+        format!("unclosed comment block '{}'", start_tag),
+        into_range(location),
+      ),
       TemplateError::EmptyBlock(location) => {
-        println!(
-          "{:?}-{:?} unexpected empty block",
-          get_code_line_col(code, location.0),
-          get_code_line_col(code, location.1)
-        );
+        (String::from("unexpected empty block"), into_range(location))
       }
       TemplateError::UnmatchedRawBlock(location) => {
-        println!(
-          "{:?}-{:?} unmatched raw block",
-          get_code_line_col(code, location.0),
-          get_code_line_col(code, location.1)
-        );
+        (String::from("unmatched raw block"), into_range(location))
       }
-      TemplateError::UnexpectedEndBlock(end_block) => {
-        println!(
-          "{:?} unexpected end block '/{}'",
-          get_code_line_col(code, end_block.location.0),
-          end_block.r#type
-        );
-      }
-      TemplateError::UnkownEndBlock(block_code, location) => {
-        println!(
-          "{:?} unexpected end block '{}'",
-          get_code_line_col(code, location.0),
-          block_code
-        );
-      }
-      TemplateError::UnexpectedLoopKeyword(keyword, location) => {
-        println!(
-          "{:?} unexpected keyword '{}', it only allowed appear in a 'for .. in ..' block",
-          get_code_line_col(code, location.0),
+      TemplateError::UnexpectedEndBlock(end_block) => (
+        format!("unexpected end block '/{}'", end_block.r#type),
+        into_range(&end_block.location),
+      ),
+      TemplateError::UnkownEndBlock(block_code, location) => (
+        format!("unkown end block '{}'", block_code),
+        into_range(location),
+      ),
+      TemplateError::UnexpectedLoopKeyword(keyword, location) => (
+        format!(
+          "unexpected keyword '{}', it only allowed appear in a 'for(.. in ..)' block",
           keyword
-        );
-      }
-      TemplateError::UnexpectedConditionBlock(ifelse_type, location) => {
-        println!(
-          "{:?} unexpected condition feature '{}'",
-          get_code_line_col(code, location.0),
-          ifelse_type
-        );
-      }
+        ),
+        into_range(location),
+      ),
+      TemplateError::UnexpectedIfStatementFeature(ifelse_type, location) => (
+        format!("unexpected if statement feature '{}'", ifelse_type),
+        into_range(location),
+      ),
       TemplateError::Expression { location, source } => {
         let (expr_start_idx, info) = source.get_info();
-        println!(
-          "{:?} syntax error: {}",
-          get_code_line_col(code, location.0 + expr_start_idx),
-          info
-        );
+        (
+          format!("syntax error: {}", info),
+          location.0 + expr_start_idx..location.1 + expr_start_idx,
+        )
       }
       TemplateError::Runtime { location, source } => {
-        let (start_idx, end_idx) = *location;
-        println!(
-          "{:?} runtime error: {:?} when execute the code '{}'",
-          get_code_line_col(code, start_idx),
-          source,
-          std::str::from_utf8(&code[start_idx..end_idx]).unwrap()
-        );
+        is_runtime = true;
+        (
+          format!("runtime error: {:?}", source,),
+          into_range(location),
+        )
       }
     };
+    let cur_file = SimpleFile::new(
+      maybe_file_path
+        .map(|file_path| file_path.to_str().unwrap())
+        .unwrap_or("code"),
+      std::str::from_utf8(code).unwrap(),
+    );
+    let diagnostic = Diagnostic::error()
+      .with_message(if is_runtime {
+        "render template resulted in a runtime error"
+      } else {
+        "parsing template resulted in a parsing error"
+      })
+      .with_labels(vec![Label::primary((), code_range)])
+      .with_notes(vec![message]);
+    let writer = StandardStream::stderr(ColorChoice::Always);
+    let config = TermConfig::default();
+    let _ = term::emit(&mut writer.lock(), &config, &cur_file, &diagnostic);
   }
 }
 
@@ -195,6 +195,8 @@ pub enum RuntimeError {
   UnexpectedThis(String),
   #[error("")]
   UnexpectedValue(String),
+  #[error("")]
+  OpenTemplateFail(String),
   #[error("{0:?}")]
   Other(#[from] Error),
 }

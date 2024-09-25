@@ -10,12 +10,14 @@ use std::{
 };
 
 use context::RofContext;
-use error::TemplateError;
+use error::{RuntimeError, TemplateError};
 use func::{
   array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, global::ROF_GLOBAL_FUNCS,
   string::STRING_PROTO_FUNCS, FuncType,
 };
+#[cfg(feature = "dev")]
 use glob::{glob, Pattern};
+#[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
   EventKind, RecursiveMode, Watcher,
@@ -66,6 +68,7 @@ pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize
   })
 }
 
+#[cfg(feature = "dev")]
 #[derive(Debug, Default)]
 pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
   pub precompile: bool,
@@ -131,10 +134,12 @@ impl Rof {
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
-    let template = Rof::parse_code(code, &self.options)?;
+    let template = Rof::parse_code(code, &self.options, None)?;
     template.render(&mut ctx, buffer, code)
   }
 
+  /// watch the template file's changing and compile
+  #[cfg(feature = "dev")]
   pub fn watch<'a, S: Deref<Target = &'a str>>(
     &self,
     options: &WatchOptions<'a, S>,
@@ -244,14 +249,19 @@ impl Rof {
     // read the template file
     // cache the template
     let mut code = vec![];
-    let mut file = File::open(abs_tmpl_file)?;
+    let mut file = File::open(abs_tmpl_file).map_err(|e| {
+      RuntimeError::OpenTemplateFail(format!(
+        "can't open template file '{:?}':{}",
+        abs_tmpl_file, e
+      ))
+    })?;
     file.read_to_end(&mut code)?;
     if let Some(template) = get_cached_template(abs_tmpl_file) {
       // template from cache
       Ok((template, code))
     } else {
       // generate the template
-      let template = Rof::parse_code(&code, options)?;
+      let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       set_cached_template(abs_tmpl_file.clone(), template);
@@ -262,10 +272,11 @@ impl Rof {
   pub(crate) fn parse_code<'s, C: AsRef<[Byte]> + ?Sized>(
     code: &'s C,
     options: &RofOptions,
+    maybe_file_path: Option<&Path>,
   ) -> GenResult<Template<'s>> {
-    Template::try_from((code.as_ref(), options, false)).inspect_err(|e| {
+    Template::try_from((code.as_ref(), options, false, maybe_file_path)).inspect_err(|e| {
       if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
-        cur_e.dump(code.as_ref());
+        cur_e.report(code.as_ref(), maybe_file_path);
       }
     })
   }
