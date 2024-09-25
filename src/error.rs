@@ -139,9 +139,11 @@ impl TemplateError {
       }
       TemplateError::Runtime { location, source } => {
         is_runtime = true;
+        let (rt_location, msg) = source.get_info();
+
         (
-          format!("runtime error: {:?}", source,),
-          into_range(location),
+          format!("runtime error: {}", msg),
+          location.0 + rt_location.0..location.0 + rt_location.1,
         )
       }
     };
@@ -185,10 +187,10 @@ pub enum RuntimeError {
   InvalidRegExpContext,
   #[error("invalid parameter '{0}'")]
   InvalidArgument(String),
-  #[error("get property of {0}")]
-  GetPropertyNullish(String, CodeRange),
-  #[error("set property of {0}")]
-  SetPropertyNullish(String, CodeRange),
+  #[error("get property of {1}")]
+  GetPropertyNullish(CodeRange, String),
+  #[error("set property of {1}")]
+  SetPropertyNullish(CodeRange, String),
   #[error("undefined variable {0}")]
   UndefinedVariable(String, CodeRange),
   #[error("unexpected {0}")]
@@ -199,4 +201,22 @@ pub enum RuntimeError {
   OpenTemplateFail(String),
   #[error("{0:?}")]
   Other(#[from] Error),
+}
+
+impl RuntimeError {
+  pub(crate) fn get_info(&self) -> (&CodeRange, String) {
+    match self {
+      Self::CircleInclude(location, chains) => (
+        location,
+        format!("cause a circular include:{}", chains.join("->")),
+      ),
+      Self::GetPropertyNullish(location, field_type) => {
+        (location, format!("get property of {}", field_type))
+      }
+      Self::SetPropertyNullish(location, field_type) => {
+        (location, format!("set property of {}", field_type))
+      }
+      _ => (&(0, 0), String::from("")),
+    }
+  }
 }

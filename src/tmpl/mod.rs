@@ -258,20 +258,18 @@ impl<'s> Template<'s> {
   }
   // elseif/else block
   pub(crate) fn set_elif_block(&mut self, elif_block: IfElseBlock<'s>) -> GenResult<()> {
-    if let Some(last_block) = self.block_chains.last_mut() {
-      if let Block::IfElseBlock(IfElseBlock {
-        r#type: IfElseType::If | IfElseType::Elseif,
-        ref mut is_end,
-        ..
-      }) = last_block
-      {
-        // end the prev if/ifelse
-        *is_end = true;
-        // add the block the chain
-        self.block_chains.push(Block::from(elif_block));
-        // return
-        return Ok(());
-      }
+    if let Some(Block::IfElseBlock(IfElseBlock {
+      r#type: IfElseType::If | IfElseType::Elseif,
+      ref mut is_end,
+      ..
+    })) = self.block_chains.last_mut()
+    {
+      // end the prev if/ifelse
+      *is_end = true;
+      // add the block the chain
+      self.block_chains.push(Block::from(elif_block));
+      // return
+      return Ok(());
     }
     Err(TemplateError::UnexpectedIfStatementFeature(elif_block.r#type, elif_block.location).into())
   }

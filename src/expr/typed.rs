@@ -508,7 +508,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   // null/undefined
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::SetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                      RuntimeError::SetPropertyNullish(obj_executor.get_pos(), obj.to_string())
                         .into(),
                     );
                   }
@@ -523,7 +523,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 } else {
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::GetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                      RuntimeError::GetPropertyNullish(obj_executor.get_pos(), obj.to_string())
                         .into(),
                     );
                   }
@@ -576,7 +576,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   // null/undefined
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::SetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                      RuntimeError::SetPropertyNullish(obj_executor.get_pos(), obj.to_string())
                         .into(),
                     );
                   }
@@ -591,7 +591,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 } else {
                   if obj.is_nullish() {
                     return Err(
-                      RuntimeError::GetPropertyNullish(obj.to_string(), obj_executor.get_pos())
+                      RuntimeError::GetPropertyNullish(obj_executor.get_pos(), obj.to_string())
                         .into(),
                     );
                   }
