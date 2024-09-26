@@ -250,12 +250,17 @@ impl Rof {
     // cache the template
     let mut code = vec![];
     let mut file = File::open(abs_tmpl_file).map_err(|e| {
-      RuntimeError::OpenTemplateFail(format!(
-        "can't open template file '{:?}':{}",
-        abs_tmpl_file, e
-      ))
+      RuntimeError::OpenTemplateFail(
+        (0, 0),
+        format!("can't open template file {:?}:{}", abs_tmpl_file, e),
+      )
     })?;
-    file.read_to_end(&mut code)?;
+    file.read_to_end(&mut code).map(|e| {
+      RuntimeError::OpenTemplateFail(
+        (0, 0),
+        format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
+      )
+    })?;
     if let Some(template) = get_cached_template(abs_tmpl_file) {
       // template from cache
       Ok((template, code))

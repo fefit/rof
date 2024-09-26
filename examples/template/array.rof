@@ -1,2 +1,1 @@
 chunk:{%arr = [1,2,3,4,5]%}{%for(chunk in arr.chunk(2))%}{%chunk.join('')%},{%/for%}
-{%undefined.abc = 1%}

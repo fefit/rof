@@ -471,6 +471,7 @@ fn test_array_methods() -> GenResult<()> {
     r##"
     {%arr = [1, 2, 3, 5, 8, 13]%}
     length:{%arr.length%}.
+    length1:{%[].length%}.
     join:{%arr.join('@@')%}.
     includes:{%arr.includes(8)%}.
     concat:{%arr.concat([21, 34]).join(',')%}.
@@ -499,6 +500,7 @@ fn test_array_methods() -> GenResult<()> {
   )?;
   let result = buf_to_string(&buf);
   assert!(result.contains("length:6."));
+  assert!(result.contains("length1:0."));
   assert!(result.contains("join:1@@2@@3@@5@@8@@13."));
   assert!(result.contains("includes:true."));
   assert!(result.contains("concat:1,2,3,5,8,13,21,34."));
@@ -579,6 +581,7 @@ fn test_global_methods() -> GenResult<()> {
     typeof6:{%typeof(null)%}.
     typeof7:{%typeof(undefined)%}.
     typeof8:{%typeof([1,2])%}.
+    typeof8.1:{%typeof([])%}.
     typeof9:{%typeof({a:1})%}.
     typeof10:{%typeof(date())%}.
     typeof11:{%typeof(re("[a-z]"))%}.
@@ -597,6 +600,7 @@ fn test_global_methods() -> GenResult<()> {
   assert!(result.contains("typeof6:null."));
   assert!(result.contains("typeof7:undefined."));
   assert!(result.contains("typeof8:array."));
+  assert!(result.contains("typeof8.1:array."));
   assert!(result.contains("typeof9:object."));
   assert!(result.contains("typeof10:date."));
   assert!(result.contains("typeof11:regexp."));

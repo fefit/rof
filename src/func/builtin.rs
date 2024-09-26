@@ -1,3 +1,5 @@
+use anyhow::Error;
+
 use crate::{
   context::RofContext,
   error::RuntimeError,
@@ -41,12 +43,13 @@ thread_local! {
     }));
     // include
     fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
+      let location = *ctx.get_position();
       if args.is_empty() {
-        return Err(RuntimeError::InvalidIncludePath((0, 0), String::from("the include function must provide a path parameter")).into());
+        return Err(RuntimeError::InvalidIncludePath(location, String::from("the include function must provide a path parameter")).into());
       }
       let first_arg = args.remove(0);
-      let location = first_arg.location;
       let is_assign = ctx.get_assign();
+      let location = first_arg.location;
       return match first_arg.borrow().deref(){
         Value::String(file_path) => {
           // get info from context
@@ -58,7 +61,12 @@ thread_local! {
           // check include chains
           set_include_chain(&parent_tmpl_file, &cur_tmpl_file, &location)?;
           // parse the include template file
-          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, &rof_options)?;
+          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, &rof_options).map_err(|mut e: Error| -> Error {
+            if let Some(RuntimeError::OpenTemplateFail(code_range, _)) = e.downcast_mut::<RuntimeError>() {
+              *code_range = location;
+            }
+            e
+          })?;
           // set the include template file's context
           let mut cur_context = RofContext::new();
           if !args.is_empty(){
@@ -68,7 +76,7 @@ thread_local! {
           cur_context.set_rof_options(rof_options);
           cur_context.set_template_path(cur_tmpl_file);
           // check if assign
-          if is_assign{
+          if is_assign {
             let mut cur_output = vec![];
             // render the include template
             cur_template.render(&mut cur_context, &mut cur_output, &code)?;

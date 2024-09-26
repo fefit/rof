@@ -10,7 +10,7 @@ use std::{
 use dyn_clone::{clone_trait_object, DynClone};
 use serde::Serialize;
 
-use crate::utils::str_to_number_value;
+use crate::{context::RofContext, utils::str_to_number_value};
 
 use super::{RofValue, Value};
 
@@ -31,7 +31,7 @@ impl<T: Into<Value>> From<T> for RofValue {
 
 pub trait RofDynValue: ToString + ToNumber + Iterable + TypeOf + Debug + DynClone {
   fn as_any(&self) -> &dyn Any;
-  fn get(&self, key: &RofValue) -> Option<RofValue>;
+  fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue>;
 }
 
 clone_trait_object!(RofDynValue);

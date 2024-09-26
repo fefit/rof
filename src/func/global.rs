@@ -2,15 +2,15 @@ use crate::{
   error::RuntimeError,
   types::GenResult,
   value::{
-    extend::ForRange, extend::RegExp, extract_this_object, impls::RofDynValue, impls::TypeOf,
+    extend::ForRange, extend::RegExp, extract_object_param, impls::RofDynValue, impls::TypeOf,
     FuncHandle, RofValue, Value,
   },
 };
 use anyhow::Error;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
-use serde::Serialize;
-use std::str::FromStr;
-use std::{cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc};
+use std::{
+  cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc, str::FromStr,
+};
 
 thread_local! {
   pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
@@ -23,14 +23,17 @@ thread_local! {
       Ok(RofValue::from("undefined"))
     }));
     // global 're' method: creating a Regex instance
-    fns.insert("re", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
-      if let Some(first_arg) = args.first(){
+    fns.insert("re", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+      let (location, reason) = if let Some(first_arg) = args.first() {
         if let Value::String(rule) = first_arg.borrow().deref(){
           let re = RegExp::try_from(rule.as_str())?;
           return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
         }
-      }
-      Err(RuntimeError::InvalidRegExpContext.into())
+        (first_arg.location, format!("expected a regexp context string, but go {}", first_arg))
+      } else {
+        (*ctx.get_position(), String::from("the 're' function need a regexp context string parameter"))
+      };
+      Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // global 'range' method: creating a for range loop
     fns.insert("range", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
@@ -70,14 +73,14 @@ thread_local! {
     // global 'date' method: creating a DateTime instance
     fns.insert("date", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
-        let maybe_format = if let Some(second_arg) = args.get(1){
+        let (maybe_format, maybe_second_location) = if let Some(second_arg) = args.get(1){
           if let Value::String(format) = second_arg.borrow().deref(){
-            Some(format.to_string())
+            (Some(format.to_string()), Some(second_arg.location))
           } else {
-            return Err(RuntimeError::InvalidArgument("'date' method's second argument should be a timezon or a format string".to_string()).into());
+            return Err(RuntimeError::InvalidArgument(second_arg.location, "'date' method's second argument should be a timezon or a format string".to_string()).into());
           }
         } else {
-          None
+          (None, None)
         };
         return match first_arg.borrow().deref() {
           Value::Int(timestamp) => {
@@ -85,17 +88,17 @@ thread_local! {
               if format == "local"{
                 // the default value
               } else if format == "utc"{
-                let dt = DateTime::from_timestamp_millis(*timestamp).ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;
+                let dt = DateTime::from_timestamp_millis(*timestamp).ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
                 return Ok(RofValue::from(dt));
               } else {
                 let fixed_offset = FixedOffset::from_str(&format).map_err(|e|{
-                  RuntimeError::InvalidArgument(format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
+                  RuntimeError::InvalidArgument(maybe_second_location.unwrap(), format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
                 })?;
-                let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;
+                let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
                 return Ok(RofValue::from(fixed_dt));
               }
             }
-            let local_dt = Local.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(format!("invalid timestamp {}", timestamp))))?;
+            let local_dt = Local.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
             Ok(RofValue::from(local_dt))
           },
           Value::String(dt_str) => {
@@ -110,40 +113,40 @@ thread_local! {
               }
             };
             result.map(RofValue::from).map_err(|e|{
-              RuntimeError::InvalidArgument(format!("invalid argument {:?}", e)).into()
+              RuntimeError::InvalidArgument(first_arg.location, format!("invalid argument {:?}", e)).into()
             })
           },
           _ => {
-            return Err(RuntimeError::InvalidArgument(format!("invalid date argument '{:?}'", first_arg)).into())
+            return Err(RuntimeError::InvalidArgument(first_arg.location, format!("invalid date argument '{:?}'", first_arg)).into())
           }
         };
       };
       Ok(RofValue::from(Local::now()))
     }));
     // object keys
-    fns.insert("object_keys", Rc::new(|_,mut args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
-      if !args.is_empty(){
-        let this = Some(args.remove(0));
-        let obj = extract_this_object(&this)?;
+    fns.insert("object_keys", Rc::new(|_,mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+      if !args.is_empty() {
+        let param = args.remove(0);
+        let obj = extract_object_param(&param)?;
         let keys = obj.keys().map(|key|RofValue::from(String::from(key))).collect::<Vec<RofValue>>();
         Ok(RofValue::from(keys))
       } else {
-        Err(RuntimeError::InvalidArgument(String::from("the 'object_keys' method need an object argument", )).into())
+        Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_keys' method need an object argument", )).into())
       }
     }));
     // object values
-    fns.insert("object_values", Rc::new(|_, mut args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
-      if !args.is_empty(){
-        let this = Some(args.remove(0));
-        let obj = extract_this_object(&this)?;
+    fns.insert("object_values", Rc::new(|_, mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+      if !args.is_empty() {
+        let param = args.remove(0);
+        let obj = extract_object_param(&param)?;
         let values = obj.values().cloned().collect::<Vec<RofValue>>();
         Ok(RofValue::from(values))
       } else {
-        Err(RuntimeError::InvalidArgument(String::from("the 'object_values' method need an object argument")).into())
+        Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_values' method need an object argument")).into())
       }
     }));
     // object parse
-    fns.insert("object_parse", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("object_parse", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         let second_arg = args.get(1);
         return match first_arg.borrow().deref(){
@@ -154,7 +157,7 @@ thread_local! {
                 if let Some(alt_value) = second_arg{
                   Ok(alt_value.clone())
                 } else {
-                  Err(RuntimeError::InvalidArgument(format!("invalid json data({:?}): {}", e, code)).into())
+                  Err(RuntimeError::InvalidArgument(first_arg.location, format!("invalid json data({:?}): {}", e, code)).into())
                 }
               }
             }
@@ -163,7 +166,7 @@ thread_local! {
             if let Some(alt_value) = second_arg{
               Ok(alt_value.clone())
             } else {
-              Err(RuntimeError::InvalidArgument(String::from("invalid json data: undefined")).into())
+              Err(RuntimeError::InvalidArgument(first_arg.location, String::from("invalid json data: undefined")).into())
             }
           }
           _ => {
@@ -171,7 +174,7 @@ thread_local! {
           }
         };
       }
-      Err(RuntimeError::InvalidArgument(String::from("the 'object_parse' method need at least one argument")).into())
+      Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_parse' method need at least one argument")).into())
     }));
     // json stringify
     fns.insert("json_stringify", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {

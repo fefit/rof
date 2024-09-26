@@ -16,245 +16,256 @@ thread_local! {
     fns.insert(
       "map",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'map' method needs a function parameter".to_string()).into());
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              let mut new_arr = Vec::with_capacity(arr.len());
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                new_arr.push(fn_handle.exec(args, ctx, output)?);
+              }
+              Ok(RofValue::from(new_arr))
+            }
+            _ => {
+              Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'map' method needs a function parameter, but got {}", first_arg)).into())
+            }
+          };
         }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          let mut new_arr = Vec::with_capacity(arr.len());
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            new_arr.push(fn_handle.exec(args, ctx, output)?);
-          }
-          Ok(RofValue::from(new_arr))
-        } else {
-          Err(RuntimeError::InvalidArgument("the 'map' method needs a function parameter".to_string()).into())
-        }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'map' method needs a function parameter".to_string()).into())
       }),
     );
     // reduce method
     fns.insert(
       "reduce",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'reduce' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          let mut init_value = if let Some(init_value) = args.get(1){
-            init_value.clone()
-          } else {
-            RofValue::undefined()
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              let mut init_value = if let Some(init_value) = args.get(1){
+                init_value.clone()
+              } else {
+                RofValue::undefined()
+              };
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  init_value,
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                init_value = fn_handle.exec(args, ctx, output)?;
+              }
+              Ok(init_value)
+            }
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'reduce' method needs a function parameter, but got {}", first_arg)).into())
           };
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              init_value,
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            init_value = fn_handle.exec(args, ctx, output)?;
-          }
-          Ok(init_value)
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'reduce' method needs a function parameter".to_string()).into())
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'reduce' method needs a function parameter".to_string()).into())
       }),
     );
     // filter method
     fns.insert(
       "filter",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'filter' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          let mut new_arr = Vec::with_capacity(arr.len());
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              new_arr.push(value.clone());
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              let mut new_arr = Vec::with_capacity(arr.len());
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  new_arr.push(value.clone());
+                }
+              }
+              Ok(RofValue::from(new_arr))
             }
-          }
-          Ok(RofValue::from(new_arr))
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'filter' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'filter' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'filter' method needs a function parameter".to_string()).into())
       }),
     );
     // find method
     fns.insert(
       "find",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'find' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              return Ok(value.clone());
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  return Ok(value.clone());
+                }
+              }
+              Ok(RofValue::undefined())
             }
-          }
-          Ok(RofValue::undefined())
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'find' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'find' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'find' method needs a function parameter".to_string()).into())
       }),
     );
     // findLast method
     fns.insert(
       "findLast",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'findLast' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          let last_index = arr.len() - 1;
-          for (index, value) in arr.iter().rev().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(last_index - index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              return Ok(value.clone());
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              let last_index = arr.len() - 1;
+              for (index, value) in arr.iter().rev().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(last_index - index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  return Ok(value.clone());
+                }
+              }
+              Ok(RofValue::undefined())
             }
-          }
-          Ok(RofValue::undefined())
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'findLast' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findLast' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findLast' method needs a function parameter".to_string()).into())
       }),
     );
     // findIndex method
     fns.insert(
       "findIndex",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'findIndex' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              return Ok(RofValue::from(index));
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  return Ok(RofValue::from(index));
+                }
+              }
+              Ok(RofValue::from(-1))
             }
-          }
-          Ok(RofValue::from(-1))
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'findIndex' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findIndex' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findIndex' method needs a function parameter".to_string()).into())
       }),
     );
     // findLastIndex method
     fns.insert(
       "findLastIndex",
       Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'findLastIndex' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          let last_index = arr.len() - 1;
-          for (index, value) in arr.iter().rev().enumerate(){
-            let actual_index = last_index - index;
-            let args = vec![
-              value.clone(),
-              RofValue::from(actual_index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              return Ok(RofValue::from(actual_index));
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              let last_index = arr.len() - 1;
+              for (index, value) in arr.iter().rev().enumerate(){
+                let actual_index = last_index - index;
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(actual_index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  return Ok(RofValue::from(actual_index));
+                }
+              }
+              Ok(RofValue::from(-1))
             }
-          }
-          Ok(RofValue::from(-1))
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'findLastIndex' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findLastIndex' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findLastIndex' method needs a function parameter".to_string()).into())
       }),
     );
     // every method
     fns.insert(
       "every",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'every' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_false(){
-              return Ok(RofValue::from(false));
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_false(){
+                  return Ok(RofValue::from(false));
+                }
+              }
+              Ok(RofValue::from(true))
             }
-          }
-          Ok(RofValue::from(true))
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'every' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'every' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'every' method needs a function parameter".to_string()).into())
       }),
     );
     // some method
     fns.insert(
       "some",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
-        if args.is_empty() {
-          return Err(RuntimeError::InvalidArgument("the 'some' method needs a function parameter".to_string()).into());
-        }
-        if let Value::Function(fn_handle) = args[0].borrow().deref(){
-          let arr = extract_this_array(this)?;
-          for (index, value) in arr.iter().enumerate(){
-            let args = vec![
-              value.clone(),
-              RofValue::from(index),
-              RofValue::from(arr.clone())
-            ];
-            let ret = fn_handle.exec(args, ctx, output)?;
-            if ret.is_true(){
-              return Ok(RofValue::from(true));
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+        let arr = extract_this_array(this)?;
+        if let Some(first_arg) = args.first(){
+          return match first_arg.borrow().deref(){
+            Value::Function(fn_handle) => {
+              for (index, value) in arr.iter().enumerate(){
+                let args = vec![
+                  value.clone(),
+                  RofValue::from(index),
+                  RofValue::from(arr.clone())
+                ];
+                let ret = fn_handle.exec(args, ctx, output)?;
+                if ret.is_true(){
+                  return Ok(RofValue::from(true));
+                }
+              }
+              Ok(RofValue::from(false))
             }
-          }
-          Ok(RofValue::from(false))
-        }  else {
-          Err(RuntimeError::InvalidArgument("the 'some' method needs a function parameter".to_string()).into())
+            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'some' method needs a function parameter, but got {}", first_arg)).into())
+          };
         }
+        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'some' method needs a function parameter".to_string()).into())
       }),
     );
     // join method
     fns.insert(
       "join",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let ret = if total == 0{
@@ -286,7 +297,7 @@ thread_local! {
     // slice method
     fns.insert(
       "slice",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let args_count = args.len();
@@ -309,7 +320,7 @@ thread_local! {
     // chunk method
     fns.insert(
       "chunk",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue>  {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           if let &Value::Int(count) = first_arg.borrow().deref(){

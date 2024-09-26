@@ -512,7 +512,7 @@ lazy_static! {
       }
       Ok(())
     }));
-    // template string expression
+    // nest expression, template string expression/array item/object key|value
     handles.insert(SMR_NEST_EXPR_PARSE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
       let cur_idx = expr.cur_idx;
       let cur_byte = expr.cur_byte;
@@ -522,21 +522,39 @@ lazy_static! {
         if let Err(err) = nest_expr.process_handle(code, nest_token){
           // if byte is '}', then the error must be the last judge step SMR_JUDGE_ERR
           // otherwise if the byte is ',' or ':' or ']', all or them are operator, then the error is SMR_OP_JUDGE
-          let last_smr_index = if expr.cur_byte == b'}' { SMR_JUDGE_ERR } else { SMR_OP_JUDGE };
-          if !expr.nest_expr_end_bytes.contains(&expr.cur_byte) || nest_expr.smr_idx != last_smr_index {
+          let last_smr_index = if cur_byte == b'}' { SMR_JUDGE_ERR } else { SMR_OP_JUDGE };
+          if !expr.nest_expr_end_bytes.contains(&cur_byte) || nest_expr.smr_idx != last_smr_index {
             return Err(err);
           }
           nest_expr.smr_idx = SMR_JUDGE_INITIAL;
-          // check if the end of the template string literal
-          nest_expr.end(code, nest_token)?;
-          // set the expr in template string
-          let cur_expr = expr.pop_nest_expr()?;
+          let smr_cache_idx = expr.smr_cache_idx;
+          // check if the end is ok
+          // object literal or array literal allow empty items
+          let nest_result = nest_expr.end(code, nest_token);
+          let mut is_empty_array = false;
+          if let Err(e) = nest_result {
+            let is_arr_literal_end = smr_cache_idx == SMR_ARR_END;
+            if is_arr_literal_end && matches!(e.downcast_ref::<SyntaxError>(), Some(SyntaxError::Empty)){
+              // array literal end
+              is_empty_array = true;
+            } else {
+              return Err(e);
+            }
+          }
+          // next index
           let next_idx = cur_idx + 1;
-          // add content
-          let (start_idx, end_idx) = cur_expr.get_pos();
-          token.add_content(LexicalContent::Expression(cur_expr), Some(expr.cur_byte)).map_err(|_|{
-            SyntaxError::UnexpectedToken(start_idx, code[start_idx..end_idx].to_vec())
-          })?;
+          if !is_empty_array {
+            // set the expr in nested
+            let cur_expr = expr.pop_nest_expr()?;
+            // add content
+            let (start_idx, end_idx) = cur_expr.get_pos();
+            token.add_content(LexicalContent::Expression(cur_expr), Some(cur_byte)).map_err(|_|{
+              SyntaxError::UnexpectedToken(start_idx, code[start_idx..end_idx].to_vec())
+            })?;
+          } else {
+            // reset the nest expr
+            expr.nest_expr = None;
+          }
           // set end of the expr if meet the end symbol
           if let Some(end_byte) = token.end_symbol(){
             if end_byte == cur_byte {
@@ -545,7 +563,7 @@ lazy_static! {
             }
           }
           // continue the expr parsing
-          expr.smr_idx = expr.smr_cache_idx;
+          expr.smr_idx = smr_cache_idx;
           expr.mark_idx = next_idx;
           expr.mark_byte = cur_byte;
         }
@@ -807,7 +825,7 @@ lazy_static! {
         expr.smr_idx = SMR_OBJ_KEY_COLON;
       } else if mark_byte == b','{
         expr.smr_idx = SMR_OBJ_WAIT_KEY;
-      } else if mark_byte == b'}' {
+      } else if mark_byte == b'}'{
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if mark_byte == b':'{
         // object value

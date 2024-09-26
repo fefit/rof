@@ -419,6 +419,7 @@ impl<'s> TryFrom<(&'s [u8], &RofOptions, bool, Option<&Path>)> for Template<'s> 
                       template.set_normal_block(Assign {
                         executor,
                         expr,
+                        location,
                         ..Default::default()
                       })?;
                     }

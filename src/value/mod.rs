@@ -290,9 +290,9 @@ pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<Ref<String>> {
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(String::from("string")).into())
+    .map_err(|_| RuntimeError::UnexpectedThis(this_value.location, String::from("string")).into())
   } else {
-    Err(RuntimeError::UnexpectedThis(String::from("string")).into())
+    Err(RuntimeError::UnexpectedThis((0, 0), String::from("string")).into())
   }
 }
 
@@ -304,9 +304,9 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(String::from("array")).into())
+    .map_err(|_| RuntimeError::UnexpectedThis(this_value.location, String::from("array")).into())
   } else {
-    Err(RuntimeError::UnexpectedThis(String::from("array")).into())
+    Err(RuntimeError::UnexpectedThis((0, 0), String::from("array")).into())
   }
 }
 
@@ -318,10 +318,26 @@ pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<BTreeMap<St
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(String::from("object")).into())
+    .map_err(|_| RuntimeError::UnexpectedThis(this_value.location, String::from("object")).into())
   } else {
-    Err(RuntimeError::UnexpectedThis(String::from("object")).into())
+    Err(RuntimeError::UnexpectedThis((0, 0), String::from("object")).into())
   }
+}
+
+pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<BTreeMap<String, RofValue>>> {
+  Ref::filter_map(param.borrow(), |v| {
+    if let Value::Object(obj) = v {
+      return Some(obj);
+    }
+    None
+  })
+  .map_err(|_| {
+    RuntimeError::InvalidArgument(
+      param.location,
+      String::from("the argument is not an object"),
+    )
+    .into()
+  })
 }
 
 pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn RofDynValue>>> {
@@ -332,9 +348,11 @@ pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn Rof
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(String::from("dyn value")).into())
+    .map_err(|_| {
+      RuntimeError::UnexpectedThis(this_value.location, String::from("dyn value")).into()
+    })
   } else {
-    Err(RuntimeError::UnexpectedThis(String::from("dyn value")).into())
+    Err(RuntimeError::UnexpectedThis((0, 0), String::from("dyn value")).into())
   }
 }
 
@@ -346,9 +364,11 @@ pub fn extract_this_date(this: &Option<RofValue>) -> GenResult<Ref<RofDateTime>>
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(String::from("datetime value")).into())
+    .map_err(|_| {
+      RuntimeError::UnexpectedThis(this_value.location, String::from("datetime value")).into()
+    })
   } else {
-    Err(RuntimeError::UnexpectedThis(String::from("datetime value")).into())
+    Err(RuntimeError::UnexpectedThis((0, 0), String::from("datetime value")).into())
   }
 }
 
@@ -420,7 +440,8 @@ impl RofValue {
     self.borrow().as_f64()
   }
   // get
-  pub fn get(&self, key: &RofValue) -> Option<RofValue> {
+  pub fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
+    ctx.set_position(key.location);
     let maybe_value = match self.borrow().deref() {
       Value::Object(obj) => {
         let key = key.to_string();
@@ -511,7 +532,7 @@ impl RofValue {
         }
         _ => None,
       },
-      Value::Extend(ext_value) => ext_value.get(key),
+      Value::Extend(ext_value) => ext_value.get(key, ctx),
       Value::Null => None,
       _ => None,
     };
@@ -634,7 +655,9 @@ impl RofValue {
         RofValue::from(output)
       }
       Value::Keyword(kw) => {
-        return Err(RuntimeError::UnexpectedValue(format!("unexpected value {}", kw)).into());
+        return Err(
+          RuntimeError::UnexpectedValue(self.location, format!("unexpected value {}", kw)).into(),
+        );
       }
     };
     Ok(value)
@@ -777,10 +800,14 @@ impl Default for ContextValue {
 
 impl ContextValueExecutor {
   pub(crate) fn exec(&self, ctx: &mut RofContext, output: &mut dyn Write) -> GenResult<RofValue> {
-    match &self.value {
-      ContextValue::Raw(value) => Ok(value.clone()),
-      ContextValue::Dynamic(handle) => handle(ctx, output),
-    }
+    let mut value = match &self.value {
+      ContextValue::Raw(value) => value.clone(),
+      ContextValue::Dynamic(handle) => handle(ctx, output)?,
+    };
+    // clone location
+    value.location = self.location;
+    // return value
+    Ok(value)
   }
   pub(crate) fn get_pos(&self) -> CodeRange {
     self.location

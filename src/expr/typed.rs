@@ -500,7 +500,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 if obj.is_nullish() {
                   RofValue::undefined()
                 } else {
-                  obj.get(&key).unwrap_or(RofValue::undefined())
+                  obj.get(&key, ctx).unwrap_or(RofValue::undefined())
                 }
               } else {
                 // not optional
@@ -512,7 +512,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         .into(),
                     );
                   }
-                  match obj.get(&key) {
+                  match obj.get(&key, ctx) {
                     Some(value) => value,
                     None => {
                       let value = RofValue::undefined();
@@ -527,7 +527,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         .into(),
                     );
                   }
-                  obj.get(&key).unwrap_or_else(RofValue::undefined)
+                  obj.get(&key, ctx).unwrap_or_else(RofValue::undefined)
                 }
               };
               Ok(value)
@@ -543,10 +543,11 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
         (
           (Box::new(
             move |ctx: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
+              ctx.set_position(code_range);
               if let Some(value) = ctx.get(&name) {
                 Ok(value)
               } else {
-                Err(RuntimeError::UndefinedVariable(name.clone(), code_range).into())
+                Err(RuntimeError::UndefinedVariable(code_range, name.clone()).into())
               }
             },
           ) as ExecutorHandle),
@@ -555,9 +556,12 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
           .into()
       }
       TypedExpr::ObjectVisitor(obj_vis) => {
-        let location = (obj_vis.object.get_start_index(), obj_vis.end_idx);
+        let end_idx = obj_vis.end_idx;
+        let location = (obj_vis.object.get_start_index(), end_idx);
+        let key_start_idx = end_idx - obj_vis.key.len();
         let obj_executor = ContextValueExecutor::try_from(*obj_vis.object)?;
-        let key = RofValue::from(obj_vis.key);
+        let mut key = RofValue::from(obj_vis.key);
+        key.location = (key_start_idx, end_idx);
         let is_optional = obj_vis.optional;
         (
           (Box::new(
@@ -568,7 +572,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 if obj.is_nullish() {
                   RofValue::undefined()
                 } else {
-                  obj.get(&key).unwrap_or(RofValue::undefined())
+                  obj.get(&key, ctx).unwrap_or(RofValue::undefined())
                 }
               } else {
                 // not optional
@@ -580,7 +584,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         .into(),
                     );
                   }
-                  match obj.get(&key) {
+                  match obj.get(&key, ctx) {
                     Some(value) => value,
                     None => {
                       let value = RofValue::undefined();
@@ -595,7 +599,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         .into(),
                     );
                   }
-                  obj.get(&key).unwrap_or_else(RofValue::undefined)
+                  obj.get(&key, ctx).unwrap_or_else(RofValue::undefined)
                 }
               };
               Ok(value)
@@ -679,13 +683,14 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   };
                   if let Some(fn_name) = maybe_fn_name {
                     let args = get_runtime_args(ctx, output)?;
+                    ctx.set_position(name_executor.get_pos());
                     return ROF_BUILTIN_FUNCS.with_borrow(|fns| {
                       let cur_fn = fns.get(fn_name).unwrap();
                       cur_fn(&None, args, ctx, output)
                     });
                   }
                 }
-                Err(RuntimeError::CallNonFunction(name_executor.get_pos()).into())
+                Err(RuntimeError::CallNonFunction(name_executor.get_pos(), name.to_string()).into())
               },
             ) as ExecutorHandle),
             location,

@@ -28,11 +28,11 @@ pub enum SyntaxError {
 }
 
 impl SyntaxError {
-  pub fn get_info(&self) -> (usize, String) {
+  pub fn get_info(&self) -> (CodeRange, String) {
     match self {
-      SyntaxError::Empty => (0, String::from("empty exression")),
+      SyntaxError::Empty => ((0, 0), String::from("empty exression")),
       SyntaxError::InvalidEncoding(enc_type, start_idx, bytes) => (
-        *start_idx,
+        (*start_idx, *start_idx + bytes.len()),
         format!(
           "invalid '{}' encoding characters '{}'",
           enc_type,
@@ -40,7 +40,7 @@ impl SyntaxError {
         ),
       ),
       SyntaxError::UnexpectedToken(start_idx, bytes) => (
-        *start_idx,
+        (*start_idx, *start_idx + bytes.len()),
         format!("unexpected token '{}'", std::str::from_utf8(bytes).unwrap()),
       ),
     }
@@ -131,16 +131,16 @@ impl TemplateError {
         into_range(location),
       ),
       TemplateError::Expression { location, source } => {
-        let (expr_start_idx, info) = source.get_info();
+        let (expr_location, info) = source.get_info();
+        let start_idx = location.0;
         (
           format!("syntax error: {}", info),
-          location.0 + expr_start_idx..location.1 + expr_start_idx,
+          (start_idx + expr_location.0)..(start_idx + expr_location.1),
         )
       }
       TemplateError::Runtime { location, source } => {
         is_runtime = true;
         let (rt_location, msg) = source.get_info();
-
         (
           format!("runtime error: {}", msg),
           location.0 + rt_location.0..location.0 + rt_location.1,
@@ -177,28 +177,26 @@ pub enum ForInLoopLogic {
 
 #[derive(Debug, Error)]
 pub enum RuntimeError {
-  #[error("cicle include: chains {0:?}")]
-  CircleInclude(CodeRange, Vec<String>),
-  #[error("call non function")]
-  CallNonFunction(CodeRange),
   #[error("invalid include path argument")]
   InvalidIncludePath(CodeRange, String),
-  #[error("invalid regexp")]
-  InvalidRegExpContext,
-  #[error("invalid parameter '{0}'")]
-  InvalidArgument(String),
+  #[error("cicle include: chains {1:?}")]
+  CircleInclude(CodeRange, Vec<String>),
+  #[error("{1}")]
+  OpenTemplateFail(CodeRange, String),
   #[error("get property of {1}")]
   GetPropertyNullish(CodeRange, String),
   #[error("set property of {1}")]
   SetPropertyNullish(CodeRange, String),
-  #[error("undefined variable {0}")]
-  UndefinedVariable(String, CodeRange),
-  #[error("unexpected {0}")]
-  UnexpectedThis(String),
-  #[error("")]
-  UnexpectedValue(String),
-  #[error("")]
-  OpenTemplateFail(String),
+  #[error("undefined variable '{1}'")]
+  UndefinedVariable(CodeRange, String),
+  #[error("'{1}' is not a function")]
+  CallNonFunction(CodeRange, String),
+  #[error("invalid parameter '{1}'")]
+  InvalidArgument(CodeRange, String),
+  #[error("unexpected method target of this {1}")]
+  UnexpectedThis(CodeRange, String),
+  #[error("unexpected value {1}")]
+  UnexpectedValue(CodeRange, String),
   #[error("{0:?}")]
   Other(#[from] Error),
 }
@@ -208,15 +206,36 @@ impl RuntimeError {
     match self {
       Self::CircleInclude(location, chains) => (
         location,
-        format!("cause a circular include:{}", chains.join("->")),
+        format!(
+          "circular include, with a loop path of {} -> {}",
+          chains.join(" -> "),
+          chains[0]
+        ),
       ),
+      Self::InvalidIncludePath(location, reason) => (location, reason.clone()),
+      Self::OpenTemplateFail(location, reason) => (location, reason.clone()),
       Self::GetPropertyNullish(location, field_type) => {
         (location, format!("get property of {}", field_type))
       }
       Self::SetPropertyNullish(location, field_type) => {
         (location, format!("set property of {}", field_type))
       }
-      _ => (&(0, 0), String::from("")),
+      Self::UndefinedVariable(location, var) => {
+        (location, format!("the variable '{}' is undefined", var))
+      }
+      Self::CallNonFunction(location, val) => (
+        location,
+        format!(
+          "here a function type is required, but got the value '{}'",
+          val
+        ),
+      ),
+      Self::InvalidArgument(location, reason) => (location, reason.clone()),
+      Self::UnexpectedThis(location, this_type) => {
+        (location, format!("unexpected target {}", this_type))
+      }
+      Self::UnexpectedValue(location, reason) => (location, reason.clone()),
+      Self::Other(e) => (&(0, 0), e.to_string()),
     }
   }
 }

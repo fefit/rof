@@ -18,14 +18,17 @@ thread_local! {
       "match",
       Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
-        if let Some(value) = args.first(){
+        let (location, reason) = if let Some(value) = args.first(){
           if let Value::Extend(ext_value) = value.borrow().deref(){
             if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
               return Ok(exp.r#match(cur_str.as_str()));
             }
           }
-        }
-        Err(RuntimeError::InvalidArgument(String::from("call 'match' method of string need a regexp")).into())
+          (value.location, format!("invalid argument, expected a regexp, but got a value {:?}", value))
+        } else {
+          (this.as_ref().unwrap().location, String::from("call 'match' method of string need a regexp parameter"))
+        };
+        Err(RuntimeError::InvalidArgument(location, reason).into())
       }),
     );
     // includes method
@@ -92,7 +95,7 @@ thread_local! {
           };
           match repeat_times.cmp(&0) {
             Ordering::Greater => return Ok(RofValue::from(cur_str.repeat(repeat_times as usize))),
-            Ordering::Less => return Err(RuntimeError::InvalidArgument("call 'repeat' with invalid count value".to_string()).into()),
+            Ordering::Less => return Err(RuntimeError::InvalidArgument(value.location, "call 'repeat' with invalid count value".to_string()).into()),
             _ => {
               // continue
             }
@@ -189,7 +192,7 @@ thread_local! {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(RuntimeError::InvalidArgument("'padStart' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument(first.location, "'padStart' invalid count value 'Infinity'".to_string()).into());
               } else if float.is_nan(){
                 0
               } else {
@@ -243,7 +246,7 @@ thread_local! {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(RuntimeError::InvalidArgument("'padEnd' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument(first.location, "'padEnd' invalid count value 'Infinity'".to_string()).into());
               } else if float.is_nan(){
                 0
               } else {

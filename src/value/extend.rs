@@ -101,7 +101,8 @@ impl RofDynValue for RegExp {
   fn as_any(&self) -> &dyn Any {
     self
   }
-  fn get(&self, key: &RofValue) -> Option<RofValue> {
+  fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
+    ctx.set_position(key.location);
     match key.borrow().deref() {
       Value::String(str) => {
         if str == "test" {
@@ -124,7 +125,13 @@ impl RofDynValue for RegExp {
                   }
                   Ok(RofValue::from(false))
                 } else {
-                  Err(RuntimeError::UnexpectedThis(String::from("")).into())
+                  Err(
+                    RuntimeError::UnexpectedThis(
+                      this.as_ref().unwrap().location,
+                      String::from("not a regexp object"),
+                    )
+                    .into(),
+                  )
                 }
               },
             ),
@@ -191,7 +198,8 @@ impl RofDynValue for ForRange {
   fn as_any(&self) -> &dyn Any {
     self
   }
-  fn get(&self, key: &RofValue) -> Option<RofValue> {
+  fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
+    ctx.set_position(key.location);
     match key.borrow().deref() {
       Value::String(str) => {
         if str == "toArray" {
@@ -209,7 +217,13 @@ impl RofDynValue for ForRange {
                     cur_range.as_iterator().unwrap().collect::<Vec<RofValue>>(),
                   ))
                 } else {
-                  Err(RuntimeError::UnexpectedThis(String::from("")).into())
+                  Err(
+                    RuntimeError::UnexpectedThis(
+                      this.as_ref().unwrap().location,
+                      String::from("not a range object"),
+                    )
+                    .into(),
+                  )
                 }
               },
             ),

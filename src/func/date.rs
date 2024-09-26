@@ -10,15 +10,18 @@ thread_local! {
   pub static DATE_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // date object 'format' method
-    fns.insert("format", Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("format", Rc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
-      if let Some(first_arg) = args.first(){
+      let (location, reason) = if let Some(first_arg) = args.first(){
         if let Value::String(fmt) = first_arg.borrow().deref(){
           let fmt_str = format!("{}", date.format(fmt));
           return Ok(RofValue::from(fmt_str));
         }
-      }
-      Err(RuntimeError::InvalidRegExpContext.into())
+        (first_arg.location, format!("expected a format string, but got {}", first_arg))
+      } else {
+        (*ctx.get_position(), String::from("the format method need a string parameter"))
+      };
+      Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // date object 'format' method
     fns.insert("now", Rc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
