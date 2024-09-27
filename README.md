@@ -8,6 +8,58 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
 
 **Powerful**: Support `array`, `object`, and their corresponding common methods, includes built-in `date` and `regular expression` types, meeting most template development requirements.
 
+## Getting started
+
+First, add `rof` crate to your project using `cargo`
+
+```bash
+cargo add rof
+```
+
+or just add the rof dependency to your `cargo.toml`
+
+#### cargo.toml
+
+```toml
+[dependencies]
+rof = "0.1.0"
+```
+
+Next, create a template directory and then within that directory, create your template file(e.g. views/sample.rof). If you prefer to render content without using templates, you can directly use the `render_code` method to render a string as template content.
+
+### views/sample.rof
+
+```html
+<div>title:{%$.title%}</div>
+<div>content:{%$.content%}</div>
+```
+
+```rust
+use rof::{Rof, rof_ctx, RofOptions};
+use rof::context::RofContext;
+use std::path::PathBuf;
+
+#[derive(Serialize)]
+pub struct Data{
+  pub title: String,
+  pub content: String,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let rof = Rof::new(RofOptions{
+    left_delimiter: "{%", // default
+    right_delimiter: "%}", // default
+    template_dir: PathBuf::from("views"),
+  });
+  let mut buf = vec![];
+  let data = Data{
+    title: String::from("A sample template of ROF"),
+    content: String::from("ROF's syntax is similar to the JS"),
+  };
+  rof.render_template("sample.rof", rof_ctx!(data), &mut buf)?;
+}
+```
+
 ## Details
 
 ### Syntax
@@ -33,26 +85,26 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
    {%name = "rof"%}
    {%arr = [1, 0x1f, 'test', true, `${name} template`]%}
    {%for(item in arr)%}
-    item={%item%}
-    {%if(item === 'test')%}
-      {%continue%}
-    {%/if%}
-    {%if(item === true)%}
-      {%break%}
-    {%/if%}
+   item={%item%}
+   {%if(item === 'test')%}
+     {%continue%}
+   {%/if%}
+   {%if(item === true)%}
+     {%break%}
+   {%/if%}
    {%/for%}
    // output: item=1 item=31
    {%obj = {a: 1, b: 2}%}
    {%for((item, key) in obj)%}
-    {%key%}:{%item%}
+   {%key%}:{%item%}
    {%/for%}
    // output: a:1 b:2
    {%for((item, key, index) in obj)%}
-    {%index%}-{%key%}:{%item%}
+   {%index%}-{%key%}:{%item%}
    {%/for%}
    // ouput: 0-a:1 1-b:2
    {%for(num in range(1, 100, 2))%}
-      {%num%}
+     {%num%}
    {%/for%}
    // output: odd numbers in 1 to 100
    ```
@@ -126,7 +178,7 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
 In fact, the `rof_ctx!` macro can directly replace the `RofContext::from_ser` method and in most cases it can also replace the `RofContext::from_str` method. Therefore, Therefore, it is recommended to use the `rof_ctx!` macro directly to define the root object data for template file or template code.
 
 ```rust
-use rof::{ Rof, rof_ctx };
+use rof::{Rof, rof_ctx};
 use rof::context::RofContext;
 
 #[derive(Serialize)]
@@ -232,6 +284,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   - **`object_parse(str)`**
   - **`json_stringify(data)`** string
   - **`object_keys(obj)`** array
-  - **`object_values(obj)`**
+  - **`object_values(obj)`** array
   - **`typeof(any)`** string
   - **`range(start,end[,step])`** Range
+
+```
+
+```
