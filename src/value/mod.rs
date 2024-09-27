@@ -442,7 +442,7 @@ impl RofValue {
   // get
   pub fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    let maybe_value = match self.borrow().deref() {
+    let opt_value = match self.borrow().deref() {
       Value::Object(obj) => {
         let key = key.to_string();
         if let Some(value) = obj.get(&key) {
@@ -536,7 +536,7 @@ impl RofValue {
       Value::Null => None,
       _ => None,
     };
-    maybe_value
+    opt_value
   }
   // unshift
   pub fn unshift(&self, el: RofValue) {
@@ -576,13 +576,13 @@ impl RofValue {
     Ok(())
   }
   // parse from str
-  pub fn from_str(code: &str, maybe_ctx: Option<&mut RofContext>) -> GenResult<Self> {
+  pub fn from_str(code: &str, opt_ctx: Option<&mut RofContext>) -> GenResult<Self> {
     let mut expr = Expr::new();
     expr.parse(code)?;
     let typed_expr = expr.typed()?;
     let executor = ContextValueExecutor::try_from(typed_expr)?;
     let mut output: Vec<_> = vec![];
-    let value = if let Some(ctx) = maybe_ctx {
+    let value = if let Some(ctx) = opt_ctx {
       executor.exec(ctx, &mut output)?
     } else {
       let mut ctx = RofContext::new();

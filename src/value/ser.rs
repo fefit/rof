@@ -202,7 +202,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
     Ok(RofMapSerializer {
       obj: BTreeMap::new(),
-      maybe_key: None,
+      opt_key: None,
     })
   }
 
@@ -318,7 +318,7 @@ impl SerializeTupleVariant for RofTupleVariantSerializer {
 /** map serializer */
 pub struct RofMapSerializer {
   obj: BTreeMap<String, RofValue>,
-  maybe_key: Option<String>,
+  opt_key: Option<String>,
 }
 
 impl SerializeMap for RofMapSerializer {
@@ -329,7 +329,7 @@ impl SerializeMap for RofMapSerializer {
     T: ?Sized + Serialize,
   {
     let cur_key = RofValue::from_ser(key)?;
-    self.maybe_key = match cur_key.borrow().deref() {
+    self.opt_key = match cur_key.borrow().deref() {
       Value::String(str) => Some(str.clone()),
       _ => return Err(ValueSerializeError::InvalidObjectKey),
     };
@@ -339,7 +339,7 @@ impl SerializeMap for RofMapSerializer {
   where
     T: ?Sized + Serialize,
   {
-    let key = std::mem::take(&mut self.maybe_key).unwrap_or_default();
+    let key = std::mem::take(&mut self.opt_key).unwrap_or_default();
     self.obj.insert(key, RofValue::from_ser(value)?);
     Ok(())
   }

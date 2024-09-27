@@ -230,8 +230,8 @@ impl Rof {
     // judge if need precompile
     if need_precompile {
       for matched_paths in glob(&root_dir.join("**/*.*").display().to_string()).into_iter() {
-        for maybe_path in matched_paths {
-          let cur_path = maybe_path?;
+        for opt_path in matched_paths {
+          let cur_path = opt_path?;
           if !is_exclude_path(&cur_path) {
             Rof::parse_template(&cur_path, &self.options)?;
           }
@@ -277,11 +277,11 @@ impl Rof {
   pub(crate) fn parse_code<'s, C: AsRef<[Byte]> + ?Sized>(
     code: &'s C,
     options: &RofOptions,
-    maybe_file_path: Option<&Path>,
+    opt_file_path: Option<&Path>,
   ) -> GenResult<Template<'s>> {
-    Template::try_from((code.as_ref(), options, false, maybe_file_path)).inspect_err(|e| {
+    Template::try_from((code.as_ref(), options, false, opt_file_path)).inspect_err(|e| {
       if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
-        cur_e.report(code.as_ref(), maybe_file_path);
+        cur_e.report(code.as_ref(), opt_file_path);
       }
     })
   }

@@ -1,12 +1,20 @@
-# rof
+# ROF
 
 ROF is a template engine for Rust that utilizes syntax and data types akin to JavaScript, and incorporates a variety of methods for different data types, offering robust capabilities for template processing.
 
-## Usage
+## Goals
 
-1. Condition
+**Easily**: The expression syntax closely follows JavaScript language, making it simple and quick to write, especially user-friendly for frontend developers.
 
-   ```php
+**Powerful**: Support `array`, `object`, and their corresponding common methods, includes built-in `date` and `regular expression` types, meeting most template development requirements.
+
+## Details
+
+### Syntax
+
+1. **if-elseif-else**
+
+   ```js
    {%a = 100%}
    {%if($.a > 1 && $.a < 100)%}
     1 < {%a%} < 100
@@ -17,10 +25,13 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
    {%/if%}
    ```
 
-2. Loop
+2. **for-in**
 
-   ```php
-   {%arr = [1, 2, 'test', true]%}
+   Supports loop control keywords like `break` and `continue`, as well as iteration over 1, 2, or 3 different parameter formats.
+
+   ```js
+   {%name = "rof"%}
+   {%arr = [1, 0x1f, 'test', true, `${name} template`]%}
    {%for(item in arr)%}
     item={%item%}
     {%if(item === 'test')%}
@@ -30,17 +41,197 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
       {%break%}
     {%/if%}
    {%/for%}
+   // output: item=1 item=31
    {%obj = {a: 1, b: 2}%}
    {%for((item, key) in obj)%}
     {%key%}:{%item%}
    {%/for%}
+   // output: a:1 b:2
    {%for((item, key, index) in obj)%}
     {%index%}-{%key%}:{%item%}
    {%/for%}
+   // ouput: 0-a:1 1-b:2
+   {%for(num in range(1, 100, 2))%}
+      {%num%}
+   {%/for%}
+   // output: odd numbers in 1 to 100
    ```
 
-3. Assignment
+3. **include**
 
-   ```php
-   {%a = true%}
+   The included template has its own separate data scope. By using the second parameter of the `include` function, you can set the data for the included template. If you want to directly pass data from the parent template to the included sub-template, you can set the second parameter as the global data object `$`.
+
+   ```js
+   {%include("static.rof")%}
+   {%include("static" + ".rof")%}
+   {%include("var.rof", {
+     title: "hello",
+     desc: "rof"
+   })%}
+   {%include("var.rof", $)%}
    ```
+
+4. **assignment**
+
+   ```js
+   {%bool = true%}
+   {%int = 1_2_300e10%}
+   {%binaryInt = 0b100%}
+   {%octalInt = 0o755%}
+   {%hexInt = 0x1ffff%}
+   {%float = 1.25%}
+   {%str = "abc\t\n\u{00af}\xaf"%}
+   {%tmplStr = `abc${1+2}:${str}`%}
+   {%arr = [1, 2, 3, hexInt]%}
+   {%obj = { "abc": 1, arr, [str]: "dynamic key" }%}
+   {%obj.more = "set more data"%}
+   {%curDate = date().format("Y-m-d HH:MM:SS")%}
+   {%regex = re("^[a-z]{3,5}$").test("abcd")%}
+   ```
+
+5. **raw**
+
+   Any code within a raw block will be treated as plain text, and its content will not undergo parsing for ROF syntax.
+
+   ```js
+   {%raw%} {%1+2%} anything in raw block will take as plain text {%/raw%}
+   ```
+
+6. **comment**
+
+   ```js
+   {%*
+     this is a comment
+   *%}
+   ```
+
+7. **output**
+
+   ```js
+   {% $ %}    // root data
+   {% $.a %}  // field 'a' of root data object
+   {% $.a.replaceAll(re("\n"), "")%} // remove all \n in the string `$.a`
+   ```
+
+### Template data
+
+`ROF` templates use the `RofContext` object as the data for the template, there are three ways to generate an `RofContext`:
+
+1. **`RofContext::from_ser(&data)`**, the `data` parameter is an instance of a type that implements the serde `Serialize `trait.
+
+2. **`RofContext::from_str(code, Option<&mut RofContext>)`** the `code` parameter can be an expression and the second parameter is an optional `RofContext` data that can be used as variables within the `code` expression.
+
+3. **`rof_ctx!`** macro, can accept various types of data such as `number`, `string`, `boolean`, `array`, `object`, and variable identifiers that implement the `Serialize` trait.
+
+In fact, the `rof_ctx!` macro can directly replace the `RofContext::from_ser` method and in most cases it can also replace the `RofContext::from_str` method. Therefore, Therefore, it is recommended to use the `rof_ctx!` macro directly to define the root object data for template file or template code.
+
+```rust
+use rof::{ Rof, rof_ctx };
+use rof::context::RofContext;
+
+#[derive(Serialize)]
+pub struct Person{
+  pub name: String,
+  pub age: u8,
+  pub intro: String
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  // from Serialize type data
+  let code = r##"
+    <p>name:{%$.name%}</p>
+    <p> age:{%$.age%}</p>
+    <p>intro:{%$.intro%}</p>
+  "##;
+  let person = Person{ name: String::from("jack"), age: 28, intro: String::from("jack is a good guy.") };
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  // from_ser()
+  let ctx = RofContext::from_ser(&person)?;
+  // from_str()
+  let ctx = RofContext::from_str(r##"{
+    name: "jack",
+    age: 28,
+    intro: "jack is a good guy."
+  }"##, None);
+  // macro rof_ctx
+  let ctx = rof_ctx!(person);
+  let ctx = rof_ctx!({
+    name: "jack",
+    age: 28,
+    intro: "jack is a good guy."
+  });
+  rof.render_code(code, ctx, &mut buf)?;
+}
+```
+
+### Built-in functions
+
+- `string` data type:
+
+  Note that in ROF, the character count of a `string` is calculated using `.chars().count()`, where all characters have a length of 1 regardless of the code point size. This differs from the way it is calculated in JavaScript. This rule applies to all properties or methods related to character count, such as `length`, `slice()`, `indexOf()`, `repeat()`, and so on.
+
+  - **`length`** number
+  - **`includes(substr)`** boolean
+  - **`startsWith(str)`** boolean
+  - **`endsWith(str)`** boolean
+  - **`trim()`** string
+  - **`trimStart()`** string
+  - **`trimEnd()`** string
+  - **`indexOf(substr)`** number
+  - **`split(sep)`** array&lt;string&gt;
+  - **`slice(start, end)`** string
+  - **`padStart(count, fill = " ")`** string
+  - **`padEnd(count, fill = " ")`** string
+  - **`repeat(count, fill = " ")`** string
+  - **`replace(str|regex, rep)`** string
+  - **`replaceAll(str|regex, rep)`** string
+  - **`match(regex)`** array|null
+
+- `array` data type:
+
+  - **`length`** number
+  - **`slice(start, end)`** array
+  - **`concat(arr|item, ...)`** array
+  - **`map((item,index) => expr)`** array
+  - **`filter((item,index) => expr)`** array
+  - **`reduce((acc,item,index) => expr, initValue)`** depends on expr
+  - **`some((item,index) => expr)`** boolean
+  - **`every((item,index) => expr)`** boolean
+  - **`indexOf(item)`** number
+  - **`lastIndexOf(item)`** number
+  - **`find((item,index) => expr)`** item
+  - **`findLast((item,index) => expr)`** item
+  - **`findIndex((item,index) => expr)`** number
+  - **`findLastIndex((item,index) => expr)`** number
+  - **`join(sep)`** string
+  - **`toReversed()`** array
+  - **`chunk(count)`** array&lt;array&gt;
+
+- `object` data type:
+
+  - **`hasOwnProperty(key)`** boolean
+
+- `date` data type:
+
+  - **`format(formatStr)`** string
+  - **`now()`** number(timestamp)
+
+- `regex` data type:
+
+  - **`test(str)`** boolean
+
+- `range` data type:
+
+  - **`toArray()`** array
+
+- glboal functions
+
+  - **`re(context)`** Regex
+  - **`date([timestamp|date string][, "local"|"utc"|"+0800"])`** Date
+  - **`object_parse(str)`**
+  - **`json_stringify(data)`** string
+  - **`object_keys(obj)`** array
+  - **`object_values(obj)`**
+  - **`typeof(any)`** string
+  - **`range(start,end[,step])`** Range

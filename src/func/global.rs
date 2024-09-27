@@ -38,7 +38,7 @@ thread_local! {
     // global 'range' method: creating a for range loop
     fns.insert("range", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
-        let maybe_step = if let Some(third_arg) = args.get(2){
+        let opt_step = if let Some(third_arg) = args.get(2){
           match third_arg.borrow().deref(){
             Value::Int(step) => Some(*step as f64),
             Value::Float(step) => Some(*step),
@@ -47,7 +47,7 @@ thread_local! {
         } else {
           Some(1.0)
         };
-        if let Some(step) = maybe_step{
+        if let Some(step) = opt_step{
           let cur_range = match (first_arg.borrow().deref(), second_arg.borrow().deref()){
             (&Value::Int(from), &Value::Int(to)) => {
               (from as f64, to as f64, step)
@@ -73,7 +73,7 @@ thread_local! {
     // global 'date' method: creating a DateTime instance
     fns.insert("date", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
-        let (maybe_format, maybe_second_location) = if let Some(second_arg) = args.get(1){
+        let (opt_format, opt_second_location) = if let Some(second_arg) = args.get(1){
           if let Value::String(format) = second_arg.borrow().deref(){
             (Some(format.to_string()), Some(second_arg.location))
           } else {
@@ -84,7 +84,7 @@ thread_local! {
         };
         return match first_arg.borrow().deref() {
           Value::Int(timestamp) => {
-            if let Some(format) = maybe_format{
+            if let Some(format) = opt_format{
               if format == "local"{
                 // the default value
               } else if format == "utc"{
@@ -92,7 +92,7 @@ thread_local! {
                 return Ok(RofValue::from(dt));
               } else {
                 let fixed_offset = FixedOffset::from_str(&format).map_err(|e|{
-                  RuntimeError::InvalidArgument(maybe_second_location.unwrap(), format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
+                  RuntimeError::InvalidArgument(opt_second_location.unwrap(), format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
                 })?;
                 let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
                 return Ok(RofValue::from(fixed_dt));
@@ -102,7 +102,7 @@ thread_local! {
             Ok(RofValue::from(local_dt))
           },
           Value::String(dt_str) => {
-            let result = if let Some(fmt) = maybe_format {
+            let result = if let Some(fmt) = opt_format {
               DateTime::parse_from_str(dt_str, &fmt)
             } else {
               let ret = DateTime::parse_from_rfc2822(dt_str);

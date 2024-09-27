@@ -94,7 +94,7 @@ pub enum TemplateError {
 }
 
 impl TemplateError {
-  pub fn report(&self, code: &[Byte], maybe_file_path: Option<&Path>) {
+  pub fn report(&self, code: &[Byte], opt_file_path: Option<&Path>) {
     let mut is_runtime = false;
     let (message, code_range) = match self {
       TemplateError::UnexpectedLeftDelimiter(ld, location) => (
@@ -148,7 +148,7 @@ impl TemplateError {
       }
     };
     let cur_file = SimpleFile::new(
-      maybe_file_path
+      opt_file_path
         .map(|file_path| file_path.to_str().unwrap())
         .unwrap_or("code"),
       std::str::from_utf8(code).unwrap(),

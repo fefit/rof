@@ -673,7 +673,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                 }
                 // builtin functions
                 if let Value::Keyword(kt) = name.borrow().deref() {
-                  let maybe_fn_name = match kt {
+                  let opt_fn_name = match kt {
                     KeywordType::If => Some("if"),
                     KeywordType::Elseif => Some("elseif"),
                     KeywordType::Else => Some("else"),
@@ -681,7 +681,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     KeywordType::Include => Some("include"),
                     _ => None,
                   };
-                  if let Some(fn_name) = maybe_fn_name {
+                  if let Some(fn_name) = opt_fn_name {
                     let args = get_runtime_args(ctx, output)?;
                     ctx.set_position(name_executor.get_pos());
                     return ROF_BUILTIN_FUNCS.with_borrow(|fns| {

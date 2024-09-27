@@ -110,12 +110,12 @@ thread_local! {
       Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
-          let maybe_index = match first.borrow().deref(){
+          let opt_index = match first.borrow().deref(){
             Value::Undefined | Value::Null => None,
             Value::String(search) => cur_str.find(search),
             _ => cur_str.find(&first.to_string()),
           };
-          if let Some(index) = maybe_index{
+          if let Some(index) = opt_index{
             let bytes = cur_str.as_bytes();
             let bytes = &bytes[..index];
             return Ok(RofValue::from(std::str::from_utf8(bytes).unwrap().chars().count()));
@@ -131,7 +131,7 @@ thread_local! {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let index = first.to_number();
-          let maybe_index = match index.borrow().deref(){
+          let opt_index = match index.borrow().deref(){
             Value::Int(int) => {
               if *int >= 0{
                 Some(*int as usize)
@@ -148,7 +148,7 @@ thread_local! {
             }
             _ => None
           };
-          if let Some(index) = maybe_index{
+          if let Some(index) = opt_index{
             let chars = cur_str.chars().collect::<Vec<char>>();
             if index < chars.len(){
               return Ok(RofValue::from(chars[index] as usize));

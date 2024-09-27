@@ -56,8 +56,8 @@ impl RofContext {
     })
   }
   /// from string
-  pub fn from_str(code: &str, maybe_ctx: Option<&mut RofContext>) -> GenResult<Self> {
-    let data = RofValue::from_str(code, maybe_ctx)?;
+  pub fn from_str(code: &str, opt_ctx: Option<&mut RofContext>) -> GenResult<Self> {
+    let data = RofValue::from_str(code, opt_ctx)?;
     Ok(RofContext {
       data,
       ..Default::default()

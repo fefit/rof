@@ -299,10 +299,10 @@ impl<'s> Template<'s> {
 impl<'s> TryFrom<(&'s [u8], &RofOptions, bool, Option<&Path>)> for Template<'s> {
   type Error = Error;
   fn try_from(
-    (code, options, use_expr, maybe_file_path): (&'s [u8], &RofOptions, bool, Option<&Path>),
+    (code, options, use_expr, opt_file_path): (&'s [u8], &RofOptions, bool, Option<&Path>),
   ) -> Result<Self, Self::Error> {
     let mut template = Template {
-      file_path: maybe_file_path.map(|file_path| file_path.to_path_buf()),
+      file_path: opt_file_path.map(|file_path| file_path.to_path_buf()),
       ..Default::default()
     };
     let ld = options.left_delimiter.as_bytes();
