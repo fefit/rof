@@ -97,5 +97,13 @@ fn main() -> GenResult<()> {
   buf.clear();
   rof.render("array.rof", rof_ctx!(), &mut buf)?;
   assert!(buf_to_string(&buf).contains("chunk:12,34,5,"));
+  // register code template
+  buf.clear();
+  rof
+    .add_template("sub", "{%$.name%}")?
+    .add_template("index", "{%include('sub', { name: 'test name'})%}")?
+    .render("index", rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "test name");
+  // return
   Ok(())
 }

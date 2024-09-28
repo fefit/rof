@@ -27,7 +27,7 @@ rof = "0.1.0"
 
 Next, create a template directory and then within that directory, create your template file(e.g. views/sample.rof). If you prefer to render content without using templates, you can directly use the `render_code` method to render a string as template content.
 
-### views/sample.rof
+#### views/sample.rof
 
 ```html
 <div>title:{%$.title%}</div>
@@ -85,26 +85,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
    {%name = "rof"%}
    {%arr = [1, 0x1f, 'test', true, `${name} template`]%}
    {%for(item in arr)%}
-   item={%item%}
-   {%if(item === 'test')%}
-     {%continue%}
-   {%/if%}
-   {%if(item === true)%}
-     {%break%}
-   {%/if%}
+      item={%item%}
+      {%if(item === 'test')%}
+          {%continue%}
+      {%/if%}
+      {%if(item === true)%}
+          {%break%}
+      {%/if%}
    {%/for%}
    // output: item=1 item=31
    {%obj = {a: 1, b: 2}%}
    {%for((item, key) in obj)%}
-   {%key%}:{%item%}
+      {%key%}:{%item%}
    {%/for%}
    // output: a:1 b:2
    {%for((item, key, index) in obj)%}
-   {%index%}-{%key%}:{%item%}
+      {%index%}-{%key%}:{%item%}
    {%/for%}
    // ouput: 0-a:1 1-b:2
    {%for(num in range(1, 100, 2))%}
-     {%num%}
+      {%num%}
    {%/for%}
    // output: odd numbers in 1 to 100
    ```
@@ -287,7 +287,3 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   - **`object_values(obj)`** array
   - **`typeof(any)`** string
   - **`range(start,end[,step])`** Range
-
-```
-
-```

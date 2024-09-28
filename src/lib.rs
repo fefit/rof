@@ -28,8 +28,9 @@ use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
 pub type RefTemplate = Rc<Template<'static>>;
+pub type RefCode = Rc<Vec<Byte>>;
 thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, RefTemplate>> = RefCell::new(HashMap::new());
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -43,7 +44,7 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<RefTemplate> {
+pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(RefTemplate, RefCode)> {
   CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
 }
 
@@ -51,8 +52,8 @@ pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
 }
 
-pub(crate) fn set_cached_template(tmpl_path: PathBuf, template: RefTemplate) {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, template));
+pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (RefTemplate, RefCode)) {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, tmpl_data));
 }
 
 pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
@@ -105,7 +106,19 @@ impl Rof {
     }
     Rof { options }
   }
-  /// render
+  /// register a code template
+  pub fn add_template<C: AsRef<[Byte]> + ?Sized>(
+    &self,
+    tmpl_name: &str,
+    code: &C,
+  ) -> GenResult<&Self> {
+    let options = &self.options;
+    let tmpl_file = get_absolute_path(tmpl_name, &options.template_dir);
+    Rof::parse_template(&tmpl_file, Some(code.as_ref().to_vec()), options)?;
+    Ok(self)
+  }
+
+  /// render a template file
   pub fn render<T: Into<PathBuf>, W: Write>(
     &self,
     tmpl_file: T,
@@ -113,10 +126,10 @@ impl Rof {
     buffer: &mut W,
   ) -> GenResult<()> {
     let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
-    let (template, code) = Rof::parse_template(&tmpl_file, &self.options)?;
+    let (template, code) = Rof::parse_template(&tmpl_file, None, &self.options)?;
     ctx.set_rof_options(self.options.clone());
     ctx.set_template_path(tmpl_file);
-    template.render(&mut ctx, buffer, &code)
+    template.render(&mut ctx, buffer, code.as_ref())
   }
   /// register function
   pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
@@ -182,7 +195,7 @@ impl Rof {
                       // remove template cache
                       remove_cached_template(cur_path);
                       // compile again
-                      if let Err(e) = Rof::parse_template(cur_path, &rof_options) {
+                      if let Err(e) = Rof::parse_template(cur_path, None, &rof_options) {
                         println!("parse template file '{:?}' error:{}", cur_path, e);
                       }
                     }
@@ -233,7 +246,7 @@ impl Rof {
         for opt_path in matched_paths {
           let cur_path = opt_path?;
           if !is_exclude_path(&cur_path) {
-            Rof::parse_template(&cur_path, &self.options)?;
+            Rof::parse_template(&cur_path, None, &self.options)?;
           }
         }
       }
@@ -244,32 +257,39 @@ impl Rof {
   // parse template
   pub(crate) fn parse_template(
     abs_tmpl_file: &PathBuf,
+    static_code: Option<Vec<Byte>>,
     options: &RofOptions,
-  ) -> GenResult<(RefTemplate, Vec<Byte>)> {
-    // read the template file
-    // cache the template
-    let mut code = vec![];
-    let mut file = File::open(abs_tmpl_file).map_err(|e| {
-      RuntimeError::OpenTemplateFail(
-        (0, 0),
-        format!("can't open template file {:?}:{}", abs_tmpl_file, e),
-      )
-    })?;
-    file.read_to_end(&mut code).map(|e| {
-      RuntimeError::OpenTemplateFail(
-        (0, 0),
-        format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
-      )
-    })?;
-    if let Some(template) = get_cached_template(abs_tmpl_file) {
+  ) -> GenResult<(RefTemplate, RefCode)> {
+    if let Some(cached_template) = get_cached_template(abs_tmpl_file) {
       // template from cache
-      Ok((template, code))
+      Ok(cached_template)
     } else {
+      // read the template file
+      // cache the template
+      let code = if let Some(code) = static_code {
+        code
+      } else {
+        let mut code = vec![];
+        let mut file = File::open(abs_tmpl_file).map_err(|e| {
+          RuntimeError::OpenTemplateFail(
+            (0, 0),
+            format!("can't open template file {:?}:{}", abs_tmpl_file, e),
+          )
+        })?;
+        file.read_to_end(&mut code).map(|e| {
+          RuntimeError::OpenTemplateFail(
+            (0, 0),
+            format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
+          )
+        })?;
+        code
+      };
       // generate the template
       let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
       let template = Rc::new(template.into_owned());
       let result = template.clone();
-      set_cached_template(abs_tmpl_file.clone(), template);
+      let code = Rc::new(code);
+      set_cached_template(abs_tmpl_file.clone(), (template, code.clone()));
       Ok((result, code))
     }
   }

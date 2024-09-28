@@ -61,7 +61,7 @@ thread_local! {
           // check include chains
           set_include_chain(&parent_tmpl_file, &cur_tmpl_file, &location)?;
           // parse the include template file
-          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, &rof_options).map_err(|mut e: Error| -> Error {
+          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, None, &rof_options).map_err(|mut e: Error| -> Error {
             if let Some(RuntimeError::OpenTemplateFail(code_range, _)) = e.downcast_mut::<RuntimeError>() {
               *code_range = location;
             }
@@ -79,12 +79,12 @@ thread_local! {
           if is_assign {
             let mut cur_output = vec![];
             // render the include template
-            cur_template.render(&mut cur_context, &mut cur_output, &code)?;
+            cur_template.render(&mut cur_context, &mut cur_output, code.as_ref())?;
             // return the render value
             Ok(RofValue::from(std::str::from_utf8(&cur_output).unwrap()))
           } else {
             // render the include template
-            cur_template.render(&mut cur_context, output, &code)?;
+            cur_template.render(&mut cur_context, output, code.as_ref())?;
             // return empty
             Ok(RofValue::undefined())
           }
