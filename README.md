@@ -34,6 +34,8 @@ Next, create a template directory and then within that directory, create your te
 <div>content:{%$.content%}</div>
 ```
 
+#### in project
+
 ```rust
 use rof::{Rof, rof_ctx, RofOptions};
 use rof::context::RofContext;
@@ -46,6 +48,7 @@ pub struct Data{
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+  // render template file
   let rof = Rof::new(RofOptions{
     left_delimiter: "{%", // default
     right_delimiter: "%}", // default
@@ -54,10 +57,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   let mut buf = vec![];
   let data = Data{
     title: String::from("A sample template of ROF"),
-    content: String::from("ROF's syntax is similar to the JS"),
+    content: String::from("ROF's expression use syntax similar to the JS"),
   };
   rof.render_template("sample.rof", rof_ctx!(data), &mut buf)?;
+  // render code
+  buf.clear();
+  rof.render_code("{%$%}", rof_ctx!("hello,rof!"), &mut buf)?;
+  // add template
 }
+
+
 ```
 
 ## Details

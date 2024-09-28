@@ -5,7 +5,7 @@ use crate::{
   RofOptions,
 };
 use serde::Serialize;
-use std::{collections::HashMap, path::PathBuf};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 #[derive(Debug)]
 pub struct RofContext {
@@ -16,6 +16,7 @@ pub struct RofContext {
   pub(crate) template_path: PathBuf,
   pub(crate) rof_options: RofOptions,
   pub(crate) position: CodeRange,
+  pub(crate) template_names: Rc<RefCell<Vec<String>>>,
 }
 
 impl Default for RofContext {
@@ -43,6 +44,7 @@ impl RofContext {
       rof_options: Default::default(),
       template_path: Default::default(),
       position: Default::default(),
+      template_names: Default::default(),
     }
   }
   /// from value impl serialize
@@ -134,6 +136,12 @@ impl RofContext {
   // get template path
   pub(crate) fn get_template_path(&mut self) -> &PathBuf {
     &self.template_path
+  }
+  pub(crate) fn set_template_names(&mut self, template_names: Rc<RefCell<Vec<String>>>) {
+    self.template_names = template_names
+  }
+  pub(crate) fn get_template_names(&self) -> &Rc<RefCell<Vec<String>>> {
+    &self.template_names
   }
 }
 

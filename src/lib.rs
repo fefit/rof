@@ -79,6 +79,7 @@ pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
 #[derive(Default)]
 pub struct Rof {
   pub options: RofOptions,
+  pub(crate) template_names: Rc<RefCell<Vec<String>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -104,17 +105,23 @@ impl Rof {
     if !options.template_dir.is_absolute() {
       options.template_dir = get_absolute_path(options.template_dir, &get_work_dir());
     }
-    Rof { options }
+    Rof {
+      options,
+      template_names: Rc::new(RefCell::new(vec![])),
+    }
   }
   /// register a code template
   pub fn add_template<C: AsRef<[Byte]> + ?Sized>(
-    &self,
+    &mut self,
     tmpl_name: &str,
     code: &C,
-  ) -> GenResult<&Self> {
-    let options = &self.options;
-    let tmpl_file = get_absolute_path(tmpl_name, &options.template_dir);
-    Rof::parse_template(&tmpl_file, Some(code.as_ref().to_vec()), options)?;
+  ) -> GenResult<&mut Self> {
+    self.template_names.borrow_mut().push(tmpl_name.to_string());
+    Rof::parse_template(
+      &PathBuf::from(tmpl_name),
+      Some(code.as_ref().to_vec()),
+      &self.options,
+    )?;
     Ok(self)
   }
 
@@ -125,10 +132,20 @@ impl Rof {
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
-    let tmpl_file: PathBuf = get_absolute_path(tmpl_file, &self.options.template_dir);
+    let tmpl_file = tmpl_file.into();
+    let tmpl_file: PathBuf = if self
+      .template_names
+      .borrow()
+      .contains(&tmpl_file.display().to_string())
+    {
+      tmpl_file
+    } else {
+      get_absolute_path(tmpl_file, &self.options.template_dir)
+    };
     let (template, code) = Rof::parse_template(&tmpl_file, None, &self.options)?;
     ctx.set_rof_options(self.options.clone());
     ctx.set_template_path(tmpl_file);
+    ctx.set_template_names(self.template_names.clone());
     template.render(&mut ctx, buffer, code.as_ref())
   }
   /// register function

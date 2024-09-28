@@ -9,7 +9,7 @@ use crate::{
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
-use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, rc::Rc};
 
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
@@ -55,9 +55,13 @@ thread_local! {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();
           let parent_tmpl_file = ctx.get_template_path().clone();
+          let template_names = ctx.get_template_names();
           // paths
-          let parent_tmpl_dir = parent_tmpl_file.parent().unwrap();
-          let cur_tmpl_file = get_absolute_path(file_path, parent_tmpl_dir);
+          let cur_tmpl_file = if template_names.borrow().contains(file_path){
+            PathBuf::from(file_path)
+          } else {
+            get_absolute_path(file_path, parent_tmpl_file.parent().unwrap())
+          };
           // check include chains
           set_include_chain(&parent_tmpl_file, &cur_tmpl_file, &location)?;
           // parse the include template file

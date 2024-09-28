@@ -32,7 +32,7 @@ pub struct Person {
 
 fn main() -> GenResult<()> {
   // create a new ROF engine
-  let rof = Rof::new(RofOptions {
+  let mut rof = Rof::new(RofOptions {
     template_dir: PathBuf::from("./examples/template"),
     ..Default::default()
   });
