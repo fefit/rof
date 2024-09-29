@@ -1,7 +1,9 @@
 use chrono::Utc;
 use rof::{
   context::RofContext,
+  error::RuntimeError,
   expr::Expr,
+  func::FuncType,
   rof_ctx, rof_value,
   types::GenResult,
   value::{ContextValueExecutor, RofDateTime, RofValue, Value},
@@ -31,6 +33,26 @@ pub struct Person {
 }
 
 fn main() -> GenResult<()> {
+  Rof::reg_fn(
+    FuncType::Global,
+    "concat_all",
+    Rc::new(|_, args, ctx, _| {
+      if args.is_empty() {
+        return Err(
+          RuntimeError::InvalidArgument(
+            *ctx.get_position(),
+            String::from("'concat_all' method need at least one parameter"),
+          )
+          .into(),
+        );
+      }
+      let mut ret = String::new();
+      for arg in args {
+        ret.push_str(&arg.to_string());
+      }
+      Ok(RofValue::from(ret))
+    }),
+  );
   // create a new ROF engine
   let mut rof = Rof::new(RofOptions {
     template_dir: PathBuf::from("./examples/template"),
@@ -92,7 +114,8 @@ fn main() -> GenResult<()> {
   // string
   buf.clear();
   rof.render("string.rof", rof_ctx!(), &mut buf)?;
-  assert!(buf_to_string(&buf).contains("split:a,b,c,,"));
+  assert!(buf_to_string(&buf).contains("split:a,b,c,,."));
+  assert!(buf_to_string(&buf).contains("concat_all:13hello."));
   // array
   buf.clear();
   rof.render("array.rof", rof_ctx!(), &mut buf)?;

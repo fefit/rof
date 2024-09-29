@@ -4,7 +4,7 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
 
 ## Goals
 
-**Easily**: The expression syntax closely follows JavaScript language, making it simple and quick to write, especially user-friendly for frontend developers.
+**Easily**: The expression syntax closely follows JavaScript language(note:statements blocks are not supported), making it simple and quick to write, especially user-friendly for frontend developers.
 
 **Powerful**: Support `array`, `object`, and their corresponding common methods, includes built-in `date` and `regular expression` types, meeting most template development requirements.
 
@@ -207,7 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
    Any code within a raw block will be treated as plain text, and its content will not undergo parsing for ROF syntax.
 
    ```js
-   {%raw%} {%1+2%} anything in raw block will take as plain text {%/raw%}
+   {%raw%} {%1+2%} Any code within a raw block will not be parsed by the ROF template syntax. {%/raw%}
    ```
 
 6. **comment**
@@ -237,6 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 3. **`rof_ctx!`** macro, can accept various types of data such as `number`, `string`, `boolean`, `array`, `object`, and variable identifiers that implement the `Serialize` trait.
 
 In fact, the `rof_ctx!` macro can directly replace the `RofContext::from_ser` method and in most cases it can also replace the `RofContext::from_str` method. Therefore, Therefore, it is recommended to use the `rof_ctx!` macro directly to define the root object data for template file or template code.
+
+As shown in the example code earlier, in the template, you can use the `$` symbol to access the root object of the `RofContext` data injected into the template.
 
 ```rust
 use rof::{Rof, rof_ctx};
@@ -349,6 +351,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   - **`typeof(any)`** string
   - **`range(start,end[,step])`** Range
 
+### Register custom global functions or object methods
+
+```rust
+use rof::func::FuncType;
+use rof::error::RuntimError;
+use std::collections::Rc;
+Rof::reg_fn(
+  FuncType::Global,
+  "concat_all",
+  Rc::new(|_, args, ctx, _| {
+    if args.is_empty() {
+      return Err(
+        RuntimeError::InvalidArgument(
+          *ctx.get_position(),
+          String::from("'concat_all' method need at least one parameter"),
+        )
+        .into(),
+      );
+    }
+    let mut ret = String::new();
+    for arg in args {
+      ret.push_str(&arg.to_string());
+    }
+    Ok(RofValue::from(ret))
+  }),
+);
 ```
+
+```html
 
 ```

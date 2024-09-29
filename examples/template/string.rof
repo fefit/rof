@@ -1,1 +1,2 @@
-split:{%for(item in "a1b1c1".split('1'))%}{%item%},{%/for%}
+split:{%for(item in "a1b1c1".split('1'))%}{%item%},{%/for%}.
+concat_all:{%concat_all(1,3,"hello")%}.

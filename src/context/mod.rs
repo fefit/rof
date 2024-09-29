@@ -80,7 +80,7 @@ impl RofContext {
   pub(crate) fn set_position(&mut self, position: CodeRange) {
     self.position = position;
   }
-  pub(crate) fn get_position(&self) -> &CodeRange {
+  pub fn get_position(&self) -> &CodeRange {
     &self.position
   }
   pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
@@ -109,15 +109,15 @@ impl RofContext {
     None
   }
   // add new scope
-  pub(crate) fn push_scope(&mut self) {
+  pub fn push_scope(&mut self) {
     self.scopes.push(HashMap::new());
   }
   // remove scope
-  pub(crate) fn pop_scope(&mut self) {
+  pub fn pop_scope(&mut self) {
     self.scopes.pop();
   }
   // set scope value
-  pub(crate) fn set(&mut self, name: &str, value: RofValue) {
+  pub fn set(&mut self, name: &str, value: RofValue) {
     let last_scope = self.scopes.last_mut().expect("the root scope must exist");
     last_scope.insert(String::from(name), value);
   }
