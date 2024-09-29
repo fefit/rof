@@ -25,7 +25,9 @@ or just add the rof dependency to your `cargo.toml`
 rof = "0.1.0"
 ```
 
-Next, create a template directory and then within that directory, create your template file(e.g. views/sample.rof). If you prefer to render content without using templates, you can directly use the `render_code` method to render a string as template content.
+Next, you can use ROF to render **a template file**, **a named string template**, or **plain string**.
+
+### 1. Template file example
 
 #### views/sample.rof
 
@@ -34,7 +36,7 @@ Next, create a template directory and then within that directory, create your te
 <div>content:{%$.content%}</div>
 ```
 
-#### in project
+#### code in project
 
 ```rust
 use rof::{Rof, rof_ctx, RofOptions};
@@ -59,17 +61,67 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     title: String::from("A sample template of ROF"),
     content: String::from("ROF's expression use syntax similar to the JS"),
   };
-  rof.render_template("sample.rof", rof_ctx!(data), &mut buf)?;
-  // render code
-  buf.clear();
-  rof.render_code("{%$%}", rof_ctx!("hello,rof!"), &mut buf)?;
-  // add template
+  rof.render("sample.rof", rof_ctx!(data), &mut buf)?;
 }
-
-
 ```
 
-## Details
+### 2. A named string code template example
+
+```rust
+use rof::{Rof, rof_ctx, RofOptions};
+use rof::context::RofContext;
+use std::path::PathBuf;
+
+#[derive(Serialize)]
+pub struct Data{
+  pub title: String,
+  pub content: String,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  // render template file
+  let mut rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  let data = Data{
+    title: String::from("A sample template of ROF"),
+    content: String::from("ROF's expression use syntax similar to the JS"),
+  };
+  rof.add_template("sample.code", r##"
+    <div>title:{%$.title%}</div>
+    <div>content:{%$.content%}</div>
+  "##).render("sample.code", rof_ctx!(data), &mut buf)?;
+}
+```
+
+### 3. plain string
+
+```rust
+use rof::{Rof, rof_ctx, RofOptions};
+use rof::context::RofContext;
+use std::path::PathBuf;
+
+#[derive(Serialize)]
+pub struct Data{
+  pub title: String,
+  pub content: String,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  // render template file
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  let data = Data{
+    title: String::from("A sample template of ROF"),
+    content: String::from("ROF's expression use syntax similar to the JS"),
+  };
+  rof.render_code(r##"
+    <div>title:{%$.title%}</div>
+    <div>content:{%$.content%}</div>
+  "##, rof_ctx!(data), &mut buf)?;
+}
+```
+
+## Overview
 
 ### Syntax
 
@@ -296,3 +348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   - **`object_values(obj)`** array
   - **`typeof(any)`** string
   - **`range(start,end[,step])`** Range
+
+```
+
+```
