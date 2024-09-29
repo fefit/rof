@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{FixedOffset, TimeZone, Utc};
 use rof::{
   context::RofContext,
   error::RuntimeError,
@@ -28,8 +28,8 @@ pub struct Person {
   pub name: &'static str,
   pub age: u8,
   pub is_student: bool,
-  pub date: RofDateTime,
-  pub mates: Option<HashMap<&'static str, Box<Person>>>,
+  pub update: chrono::DateTime<FixedOffset>,
+  pub friends: Vec<Person>,
 }
 
 fn main() -> GenResult<()> {
@@ -127,6 +127,29 @@ fn main() -> GenResult<()> {
     .add_template("index", "{%include('sub', { name: 'test name'})%}")?
     .render("index", rof_ctx!(), &mut buf)?;
   assert_eq!(buf_to_string(&buf), "test name");
+  // render serialize data
+  buf.clear();
+  let person = Person {
+    name: "Jack",
+    age: 28,
+    is_student: false,
+    update: FixedOffset::east_opt(8 * 3600)
+      .unwrap()
+      .with_ymd_and_hms(2024, 9, 30, 11, 20, 33)
+      .unwrap(),
+    friends: vec![Person {
+      name: "Jerry",
+      age: 25,
+      is_student: false,
+      update: FixedOffset::east_opt(8 * 3600)
+        .unwrap()
+        .with_ymd_and_hms(2024, 9, 30, 11, 20, 33)
+        .unwrap(),
+      friends: vec![],
+    }],
+  };
+  rof.render("serialize.rof", rof_ctx!(person), &mut buf)?;
+  assert!(buf_to_string(&buf).contains("Jack has 1 friends."));
   // return
   Ok(())
 }

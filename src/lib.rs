@@ -4,9 +4,9 @@ use std::{
   convert::TryFrom,
   fs::File,
   io::{Read, Write},
-  ops::Deref,
   path::{Path, PathBuf},
   rc::Rc,
+  sync::{Arc, Mutex},
 };
 
 use context::RofContext;
@@ -20,10 +20,12 @@ use glob::{glob, Pattern};
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
-  EventKind, RecursiveMode, Watcher,
+  EventKind, RecommendedWatcher, RecursiveMode, Watcher,
 };
+#[cfg(feature = "dev")]
+use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult};
+use types::{Byte, GenResult, SyncStringList};
 use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
@@ -71,15 +73,50 @@ pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize
 
 #[cfg(feature = "dev")]
 #[derive(Debug, Default)]
-pub struct WatchOptions<'a, S: Deref<Target = &'a str>> {
-  pub precompile: bool,
-  pub exclude: Vec<S>,
+pub struct WatchOptions {
+  pub(crate) is_precompile: bool,
+  pub(crate) excludes: Vec<String>,
 }
 
+#[cfg(feature = "dev")]
+impl WatchOptions {
+  /// create a watch options builder
+  pub fn builder() -> WatchOptionsBuilder {
+    WatchOptionsBuilder::default()
+  }
+}
+
+#[cfg(feature = "dev")]
 #[derive(Default)]
+pub struct WatchOptionsBuilder {
+  watch_options: WatchOptions,
+}
+
+#[cfg(feature = "dev")]
+impl WatchOptionsBuilder {
+  /// set watch options `is_precompile=true`
+  /// compile all the matched ROF template file once the `watch()` run.
+  pub fn precompile(self) -> Self {
+    let mut watch_options = self.watch_options;
+    watch_options.is_precompile = true;
+    Self { watch_options }
+  }
+  /// exclude certain files that you do not want to be watched by using glob syntax.
+  pub fn add_exclude<S: ToString>(self, exclude: S) -> Self {
+    let mut watch_options = self.watch_options;
+    watch_options.excludes.push(exclude.to_string());
+    Self { watch_options }
+  }
+  /// return the configed watch options
+  pub fn build(self) -> WatchOptions {
+    self.watch_options
+  }
+}
+
+#[derive(Default, Clone)]
 pub struct Rof {
-  pub options: RofOptions,
-  pub(crate) template_names: Rc<RefCell<Vec<String>>>,
+  pub options: Arc<RofOptions>,
+  pub(crate) template_names: SyncStringList,
 }
 
 #[derive(Debug, Clone)]
@@ -106,8 +143,8 @@ impl Rof {
       options.template_dir = get_absolute_path(options.template_dir, &get_work_dir());
     }
     Rof {
-      options,
-      template_names: Rc::new(RefCell::new(vec![])),
+      options: Arc::new(options),
+      template_names: Arc::new(Mutex::new(vec![])),
     }
   }
   /// register a code template
@@ -116,7 +153,11 @@ impl Rof {
     tmpl_name: &str,
     code: &C,
   ) -> GenResult<&mut Self> {
-    self.template_names.borrow_mut().push(tmpl_name.to_string());
+    self
+      .template_names
+      .lock()
+      .unwrap()
+      .push(tmpl_name.to_string());
     Rof::parse_template(
       &PathBuf::from(tmpl_name),
       Some(code.as_ref().to_vec()),
@@ -135,7 +176,8 @@ impl Rof {
     let tmpl_file = tmpl_file.into();
     let tmpl_file: PathBuf = if self
       .template_names
-      .borrow()
+      .lock()
+      .unwrap()
       .contains(&tmpl_file.display().to_string())
     {
       tmpl_file
@@ -170,100 +212,113 @@ impl Rof {
 
   /// watch the template file's changing and compile
   #[cfg(feature = "dev")]
-  pub fn watch<'a, S: Deref<Target = &'a str>>(
-    &self,
-    options: &WatchOptions<'a, S>,
-  ) -> GenResult<()> {
+  pub fn watch(&self, options: &WatchOptions) -> GenResult<()> {
     // root directory
     let root_dir = &self.options.template_dir;
-    // precompile
-    let need_precompile = options.precompile;
-    // check if has exclude
-    let is_exclude_path: Box<dyn Fn(&Path) -> bool> = if options.exclude.is_empty() {
+    // is_precompile
+    let need_precompile = options.is_precompile;
+    // check if has excludes
+    let is_exclude_path: Box<dyn Fn(&Path) -> bool> = if options.excludes.is_empty() {
       Box::new(|_: &Path| -> bool { false })
     } else {
-      // create exclude patterns
-      let mut exclude = Vec::with_capacity(options.exclude.len());
-      for pat in &options.exclude {
+      // create excludes patterns
+      let mut excludes = Vec::with_capacity(options.excludes.len());
+      for pat in &options.excludes {
         let pat = Pattern::new(pat.as_ref())?;
-        exclude.push(pat);
+        excludes.push(pat);
       }
       Box::new(move |cur_path: &Path| -> bool {
         let cur_file = cur_path.strip_prefix(root_dir).unwrap();
-        exclude
+        excludes
           .iter()
           .any(|pat| pat.matches(&cur_file.display().to_string()))
       })
     };
+    // create the watcher
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = RecommendedWatcher::new(tx, Default::default())?;
+    // watch the root dir
+    watcher.watch(root_dir, RecursiveMode::Recursive)?;
     // create a watcher
     let rof_options = self.options.clone();
-    let mut watcher =
-      notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| match res {
-        Ok(event) => {
-          // compile template when files change
-          match event.kind {
-            EventKind::Modify(modify_kind) => {
-              match modify_kind {
-                ModifyKind::Data(DataChange::Content) => {
-                  // change file data
-                  for cur_path in &event.paths {
-                    if has_cached_template(cur_path) {
-                      println!("Recompile the template file:{:?}", cur_path);
-                      // remove template cache
-                      remove_cached_template(cur_path);
-                      // compile again
-                      if let Err(e) = Rof::parse_template(cur_path, None, &rof_options) {
-                        println!("parse template file '{:?}' error:{}", cur_path, e);
+    // watch the file change
+    thread::spawn(move || {
+      for res in rx {
+        match res {
+          Ok(event) => {
+            println!("event:{:?}", event);
+            // compile template when files change
+            match event.kind {
+              EventKind::Modify(modify_kind) => {
+                match modify_kind {
+                  ModifyKind::Data(DataChange::Content) => {
+                    // change file data
+                    for cur_path in &event.paths {
+                      if has_cached_template(cur_path) {
+                        println!("Recompile the template file:{:?}", cur_path);
+                        // remove template cache
+                        remove_cached_template(cur_path);
+                        // compile again
+                        if let Err(e) = Rof::parse_template(cur_path, None, &rof_options) {
+                          println!("parse template file '{:?}' error:{}", cur_path, e);
+                        }
                       }
                     }
                   }
-                }
-                ModifyKind::Name(RenameMode::From) => {
-                  // remove the cached template
-                  for cur_path in &event.paths {
-                    let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                    if remove_cached_template_by(handle) > 0 {
-                      println!("removed the cached template '{:?}'", cur_path);
+                  ModifyKind::Name(RenameMode::From) => {
+                    // remove the cached template
+                    for cur_path in &event.paths {
+                      let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
+                      if remove_cached_template_by(handle) > 0 {
+                        println!("removed the cached template '{:?}'", cur_path);
+                      }
                     }
                   }
-                }
-                _ => {}
-              };
-            }
-            EventKind::Remove(remove_kind) => {
-              match remove_kind {
-                RemoveKind::File => {
-                  // remove the files
-                  for cur_path in &event.paths {
-                    remove_cached_template(cur_path);
+                  _ => {}
+                };
+              }
+              EventKind::Remove(remove_kind) => {
+                match remove_kind {
+                  RemoveKind::File => {
+                    // remove the files
+                    for cur_path in &event.paths {
+                      remove_cached_template(cur_path);
+                    }
                   }
-                }
-                RemoveKind::Folder => {
-                  // remove templates under the folder
-                  for cur_path in &event.paths {
-                    let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                    remove_cached_template_by(handle);
+                  RemoveKind::Folder => {
+                    // remove templates under the folder
+                    for cur_path in &event.paths {
+                      let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
+                      remove_cached_template_by(handle);
+                    }
                   }
-                }
-                _ => {}
-              };
-            }
-            _ => {
-              // ignore other kinds of file changes
+                  _ => {}
+                };
+              }
+              _ => {
+                // ignore other kinds of file changes
+              }
             }
           }
+          Err(e) => {
+            println!("watch error: {}", e);
+          }
         }
-        Err(e) => {}
-      })?;
-    // watch the root dir
-    watcher.watch(root_dir, RecursiveMode::Recursive)?;
-    // judge if need precompile
+      }
+    });
+    // judge if need is_precompile
     if need_precompile {
       for matched_paths in glob(&root_dir.join("**/*.*").display().to_string()).into_iter() {
         for opt_path in matched_paths {
           let cur_path = opt_path?;
           if !is_exclude_path(&cur_path) {
-            Rof::parse_template(&cur_path, None, &self.options)?;
+            println!("[ROF] compile template: {:?}", cur_path);
+            if let Err(e) = Rof::parse_template(&cur_path, None, &self.options) {
+              println!(
+                "[ROF] compile error: template -> {:?}, error -> {}",
+                cur_path, e
+              );
+            }
           }
         }
       }

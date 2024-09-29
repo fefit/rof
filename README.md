@@ -68,57 +68,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### 2. A named string code template example
 
 ```rust
-use rof::{Rof, rof_ctx, RofOptions};
-use rof::context::RofContext;
-use std::path::PathBuf;
-
-#[derive(Serialize)]
-pub struct Data{
-  pub title: String,
-  pub content: String,
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-  // render template file
-  let mut rof = Rof::new(Default::default());
-  let mut buf = vec![];
-  let data = Data{
-    title: String::from("A sample template of ROF"),
-    content: String::from("ROF's expression use syntax similar to the JS"),
-  };
-  rof.add_template("sample.code", r##"
-    <div>title:{%$.title%}</div>
-    <div>content:{%$.content%}</div>
-  "##).render("sample.code", rof_ctx!(data), &mut buf)?;
-}
+// ...
+rof.add_template("sample.code", r##"
+  <div>title:{%$.title%}</div>
+  <div>content:{%$.content%}</div>
+"##).render("sample.code", rof_ctx!(data), &mut buf)?;
 ```
 
 ### 3. plain string
 
 ```rust
-use rof::{Rof, rof_ctx, RofOptions};
-use rof::context::RofContext;
-use std::path::PathBuf;
-
-#[derive(Serialize)]
-pub struct Data{
-  pub title: String,
-  pub content: String,
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-  // render template file
-  let rof = Rof::new(Default::default());
-  let mut buf = vec![];
-  let data = Data{
-    title: String::from("A sample template of ROF"),
-    content: String::from("ROF's expression use syntax similar to the JS"),
-  };
-  rof.render_code(r##"
-    <div>title:{%$.title%}</div>
-    <div>content:{%$.content%}</div>
-  "##, rof_ctx!(data), &mut buf)?;
-}
+// ...
+rof.render_code(r##"
+  <div>title:{%$.title%}</div>
+  <div>content:{%$.content%}</div>
+"##, rof_ctx!(data), &mut buf)?;
 ```
 
 ## Overview
@@ -379,6 +343,6 @@ Rof::reg_fn(
 );
 ```
 
-```html
-
+```js
+{%concat_all(1, 3, "hello")%} // output: 13hello
 ```

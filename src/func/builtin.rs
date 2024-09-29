@@ -57,7 +57,7 @@ thread_local! {
           let parent_tmpl_file = ctx.get_template_path().clone();
           let template_names = ctx.get_template_names();
           // paths
-          let cur_tmpl_file = if template_names.borrow().contains(file_path){
+          let cur_tmpl_file = if template_names.lock().unwrap().contains(file_path){
             PathBuf::from(file_path)
           } else {
             get_absolute_path(file_path, parent_tmpl_file.parent().unwrap())

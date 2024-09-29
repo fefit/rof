@@ -2,6 +2,7 @@ use std::{
   borrow::Cow,
   fmt::Debug,
   ops::{Add, Range},
+  sync::{Arc, Mutex},
 };
 
 use anyhow::Result as AnyhowResult;
@@ -11,8 +12,9 @@ pub type RefByteList<'a> = &'a [Byte];
 pub type CowByteList<'a> = Cow<'a, [Byte]>;
 pub type Vec2Indexs = (usize, usize);
 pub type GenResult<T> = AnyhowResult<T>;
-
 pub type CodeRange = (usize, usize);
+pub type SyncMut<T> = Arc<Mutex<T>>;
+pub type SyncStringList = SyncMut<Vec<String>>;
 
 pub fn into_range(code_range: &CodeRange) -> Range<usize> {
   code_range.0..code_range.1

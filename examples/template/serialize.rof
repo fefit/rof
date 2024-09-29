@@ -1,0 +1,14 @@
+<p>name:{%$.name%}</p>
+<p>age:{%$.age%}</p>
+<p>is_student:{%$.is_student%}</p>
+{%if($.friends.length > 0)%}
+<div>
+  {%$.name%} has {%$.friends.length%} friends.
+  they are:
+  {%for(person in $.friends)%}
+    {%person.name%}|{%person.age%}|{%person.is_student%}|{%person.friends.length%}
+  {%/for%}
+</div>
+{%else%}
+<p>{%$.name%} has no friends.<p>
+{%/if%}

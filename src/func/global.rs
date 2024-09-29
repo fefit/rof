@@ -183,6 +183,15 @@ thread_local! {
       }
       Ok(RofValue::undefined())
     }));
+    // default
+    fns.insert("default", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      for arg in args {
+        if !arg.is_nullish(){
+          return Ok(arg);
+        }
+      }
+      Ok(RofValue::undefined())
+    }));
     // return fns
     RefCell::new(fns)
   };

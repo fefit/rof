@@ -1,11 +1,11 @@
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
-  types::{CodeRange, GenResult},
+  types::{CodeRange, GenResult, SyncStringList},
   value::{RofValue, Value},
   RofOptions,
 };
 use serde::Serialize;
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 #[derive(Debug)]
 pub struct RofContext {
@@ -14,9 +14,9 @@ pub struct RofContext {
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
   pub(crate) template_path: PathBuf,
-  pub(crate) rof_options: RofOptions,
+  pub(crate) rof_options: Arc<RofOptions>,
   pub(crate) position: CodeRange,
-  pub(crate) template_names: Rc<RefCell<Vec<String>>>,
+  pub(crate) template_names: SyncStringList,
 }
 
 impl Default for RofContext {
@@ -122,11 +122,11 @@ impl RofContext {
     last_scope.insert(String::from(name), value);
   }
   // set rof options
-  pub(crate) fn set_rof_options(&mut self, rof_options: RofOptions) {
+  pub(crate) fn set_rof_options(&mut self, rof_options: Arc<RofOptions>) {
     self.rof_options = rof_options;
   }
   // get rof options
-  pub(crate) fn get_rof_options(&mut self) -> &RofOptions {
+  pub(crate) fn get_rof_options(&mut self) -> &Arc<RofOptions> {
     &self.rof_options
   }
   // set template path
@@ -137,10 +137,10 @@ impl RofContext {
   pub(crate) fn get_template_path(&mut self) -> &PathBuf {
     &self.template_path
   }
-  pub(crate) fn set_template_names(&mut self, template_names: Rc<RefCell<Vec<String>>>) {
+  pub(crate) fn set_template_names(&mut self, template_names: SyncStringList) {
     self.template_names = template_names
   }
-  pub(crate) fn get_template_names(&self) -> &Rc<RefCell<Vec<String>>> {
+  pub(crate) fn get_template_names(&self) -> &SyncStringList {
     &self.template_names
   }
 }
@@ -257,11 +257,11 @@ macro_rules! rof_value_object_key {
   }};
   // an identifier key
   (@obj [$($expr:expr,)*] $key:ident : $($rest:tt)*) => {
-    $crate::rof_value_object_value!(@obj [$($expr,)* RofValue::from(::std::stringify!($key)),] $($rest)*)
+    $crate::rof_value_object_value!(@obj [$($expr,)* $crate::value::RofValue::from(::std::stringify!($key)),] $($rest)*)
   };
   // a literal key
   (@obj [$($expr:expr,)*] $key:literal : $($rest:tt)*) => {
-    $crate::rof_value_object_value!(@obj [$($expr,)* RofValue::from(::std::stringify!($key)),] $($rest)*)
+    $crate::rof_value_object_value!(@obj [$($expr,)* $crate::value::RofValue::from(::std::stringify!($key)),] $($rest)*)
   };
   // unexpected object key
   (@obj [$($expr:expr,)*] $unexpected_key:tt) => {
