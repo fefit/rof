@@ -11,7 +11,7 @@ thread_local! {
     fns.insert("hasOwnProperty", Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       let obj = extract_this_object(this)?;
       let flag = if let Some(first_arg) = args.first(){
-        match first_arg.inner_value.lock().unwrap().deref(){
+        match first_arg.inner_value.lock().deref(){
           Value::String(key) => {
             obj.contains_key(key)
           }

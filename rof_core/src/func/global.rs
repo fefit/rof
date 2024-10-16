@@ -25,7 +25,7 @@ thread_local! {
     // global 're' method: creating a Regex instance
     fns.insert("re", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let (location, reason) = if let Some(first_arg) = args.first() {
-        if let Value::String(rule) = first_arg.inner_value.lock().unwrap().deref(){
+        if let Value::String(rule) = first_arg.inner_value.lock().deref(){
           let re = RegExp::try_from(rule.as_str())?;
           return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
         }
@@ -39,7 +39,7 @@ thread_local! {
     fns.insert("range", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
         let opt_step = if let Some(third_arg) = args.get(2){
-          match third_arg.inner_value.lock().unwrap().deref(){
+          match third_arg.inner_value.lock().deref(){
             Value::Int(step) => Some(*step as f64),
             Value::Float(step) => Some(*step),
             _ => None
@@ -48,7 +48,7 @@ thread_local! {
           Some(1.0)
         };
         if let Some(step) = opt_step{
-          let cur_range = match (first_arg.inner_value.lock().unwrap().deref(), second_arg.inner_value.lock().unwrap().deref()){
+          let cur_range = match (first_arg.inner_value.lock().deref(), second_arg.inner_value.lock().deref()){
             (&Value::Int(from), &Value::Int(to)) => {
               (from as f64, to as f64, step)
             }
@@ -74,7 +74,7 @@ thread_local! {
     fns.insert("date", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         let (opt_format, opt_second_location) = if let Some(second_arg) = args.get(1){
-          if let Value::String(format) = second_arg.inner_value.lock().unwrap().deref(){
+          if let Value::String(format) = second_arg.inner_value.lock().deref(){
             (Some(format.to_string()), Some(second_arg.location))
           } else {
             return Err(RuntimeError::InvalidArgument(second_arg.location, "'date' method's second argument should be a timezon or a format string".to_string()).into());
@@ -82,7 +82,7 @@ thread_local! {
         } else {
           (None, None)
         };
-        return match first_arg.inner_value.lock().unwrap().deref() {
+        return match first_arg.inner_value.lock().deref() {
           Value::Int(timestamp) => {
             if let Some(format) = opt_format{
               if format == "local"{
@@ -149,7 +149,7 @@ thread_local! {
     fns.insert("object_parse", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         let second_arg = args.get(1);
-        return match first_arg.inner_value.lock().unwrap().deref(){
+        return match first_arg.inner_value.lock().deref(){
           Value::String(code) => {
             match RofValue::from_str(code, None){
               Ok(json_value) => Ok(json_value),

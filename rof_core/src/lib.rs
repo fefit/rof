@@ -1,13 +1,3 @@
-use std::{
-  cell::RefCell,
-  collections::HashMap,
-  convert::TryFrom,
-  fs::File,
-  io::{Read, Write},
-  path::{Path, PathBuf},
-  sync::{Arc, Mutex},
-};
-
 use context::RofContext;
 use error::{RuntimeError, TemplateError};
 use func::{
@@ -20,6 +10,16 @@ use glob::{glob, Pattern};
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
   EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+};
+use parking_lot::Mutex;
+use std::{
+  cell::RefCell,
+  collections::HashMap,
+  convert::TryFrom,
+  fs::File,
+  io::{Read, Write},
+  path::{Path, PathBuf},
+  sync::Arc,
 };
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
@@ -152,11 +152,7 @@ impl Rof {
     tmpl_name: &str,
     code: &C,
   ) -> GenResult<&mut Self> {
-    self
-      .template_names
-      .lock()
-      .unwrap()
-      .push(tmpl_name.to_string());
+    self.template_names.lock().push(tmpl_name.to_string());
     Rof::parse_template(
       &PathBuf::from(tmpl_name),
       Some(code.as_ref().to_vec()),
@@ -176,7 +172,6 @@ impl Rof {
     let tmpl_file: PathBuf = if self
       .template_names
       .lock()
-      .unwrap()
       .contains(&tmpl_file.display().to_string())
     {
       tmpl_file

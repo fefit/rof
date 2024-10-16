@@ -13,7 +13,7 @@ thread_local! {
     fns.insert("format", Arc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       let (location, reason) = if let Some(first_arg) = args.first(){
-        if let Value::String(fmt) = first_arg.inner_value.lock().unwrap().deref(){
+        if let Value::String(fmt) = first_arg.inner_value.lock().deref(){
           let fmt_str = format!("{}", date.format(fmt));
           return Ok(RofValue::from(fmt_str));
         }

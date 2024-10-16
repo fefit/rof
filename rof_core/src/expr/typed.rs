@@ -454,13 +454,8 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
               (Box::new(
                 move |ctx: &mut RofContext, output: &mut dyn Write| -> GenResult<RofValue> {
                   let left_value = left_executor.exec(ctx, output)?;
-                  let new_value = right_executor
-                    .exec(ctx, output)?
-                    .inner_value
-                    .lock()
-                    .unwrap()
-                    .clone();
-                  (*left_value.inner_value.lock().unwrap()) = new_value;
+                  let new_value = right_executor.exec(ctx, output)?.inner_value.lock().clone();
+                  (*left_value.inner_value.lock()) = new_value;
                   Ok(left_value)
                 },
               ) as ExecutorHandle),
@@ -677,7 +672,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   return cur_fn.exec(args, ctx, output);
                 }
                 // builtin functions
-                if let Value::Keyword(kt) = name.inner_value.lock().unwrap().deref() {
+                if let Value::Keyword(kt) = name.inner_value.lock().deref() {
                   let opt_fn_name = match kt {
                     KeywordType::If => Some("if"),
                     KeywordType::Elseif => Some("elseif"),
@@ -793,7 +788,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                         OperatorType::StrictEquality => l.strict_eq(&r).into(),
                         OperatorType::StrictInequality => l.strict_not_eq(&r).into(),
                         OperatorType::Assign => {
-                          (*l.inner_value.lock().unwrap()) = r.inner_value.lock().unwrap().clone();
+                          (*l.inner_value.lock()) = r.inner_value.lock().clone();
                           l
                         }
                         _ => unreachable!("not supported operator:{:?}", op),
@@ -821,7 +816,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     OperatorType::BitNot => value.bitnot(),
                     OperatorType::PrefixIncrement => {
                       let value = value.to_number();
-                      return match value.inner_value.lock().unwrap().deref_mut() {
+                      return match value.inner_value.lock().deref_mut() {
                         Value::Int(a) => {
                           *a += 1;
                           Ok((*a).into())
@@ -839,7 +834,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     }
                     OperatorType::PrefixDecrement => {
                       let value = value.to_number();
-                      return match value.inner_value.lock().unwrap().deref_mut() {
+                      return match value.inner_value.lock().deref_mut() {
                         Value::Int(a) => {
                           *a -= 1;
                           Ok((*a).into())
@@ -857,7 +852,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     }
                     OperatorType::PostfixIncrement => {
                       let value = value.to_number();
-                      return match value.inner_value.lock().unwrap().deref_mut() {
+                      return match value.inner_value.lock().deref_mut() {
                         Value::Int(a) => {
                           let value = (*a).into();
                           *a += 1;
@@ -877,7 +872,7 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                     }
                     OperatorType::PostfixDecrement => {
                       let value = value.to_number();
-                      return match value.inner_value.lock().unwrap().deref_mut() {
+                      return match value.inner_value.lock().deref_mut() {
                         Value::Int(a) => {
                           let value = (*a).into();
                           *a -= 1;

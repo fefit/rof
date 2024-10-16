@@ -50,14 +50,14 @@ thread_local! {
       let first_arg = args.remove(0);
       let is_assign = ctx.get_assign();
       let location = first_arg.location;
-      return match first_arg.inner_value.lock().unwrap().deref(){
+      return match first_arg.inner_value.lock().deref(){
         Value::String(file_path) => {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();
           let parent_tmpl_file = ctx.get_template_path().clone();
           let template_names = ctx.get_template_names();
           // paths
-          let cur_tmpl_file = if template_names.lock().unwrap().contains(file_path){
+          let cur_tmpl_file = if template_names.lock().contains(file_path){
             PathBuf::from(file_path)
           } else {
             get_absolute_path(file_path, parent_tmpl_file.parent().unwrap())

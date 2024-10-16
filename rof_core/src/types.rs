@@ -1,11 +1,11 @@
+use anyhow::Result as AnyhowResult;
+use parking_lot::Mutex;
 use std::{
   borrow::Cow,
   fmt::Debug,
   ops::{Add, Range},
-  sync::{Arc, Mutex},
+  sync::Arc,
 };
-
-use anyhow::Result as AnyhowResult;
 pub type Byte = u8;
 pub type ByteList = Vec<Byte>;
 pub type RefByteList<'a> = &'a [Byte];

@@ -19,7 +19,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         let (location, reason) = if let Some(value) = args.first(){
-          if let Value::Extend(ext_value) = value.inner_value.lock().unwrap().deref(){
+          if let Value::Extend(ext_value) = value.inner_value.lock().deref(){
             if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
               return Ok(exp.r#match(cur_str.as_str()));
             }
@@ -51,7 +51,7 @@ thread_local! {
         let cur_str = extract_this_string(this)?;
         let mut flag = false;
         if let Some(value) = args.first() {
-          flag = match value.inner_value.lock().unwrap().deref() {
+          flag = match value.inner_value.lock().deref() {
             Value::String(search) => cur_str.starts_with(search),
             _ => cur_str.starts_with(&value.to_string())
           };
@@ -66,7 +66,7 @@ thread_local! {
         let cur_str = extract_this_string(this)?;
         let mut flag = false;
         if let Some(value) = args.first() {
-          flag = match value.inner_value.lock().unwrap().deref() {
+          flag = match value.inner_value.lock().deref() {
             Value::String(search) => cur_str.ends_with(search),
             _ => cur_str.ends_with(&value.to_string())
           };
@@ -80,7 +80,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(value) = args.first() {
-          let repeat_times = match value.to_number().inner_value.lock().unwrap().deref() {
+          let repeat_times = match value.to_number().inner_value.lock().deref() {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_nan() {
@@ -110,7 +110,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
-          let opt_index = match first.inner_value.lock().unwrap().deref(){
+          let opt_index = match first.inner_value.lock().deref(){
             Value::Undefined | Value::Null => None,
             Value::String(search) => cur_str.find(search),
             _ => cur_str.find(&first.to_string()),
@@ -131,7 +131,7 @@ thread_local! {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let index = first.to_number();
-          let opt_index = match index.inner_value.lock().unwrap().deref(){
+          let opt_index = match index.inner_value.lock().deref(){
             Value::Int(int) => {
               if *int >= 0{
                 Some(*int as usize)
@@ -188,7 +188,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
-          let count = match first.inner_value.lock().unwrap().deref(){
+          let count = match first.inner_value.lock().deref(){
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
@@ -204,7 +204,7 @@ thread_local! {
           let total_chars = cur_str.chars().count();
           if count > total_chars as i64 {
             let pad = if let Some(fill) = args.get(1){
-              match fill.inner_value.lock().unwrap().deref(){
+              match fill.inner_value.lock().deref(){
                 Value::String(pad) => {
                   pad.to_string()
                 }
@@ -242,7 +242,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
-          let count = match first.inner_value.lock().unwrap().deref(){
+          let count = match first.inner_value.lock().deref(){
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
@@ -258,7 +258,7 @@ thread_local! {
           let total_chars = cur_str.chars().count();
           if count > total_chars as i64 {
             let pad = if let Some(fill) = args.get(1){
-              match fill.inner_value.lock().unwrap().deref(){
+              match fill.inner_value.lock().deref(){
                 Value::String(pad) => {
                   pad.to_string()
                 }
@@ -320,7 +320,7 @@ thread_local! {
       Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first_arg) = args.first(){
-          match first_arg.inner_value.lock().unwrap().deref(){
+          match first_arg.inner_value.lock().deref(){
             Value::String(sep) => {
               return Ok(RofValue::from(cur_str.split(sep).map(RofValue::from).collect::<Vec<RofValue>>()));
             },
@@ -351,11 +351,11 @@ thread_local! {
           } else {
             &undef
           };
-          let ret = match args[0].inner_value.lock().unwrap().deref(){
+          let ret = match args[0].inner_value.lock().deref(){
             Value::String(from) => cur_str.replacen(from, &to.to_string(), 1),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
-                if let Value::Function(rep_handle) = to.inner_value.lock().unwrap().deref(){
+                if let Value::Function(rep_handle) = to.inner_value.lock().deref(){
                   return Ok(RofValue::from(exp.replace(&cur_str, |caps: &Captures|{
                       let mut args: Vec<RofValue> = vec![];
                       for cap in caps.iter() {
@@ -399,11 +399,11 @@ thread_local! {
           } else {
             &undef
           };
-          let ret = match args[0].inner_value.lock().unwrap().deref(){
+          let ret = match args[0].inner_value.lock().deref(){
             Value::String(from) => cur_str.replace(from, &to.to_string()),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
-                if let Value::Function(rep_handle) = to.inner_value.lock().unwrap().deref(){
+                if let Value::Function(rep_handle) = to.inner_value.lock().deref(){
                   return Ok(RofValue::from(exp.replace_all(&cur_str, |caps: &Captures|{
                       let mut args: Vec<RofValue> = vec![];
                       for cap in caps.iter() {

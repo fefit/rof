@@ -17,15 +17,14 @@ use node::{
   Assign, Block, Comment, EndBlock, EndBlockType, ForInBlock, IfElseBlock, IfElseType,
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
+use parking_lot::Mutex;
 use std::{
   borrow::Cow,
   collections::HashMap,
   convert::TryFrom,
   io::Write,
   path::{Path, PathBuf},
-  sync::Mutex,
 };
-
 lazy_static! {
   pub static ref ROF_INCLUDE_CHAINS: Mutex<IncludeChains> = Mutex::new(IncludeChains::default());
 }
@@ -33,7 +32,7 @@ lazy_static! {
 pub mod node;
 
 pub fn set_include_chain(cur_path: &PathBuf, inc_path: &PathBuf, pos: &CodeRange) -> GenResult<()> {
-  let mut include_chains = ROF_INCLUDE_CHAINS.lock().unwrap();
+  let mut include_chains = ROF_INCLUDE_CHAINS.lock();
   include_chains.add_include(cur_path, inc_path, pos)
 }
 

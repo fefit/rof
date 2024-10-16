@@ -1,7 +1,7 @@
-use std::{borrow::Cow, sync::Mutex};
-
 use lazy_static::lazy_static;
 use lexer::SMR_NEST_EXPR_PARSE;
+use parking_lot::Mutex;
+use std::borrow::Cow;
 
 use self::{
   lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
@@ -488,7 +488,7 @@ impl<'s> Expr<'s> {
   ) -> GenResult<()> {
     // judge operator
     // not allowed assignment
-    let expr_options = GLOBAL_EXPR_OPTIONS.lock().unwrap();
+    let expr_options = GLOBAL_EXPR_OPTIONS.lock();
     if op.assign && expr_options.no_assign {
       return Err(SyntaxError::UnexpectedToken(start_idx, op.symbols.to_vec()).into());
     }

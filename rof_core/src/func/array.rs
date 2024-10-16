@@ -18,7 +18,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
@@ -45,7 +45,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               let mut init_value = if let Some(init_value) = args.get(1){
                 init_value.clone()
@@ -75,7 +75,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
@@ -103,7 +103,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -130,7 +130,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               let last_index = arr.len() - 1;
               for (index, value) in arr.iter().rev().enumerate(){
@@ -158,7 +158,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -185,7 +185,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               let last_index = arr.len() - 1;
               for (index, value) in arr.iter().rev().enumerate(){
@@ -214,7 +214,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -241,7 +241,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().unwrap().deref(){
+          return match first_arg.inner_value.lock().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -275,7 +275,7 @@ thread_local! {
         } else {
           let sep = if args.is_empty(){
             String::from(",")
-          } else if let Value::String(cur_sep) = args[0].inner_value.lock().unwrap().deref(){
+          } else if let Value::String(cur_sep) = args[0].inner_value.lock().deref(){
             cur_sep.to_string()
           }  else {
             args[0].to_string()
@@ -283,7 +283,7 @@ thread_local! {
           let mut ret = arr[0].to_string();
           for item in &arr[1..]{
             ret.push_str(&sep);
-            if let Value::String(value) = item.inner_value.lock().unwrap().deref(){
+            if let Value::String(value) = item.inner_value.lock().deref(){
               ret.push_str(value);
             } else {
               ret.push_str(&item.to_string());
@@ -323,7 +323,7 @@ thread_local! {
       Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          if let &Value::Int(count) = first_arg.inner_value.lock().unwrap().deref(){
+          if let &Value::Int(count) = first_arg.inner_value.lock().deref(){
             if count > 0 {
               let count = count as usize;
               let total = arr.len();
@@ -351,9 +351,9 @@ thread_local! {
       "concat",
       Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
-        let mut ret = arr.inner_value.lock().unwrap().deref().to_vec();
+        let mut ret = arr.deref().to_vec();
         for item in args.iter(){
-          if let Value::Array(item) = item.inner_value.lock().unwrap().deref(){
+          if let Value::Array(item) = item.inner_value.lock().deref(){
             ret.extend_from_slice(item);
           } else {
             ret.push(item.clone());

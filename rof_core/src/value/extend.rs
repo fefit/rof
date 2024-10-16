@@ -103,7 +103,7 @@ impl RofDynValue for RegExp {
   }
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    match key.inner_value.lock().unwrap().deref() {
+    match key.inner_value.lock().deref() {
       Value::String(str) => {
         if str == "test" {
           return Some(RofValue::from(Value::Function(Function {
@@ -117,7 +117,7 @@ impl RofDynValue for RegExp {
                 let cur_regexp = extract_this_extend(this)?;
                 if let Some(cur_regexp) = cur_regexp.deref().as_any().downcast_ref::<RegExp>() {
                   if let Some(first_arg) = args.first() {
-                    let flag = match first_arg.inner_value.lock().unwrap().deref() {
+                    let flag = match first_arg.inner_value.lock().deref() {
                       Value::String(haystack) => cur_regexp.test(haystack),
                       _ => cur_regexp.test(&first_arg.to_string()),
                     };
@@ -200,7 +200,7 @@ impl RofDynValue for ForRange {
   }
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    match key.inner_value.lock().unwrap().deref() {
+    match key.inner_value.lock().deref() {
       Value::String(str) => {
         if str == "toArray" {
           return Some(RofValue::from(Value::Function(Function {
