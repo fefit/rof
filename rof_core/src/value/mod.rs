@@ -1,13 +1,12 @@
 use core::f64;
 use std::{
   borrow::Cow,
-  cell::{Ref, RefCell, RefMut},
   collections::{btree_map, BTreeMap, HashMap},
   convert::TryFrom,
   fmt::{Debug, Display},
   io::Write,
   ops::{Deref, DerefMut},
-  rc::Rc,
+  sync::{Arc, Mutex},
   vec,
 };
 
@@ -145,11 +144,17 @@ impl Value {
         if total == 0 {
           Cow::Borrowed(&GLOBAL_EMPTY_BYTES)
         } else {
-          let mut bytes = arr[0].borrow().deref().as_bytes().to_vec();
+          let mut bytes = arr[0]
+            .inner_value
+            .locak()
+            .unwrap()
+            .deref()
+            .as_bytes()
+            .to_vec();
           if total > 1 {
             for item in &arr[1..] {
               bytes.push(b',');
-              bytes.extend_from_slice(&item.borrow().deref().as_bytes());
+              bytes.extend_from_slice(&item.inner_value.lock().unwrap().deref().as_bytes());
             }
           }
           Cow::Owned(bytes)
@@ -220,7 +225,7 @@ impl Serialize for Value {
   }
 }
 
-pub type FuncHandle = Rc<
+pub type FuncHandle = Arc<
   dyn for<'a, 'b, 'c> Fn(
     &'a Option<RofValue>,
     Vec<RofValue>,
@@ -276,15 +281,9 @@ impl<T: TimeZone> From<DateTime<T>> for RofDateTime {
   }
 }
 
-#[derive(Debug, Default, Clone)]
-pub struct RofValue {
-  pub location: CodeRange,
-  value: Rc<RefCell<Value>>,
-}
-
 pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<Ref<String>> {
   if let Some(this_value) = this {
-    Ref::filter_map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.inner_value.lock().unwrap(), |v| {
       if let Value::String(str) = v {
         return Some(str);
       }
@@ -298,7 +297,7 @@ pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<Ref<String>> {
 
 pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue>>> {
   if let Some(this_value) = this {
-    Ref::filter_map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.inner_value.lock().unwrap(), |v| {
       if let Value::Array(arr) = v {
         return Some(arr);
       }
@@ -312,7 +311,7 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<Vec<RofValue
 
 pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<BTreeMap<String, RofValue>>> {
   if let Some(this_value) = this {
-    Ref::filter_map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.inner_value.lock().unwrap(), |v| {
       if let Value::Object(obj) = v {
         return Some(obj);
       }
@@ -325,7 +324,7 @@ pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<BTreeMap<St
 }
 
 pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<BTreeMap<String, RofValue>>> {
-  Ref::filter_map(param.borrow(), |v| {
+  Ref::filter_map(param.inner_value.lock().unwrap(), |v| {
     if let Value::Object(obj) = v {
       return Some(obj);
     }
@@ -342,7 +341,7 @@ pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<BTreeMap<String, 
 
 pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn RofDynValue>>> {
   if let Some(this_value) = this {
-    Ref::filter_map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.inner_value.lock().unwrap(), |v| {
       if let Value::Extend(ext_value) = v {
         return Some(ext_value);
       }
@@ -358,7 +357,7 @@ pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<Box<dyn Rof
 
 pub fn extract_this_date(this: &Option<RofValue>) -> GenResult<Ref<RofDateTime>> {
   if let Some(this_value) = this {
-    Ref::filter_map(this_value.borrow(), |v| {
+    Ref::filter_map(this_value.inner_value.lock().unwrap(), |v| {
       if let Value::Date(date) = v {
         return Some(date);
       }
@@ -372,6 +371,12 @@ pub fn extract_this_date(this: &Option<RofValue>) -> GenResult<Ref<RofDateTime>>
   }
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct RofValue {
+  pub location: CodeRange,
+  pub(crate) inner_value: Arc<Mutex<Value>>,
+}
+
 impl RofValue {
   // static methods
   pub fn undefined() -> RofValue {
@@ -380,23 +385,19 @@ impl RofValue {
   pub fn null() -> RofValue {
     RofValue::from(Value::Null)
   }
-  // borrow value
-  pub fn borrow(&self) -> Ref<Value> {
-    self.value.borrow()
-  }
-  pub fn borrow_mut(&self) -> RefMut<Value> {
-    self.value.borrow_mut()
-  }
   // is methods
   pub fn is_undefined(&self) -> bool {
-    matches!(self.borrow().deref(), Value::Undefined)
+    matches!(self.inner_value.lock().unwrap().deref(), Value::Undefined)
   }
   pub fn is_nullish(&self) -> bool {
-    matches!(self.borrow().deref(), Value::Undefined | Value::Null)
+    matches!(
+      self.inner_value.lock().unwrap().deref(),
+      Value::Undefined | Value::Null
+    )
   }
   pub fn is_primitive(&self) -> bool {
     matches!(
-      self.borrow().deref(),
+      self.inner_value.lock().unwrap().deref(),
       Value::Undefined
         | Value::Null
         | Value::Bool(_)
@@ -409,17 +410,17 @@ impl RofValue {
     !self.is_false()
   }
   pub fn is_false(&self) -> bool {
-    self.borrow().deref().is_false()
+    self.inner_value.lock().unwrap().deref().is_false()
   }
   pub fn is_array(&self) -> bool {
-    matches!(self.borrow().deref(), Value::Array(_))
+    matches!(self.inner_value.lock().unwrap().deref(), Value::Array(_))
   }
   pub fn is_fn(&self) -> bool {
-    matches!(self.borrow().deref(), Value::Function(_))
+    matches!(self.inner_value.lock().unwrap().deref(), Value::Function(_))
   }
   // as methods
   pub fn as_fn(&self) -> Option<Ref<Function>> {
-    Ref::filter_map(self.borrow(), |value| {
+    Ref::filter_map(self.inner_value.lock().unwrap(), |value| {
       if let Value::Function(fn_call) = value {
         return Some(fn_call);
       }
@@ -428,7 +429,7 @@ impl RofValue {
     .ok()
   }
   pub fn as_str(&self) -> Option<Ref<String>> {
-    Ref::filter_map(self.borrow(), |value| {
+    Ref::filter_map(self.inner_value.lock().unwrap(), |value| {
       if let Value::String(str) = value {
         return Some(str);
       }
@@ -437,12 +438,12 @@ impl RofValue {
     .ok()
   }
   pub fn as_f64(&self) -> Option<f64> {
-    self.borrow().as_f64()
+    self.inner_value.lock().unwrap().as_f64()
   }
   // get
   pub fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    let opt_value = match self.borrow().deref() {
+    let opt_value = match self.inner_value.lock().unwrap().deref() {
       Value::Object(obj) => {
         let key = key.to_string();
         if let Some(value) = obj.get(&key) {
@@ -462,7 +463,7 @@ impl RofValue {
           None
         }
       }
-      Value::Array(arr) => match key.borrow().deref() {
+      Value::Array(arr) => match key.inner_value.lock().unwrap().deref() {
         &Value::Int(index) => {
           if index >= 0 {
             arr.get(index as usize).cloned()
@@ -491,7 +492,7 @@ impl RofValue {
         }
         _ => None,
       },
-      Value::String(str) => match key.borrow().deref() {
+      Value::String(str) => match key.inner_value.lock().unwrap().deref() {
         Value::String(name) => {
           // static attributes
           if name == "length" {
@@ -514,7 +515,7 @@ impl RofValue {
         }
         _ => None,
       },
-      Value::Date(_) => match key.borrow().deref() {
+      Value::Date(_) => match key.inner_value.lock().unwrap().deref() {
         Value::String(name) => {
           // prototype methods
           if let Some(proto_handle) =
@@ -540,17 +541,17 @@ impl RofValue {
   }
   // unshift
   pub fn unshift(&self, el: RofValue) {
-    if let Value::Array(arr) = self.borrow().deref() {
+    if let Value::Array(arr) = self.inner_value.lock().unwrap().deref() {
       let mut cur_arr = vec![el];
       cur_arr.extend_from_slice(arr);
-      (*self.value.borrow_mut()) = Value::Array(cur_arr);
+      (*self.inner_value.lock().unwrap()) = Value::Array(cur_arr);
     }
   }
   // set value
   pub fn set_property(&self, prop: &RofValue, value: &RofValue) -> GenResult<()> {
-    match self.borrow_mut().deref_mut() {
+    match self.inner_value.lock().unwrap().deref_mut() {
       Value::Object(obj) => {
-        match prop.borrow().deref() {
+        match prop.inner_value.lock().unwrap().deref() {
           Value::String(key) => {
             obj.insert(key.clone(), value.clone());
           }
@@ -560,7 +561,7 @@ impl RofValue {
         };
       }
       Value::Array(arr) => {
-        match prop.borrow().deref() {
+        match prop.inner_value.lock().unwrap().deref() {
           &Value::Int(index) => {
             if index >= 0 {
               arr[index as usize] = value.clone();
@@ -592,7 +593,7 @@ impl RofValue {
   }
   // to json stringify value
   pub fn to_stringify_json(&self) -> GenResult<RofValue> {
-    let value = match self.borrow().deref() {
+    let value = match self.inner_value.lock().unwrap().deref() {
       Value::Undefined | Value::Function(_) | Value::Extend(_) => RofValue::undefined(),
       Value::Null => RofValue::from("null"),
       Value::Bool(_) | Value::Int(_) | Value::Date(_) => RofValue::from(self.to_string()),
@@ -610,7 +611,7 @@ impl RofValue {
         output.push('{');
         for (key, value) in obj {
           let json_value = value.to_stringify_json()?;
-          match json_value.borrow().deref() {
+          match json_value.inner_value.lock().unwrap().deref() {
             Value::Undefined => continue,
             Value::String(value_str) => {
               if !is_first {
@@ -641,7 +642,7 @@ impl RofValue {
             is_first = false;
           }
           let json_value = item.to_stringify_json()?;
-          match json_value.borrow().deref() {
+          match json_value.inner_value.lock().unwrap().deref() {
             Value::Undefined => output.push_str("null"),
             Value::String(value_str) => {
               output.push_str(value_str);
@@ -721,7 +722,7 @@ impl<'a> IntoIterator for &'a RofValue {
   type IntoIter = RofValueIntoIter;
   type Item = Vec<RofValue>;
   fn into_iter(self) -> Self::IntoIter {
-    let inner = match self.borrow().deref() {
+    let inner = match self.inner_value.lock().unwrap().deref() {
       Value::Array(arr) => RofValueIntoIterInner::Array(arr.clone().into_iter()),
       Value::Object(obj) => RofValueIntoIterInner::Object(obj.clone().into_iter()),
       Value::String(str) => {

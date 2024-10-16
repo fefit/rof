@@ -9,12 +9,12 @@ use crate::{
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
-use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, sync::Arc};
 
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
-    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
+    let ifelse_fn = Arc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
         return Ok(RofValue::from(last_arg.is_true()));
       }
@@ -33,16 +33,16 @@ thread_local! {
     // else
     fns.insert(
       "else",
-      Rc::new(|_, _, _, _| -> GenResult<RofValue> {
+      Arc::new(|_, _, _, _| -> GenResult<RofValue> {
         Ok(RofValue::from(true))
       }),
     );
     // for
-    fns.insert("for", Rc::new(|_, mut args, _, _| -> GenResult<RofValue> {
+    fns.insert("for", Arc::new(|_, mut args, _, _| -> GenResult<RofValue> {
       Ok(args.remove(0))
     }));
     // include
-    fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
+    fns.insert("include", Arc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
       let location = *ctx.get_position();
       if args.is_empty() {
         return Err(RuntimeError::InvalidIncludePath(location, String::from("the include function must provide a path parameter")).into());
@@ -50,7 +50,7 @@ thread_local! {
       let first_arg = args.remove(0);
       let is_assign = ctx.get_assign();
       let location = first_arg.location;
-      return match first_arg.borrow().deref(){
+      return match first_arg.inner_value.lock().unwrap().deref(){
         Value::String(file_path) => {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();

@@ -1,5 +1,5 @@
 use core::f64;
-use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::Rc};
+use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, sync::Arc};
 
 use anyhow::Error;
 use regex::{Regex, Replacer, Split};
@@ -15,7 +15,7 @@ use super::{
 /** RegExp */
 #[derive(Debug, Clone)]
 pub struct RegExp {
-  pub regex: Rc<Regex>,
+  pub regex: Arc<Regex>,
 }
 
 impl ToNumber for RegExp {
@@ -71,7 +71,7 @@ impl RegExp {
 impl From<Regex> for RegExp {
   fn from(regex: Regex) -> Self {
     RegExp {
-      regex: Rc::new(regex),
+      regex: Arc::new(regex),
     }
   }
 }
@@ -83,8 +83,8 @@ impl TryFrom<&str> for RegExp {
   }
 }
 
-impl From<Rc<Regex>> for RegExp {
-  fn from(regex: Rc<Regex>) -> Self {
+impl From<Arc<Regex>> for RegExp {
+  fn from(regex: Arc<Regex>) -> Self {
     RegExp {
       regex: regex.clone(),
     }
@@ -103,12 +103,12 @@ impl RofDynValue for RegExp {
   }
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    match key.borrow().deref() {
+    match key.inner_value.lock().unwrap().deref() {
       Value::String(str) => {
         if str == "test" {
           return Some(RofValue::from(Value::Function(Function {
             this: Some(RofValue::from(self.clone())),
-            handle: Rc::new(
+            handle: Arc::new(
               |this: &Option<RofValue>,
                args: Vec<RofValue>,
                _: &mut RofContext,
@@ -117,7 +117,7 @@ impl RofDynValue for RegExp {
                 let cur_regexp = extract_this_extend(this)?;
                 if let Some(cur_regexp) = cur_regexp.deref().as_any().downcast_ref::<RegExp>() {
                   if let Some(first_arg) = args.first() {
-                    let flag = match first_arg.borrow().deref() {
+                    let flag = match first_arg.inner_value.lock().unwrap().deref() {
                       Value::String(haystack) => cur_regexp.test(haystack),
                       _ => cur_regexp.test(&first_arg.to_string()),
                     };
@@ -200,12 +200,12 @@ impl RofDynValue for ForRange {
   }
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
-    match key.borrow().deref() {
+    match key.inner_value.lock().unwrap().deref() {
       Value::String(str) => {
         if str == "toArray" {
           return Some(RofValue::from(Value::Function(Function {
             this: Some(RofValue::from(self.clone())),
-            handle: Rc::new(
+            handle: Arc::new(
               |this: &Option<RofValue>,
                _: Vec<RofValue>,
                _: &mut RofContext,

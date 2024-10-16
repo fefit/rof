@@ -166,9 +166,10 @@ pub fn str_to_number_value(cur_str: &str) -> RofValue {
 
 pub fn fix_array_index(index: &RofValue, total: usize) -> usize {
   let total = total as i64;
-  let mut cur_index = if let &Value::Int(index) = index.borrow().deref() {
+  let index = index.inner_value.lock().unwrap();
+  let mut cur_index = if let &Value::Int(index) = index.deref() {
     index
-  } else if let &Value::Float(index) = index.borrow().deref() {
+  } else if let &Value::Float(index) = index.deref() {
     if index.is_nan() {
       0
     } else {

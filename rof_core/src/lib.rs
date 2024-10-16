@@ -5,7 +5,6 @@ use std::{
   fs::File,
   io::{Read, Write},
   path::{Path, PathBuf},
-  rc::Rc,
   sync::{Arc, Mutex},
 };
 
@@ -29,10 +28,10 @@ use types::{Byte, GenResult, SyncStringList};
 use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
-pub type RefTemplate = Rc<Template<'static>>;
-pub type RefCode = Rc<Vec<Byte>>;
+pub type ArcTemplate = Arc<Template<'static>>;
+pub type ArcCode = Arc<Vec<Byte>>;
 thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (ArcTemplate, ArcCode)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -46,7 +45,7 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(RefTemplate, RefCode)> {
+pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(ArcTemplate, ArcCode)> {
   CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
 }
 
@@ -54,7 +53,7 @@ pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
 }
 
-pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (RefTemplate, RefCode)) {
+pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (ArcTemplate, ArcCode)) {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, tmpl_data));
 }
 
@@ -331,7 +330,7 @@ impl Rof {
     abs_tmpl_file: &PathBuf,
     static_code: Option<Vec<Byte>>,
     options: &RofOptions,
-  ) -> GenResult<(RefTemplate, RefCode)> {
+  ) -> GenResult<(ArcTemplate, ArcCode)> {
     if let Some(cached_template) = get_cached_template(abs_tmpl_file) {
       // template from cache
       Ok(cached_template)
@@ -358,9 +357,9 @@ impl Rof {
       };
       // generate the template
       let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
-      let template = Rc::new(template.into_owned());
+      let template = Arc::new(template.into_owned());
       let result = template.clone();
-      let code = Rc::new(code);
+      let code = Arc::new(code);
       set_cached_template(abs_tmpl_file.clone(), (template, code.clone()));
       Ok((result, code))
     }
