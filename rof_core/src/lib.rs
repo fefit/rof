@@ -6,12 +6,13 @@ use func::{
 };
 #[cfg(feature = "dev")]
 use glob::{glob, Pattern};
+use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
   EventKind, RecommendedWatcher, RecursiveMode, Watcher,
 };
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use std::{
   cell::RefCell,
   collections::HashMap,
@@ -24,14 +25,15 @@ use std::{
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult, SyncStringList};
+use types::{Byte, GenResult, SyncMut, SyncStringList};
 use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
 pub type ArcTemplate = Arc<Template<'static>>;
 pub type ArcCode = Arc<Vec<Byte>>;
-thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (ArcTemplate, ArcCode)>> = RefCell::new(HashMap::new());
+lazy_static! {
+  pub static ref CACHED_TEMPLATES: SyncMut<HashMap<PathBuf, (ArcTemplate, ArcCode)>> =
+    Arc::new(Mutex::new(HashMap::new()));
 }
 
 pub mod constants;
@@ -46,28 +48,31 @@ pub mod utils;
 pub mod value;
 
 pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(ArcTemplate, ArcCode)> {
-  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
+  let tmpls = CACHED_TEMPLATES.lock();
+  tmpls.get(tmpl_path).cloned()
 }
 
 pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
+  let tmpls = CACHED_TEMPLATES.lock();
+  tmpls.contains_key(tmpl_path)
 }
 
 pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (ArcTemplate, ArcCode)) {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, tmpl_data));
+  let mut tmpls = CACHED_TEMPLATES.lock();
+  tmpls.insert(tmpl_path, tmpl_data);
 }
 
 pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
+  let mut tmpls = CACHED_TEMPLATES.lock();
+  tmpls.remove(tmpl_path).is_some()
 }
 
 pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
-    let orig_len = tmpls.len();
-    // keep the template not match the handle
-    tmpls.retain(|key, _| !handle(key));
-    orig_len - tmpls.len()
-  })
+  let mut tmpls = CACHED_TEMPLATES.lock();
+  let orig_len = tmpls.len();
+  // keep the template not match the handle
+  tmpls.retain(|key, _| !handle(key));
+  orig_len - tmpls.len()
 }
 
 #[cfg(feature = "dev")]
@@ -187,10 +192,10 @@ impl Rof {
   /// register function
   pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
     match fn_type {
-      FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::Global => ROF_GLOBAL_FUNCS.try_write().unwrap().insert(name, func),
+      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.try_write().unwrap().insert(name, func),
+      FuncType::StringProto => STRING_PROTO_FUNCS.try_write().unwrap().insert(name, func),
+      FuncType::DateProto => DATE_PROTO_FUNCS.try_write().unwrap().insert(name, func),
     };
   }
   /// render code

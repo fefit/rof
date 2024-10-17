@@ -1,17 +1,19 @@
 use std::{cell::RefCell, cmp::Ordering, collections::HashMap, ops::Deref, sync::Arc};
 
+use lazy_static::lazy_static;
+use parking_lot::{Mutex, RwLock};
 use regex::Captures;
 
 use crate::{
   context::RofContext,
   error::RuntimeError,
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   utils::fix_array_index,
   value::{extend::RegExp, extract_this_string, impls::ToNumber, FuncHandle, RofValue, Value},
 };
 
-thread_local! {
-  pub static STRING_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref STRING_PROTO_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // slice method
     fns.insert(
@@ -435,6 +437,6 @@ thread_local! {
         Ok(this.clone().unwrap())
       }),
     );
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }

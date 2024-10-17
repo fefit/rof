@@ -221,11 +221,13 @@ impl Serialize for Value {
 
 pub type FuncHandle = Arc<
   dyn for<'a, 'b, 'c> Fn(
-    &'a Option<RofValue>,
-    Vec<RofValue>,
-    &'b mut RofContext,
-    &'c mut dyn Write,
-  ) -> GenResult<RofValue>,
+      &'a Option<RofValue>,
+      Vec<RofValue>,
+      &'b mut RofContext,
+      &'c mut dyn Write,
+    ) -> GenResult<RofValue>
+    + Send
+    + Sync,
 >;
 #[derive(Clone)]
 pub struct Function {
@@ -449,13 +451,11 @@ impl RofValue {
         if let Some(value) = obj.get(&key) {
           Some(value.clone())
         } else {
-          if let Some(proto_handle) =
-            OBJECT_PROTO_FUNCS.with_borrow(|fns| fns.get(key.as_str()).cloned())
-          {
+          if let Some(proto_handle) = OBJECT_PROTO_FUNCS.read().get(key.as_str()) {
             return Some(
               Value::Function(Function {
                 this: Some(self.clone()),
-                handle: proto_handle,
+                handle: proto_handle.clone(),
               })
               .into(),
             );
@@ -477,13 +477,11 @@ impl RofValue {
             return Some(arr.len().into());
           }
           // prototype methods
-          if let Some(proto_handle) =
-            ARRAY_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
-          {
+          if let Some(proto_handle) = ARRAY_PROTO_FUNCS.read().get(name.as_str()) {
             return Some(
               Value::Function(Function {
                 this: Some(self.clone()),
-                handle: proto_handle,
+                handle: proto_handle.clone(),
               })
               .into(),
             );
@@ -500,13 +498,11 @@ impl RofValue {
             return Some(RofValue::from(len));
           }
           // prototype methods
-          if let Some(proto_handle) =
-            STRING_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
-          {
+          if let Some(proto_handle) = STRING_PROTO_FUNCS.read().get(name.as_str()) {
             return Some(
               Value::Function(Function {
                 this: Some(self.clone()),
-                handle: proto_handle,
+                handle: proto_handle.clone(),
               })
               .into(),
             );
@@ -518,13 +514,11 @@ impl RofValue {
       Value::Date(_) => match key.inner_value.lock().deref() {
         Value::String(name) => {
           // prototype methods
-          if let Some(proto_handle) =
-            DATE_PROTO_FUNCS.with_borrow(|fns| fns.get(name.as_str()).cloned())
-          {
+          if let Some(proto_handle) = DATE_PROTO_FUNCS.read().get(name.as_str()) {
             return Some(
               Value::Function(Function {
                 this: Some(self.clone()),
-                handle: proto_handle,
+                handle: proto_handle.clone(),
               })
               .into(),
             );
@@ -743,8 +737,9 @@ impl<'a> IntoIterator for &'a RofValue {
   }
 }
 
-pub type ExecutorHandle =
-  Box<dyn for<'a, 'b> Fn(&'a mut RofContext, &'b mut dyn Write) -> GenResult<RofValue>>;
+pub type ExecutorHandle = Box<
+  dyn for<'a, 'b> Fn(&'a mut RofContext, &'b mut dyn Write) -> GenResult<RofValue> + Send + Sync,
+>;
 // dynamic value
 pub enum ContextValue {
   Raw(RofValue),

@@ -1,19 +1,23 @@
 use crate::{
   error::RuntimeError,
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   value::{
-    extend::ForRange, extend::RegExp, extract_object_param, impls::RofDynValue, impls::TypeOf,
+    extend::{ForRange, RegExp},
+    extract_object_param,
+    impls::{RofDynValue, TypeOf},
     FuncHandle, RofValue, Value,
   },
 };
 use anyhow::Error;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
+use lazy_static::lazy_static;
+use parking_lot::{Mutex, RwLock};
 use std::{
   cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, str::FromStr, sync::Arc,
 };
 
-thread_local! {
-  pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref ROF_GLOBAL_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // global 'typeof' method: get the type of the argument
     fns.insert("typeof", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
@@ -193,6 +197,6 @@ thread_local! {
       Ok(RofValue::undefined())
     }));
     // return fns
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }

@@ -1,13 +1,16 @@
+use lazy_static::lazy_static;
+use parking_lot::{Mutex, RwLock};
+
 use crate::{
   context::RofContext,
   error::RuntimeError,
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   value::{extract_this_date, FuncHandle, RofValue, Value},
 };
 use std::{cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
 
-thread_local! {
-  pub static DATE_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref DATE_PROTO_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // date object 'format' method
     fns.insert("format", Arc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
@@ -28,6 +31,6 @@ thread_local! {
       let date = extract_this_date(this)?;
       Ok(RofValue::from(date.timestamp_millis()))
     }));
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }

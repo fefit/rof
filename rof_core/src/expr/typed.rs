@@ -684,10 +684,9 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
                   if let Some(fn_name) = opt_fn_name {
                     let args = get_runtime_args(ctx, output)?;
                     ctx.set_position(name_executor.get_pos());
-                    return ROF_BUILTIN_FUNCS.with_borrow(|fns| {
-                      let cur_fn = fns.get(fn_name).unwrap();
-                      cur_fn(&None, args, ctx, output)
-                    });
+                    let fns = ROF_BUILTIN_FUNCS.read();
+                    let cur_fn = fns.get(fn_name).unwrap();
+                    return cur_fn(&None, args, ctx, output);
                   }
                 }
                 Err(RuntimeError::CallNonFunction(name_executor.get_pos(), name.to_string()).into())

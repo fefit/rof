@@ -1,11 +1,14 @@
+use lazy_static::lazy_static;
+use parking_lot::{Mutex, RwLock};
+
 use crate::{
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   value::{extract_this_object, FuncHandle, RofValue, Value},
 };
 use std::{cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
 
-thread_local! {
-  pub static OBJECT_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref OBJECT_PROTO_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // hasOwnProperty
     fns.insert("hasOwnProperty", Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
@@ -27,6 +30,6 @@ thread_local! {
       Ok(RofValue::from(flag))
     }));
     // return fns
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }

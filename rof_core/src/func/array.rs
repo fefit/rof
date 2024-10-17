@@ -1,16 +1,18 @@
 use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
 
 use anyhow::Ok;
+use lazy_static::lazy_static;
 
 use crate::{
   error::RuntimeError,
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   utils::fix_array_index,
   value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
 };
+use parking_lot::{Mutex, RwLock};
 
-thread_local! {
-  pub static ARRAY_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref ARRAY_PROTO_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // map method
     fns.insert(
@@ -18,7 +20,7 @@ thread_local! {
       Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.inner_value.lock().deref() {
             Value::Function(fn_handle) => {
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
@@ -416,6 +418,6 @@ thread_local! {
         Ok(RofValue::from(-1))
       }),
     );
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }

@@ -29,7 +29,9 @@ impl<T: Into<Value>> From<T> for RofValue {
   }
 }
 
-pub trait RofDynValue: ToString + ToNumber + Iterable + TypeOf + Debug + DynClone {
+pub trait RofDynValue:
+  ToString + ToNumber + Iterable + TypeOf + Debug + DynClone + Send + Sync
+{
   fn as_any(&self) -> &dyn Any;
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue>;
 }

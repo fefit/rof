@@ -1,18 +1,20 @@
 use anyhow::Error;
+use lazy_static::lazy_static;
+use parking_lot::{Mutex, RwLock};
 
 use crate::{
   context::RofContext,
   error::RuntimeError,
   tmpl::set_include_chain,
-  types::GenResult,
+  types::{GenResult, SyncFuncs},
   utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
 use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, sync::Arc};
 
-thread_local! {
-  pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+lazy_static! {
+  pub static ref ROF_BUILTIN_FUNCS: SyncFuncs = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     let ifelse_fn = Arc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
@@ -96,6 +98,6 @@ thread_local! {
         _ => Err(RuntimeError::InvalidIncludePath(location, format!("invalid include path parameter: {:?}", first_arg)).into())
       };
     }));
-    RefCell::new(fns)
+    Arc::new(RwLock::new(fns))
   };
 }
