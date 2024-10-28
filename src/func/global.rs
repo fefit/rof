@@ -1,35 +1,31 @@
 use crate::{
   error::RuntimeError,
-  types::{GenResult, SyncFuncs},
+  types::GenResult,
   value::{
-    extend::{ForRange, RegExp},
-    extract_object_param,
-    impls::{RofDynValue, TypeOf},
+    extend::ForRange, extend::RegExp, extract_object_param, impls::RofDynValue, impls::TypeOf,
     FuncHandle, RofValue, Value,
   },
 };
 use anyhow::Error;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
-use lazy_static::lazy_static;
-use parking_lot::{Mutex, RwLock};
 use std::{
-  cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, str::FromStr, sync::Arc,
+  cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc, str::FromStr,
 };
 
-lazy_static! {
-  pub static ref ROF_GLOBAL_FUNCS: SyncFuncs = {
+thread_local! {
+  pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // global 'typeof' method: get the type of the argument
-    fns.insert("typeof", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("typeof", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         return Ok(RofValue::from(first_arg.type_of()));
       }
       Ok(RofValue::from("undefined"))
     }));
     // global 're' method: creating a Regex instance
-    fns.insert("re", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("re", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let (location, reason) = if let Some(first_arg) = args.first() {
-        if let Value::String(rule) = first_arg.inner_value.lock().deref(){
+        if let Value::String(rule) = first_arg.borrow().deref(){
           let re = RegExp::try_from(rule.as_str())?;
           return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
         }
@@ -40,10 +36,10 @@ lazy_static! {
       Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // global 'range' method: creating a for range loop
-    fns.insert("range", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("range", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
         let opt_step = if let Some(third_arg) = args.get(2){
-          match third_arg.inner_value.lock().deref(){
+          match third_arg.borrow().deref(){
             Value::Int(step) => Some(*step as f64),
             Value::Float(step) => Some(*step),
             _ => None
@@ -52,7 +48,7 @@ lazy_static! {
           Some(1.0)
         };
         if let Some(step) = opt_step{
-          let cur_range = match (first_arg.inner_value.lock().deref(), second_arg.inner_value.lock().deref()){
+          let cur_range = match (first_arg.borrow().deref(), second_arg.borrow().deref()){
             (&Value::Int(from), &Value::Int(to)) => {
               (from as f64, to as f64, step)
             }
@@ -75,10 +71,10 @@ lazy_static! {
       Ok(RofValue::from(ForRange::default()))
     }));
     // global 'date' method: creating a DateTime instance
-    fns.insert("date", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("date", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         let (opt_format, opt_second_location) = if let Some(second_arg) = args.get(1){
-          if let Value::String(format) = second_arg.inner_value.lock().deref(){
+          if let Value::String(format) = second_arg.borrow().deref(){
             (Some(format.to_string()), Some(second_arg.location))
           } else {
             return Err(RuntimeError::InvalidArgument(second_arg.location, "'date' method's second argument should be a timezon or a format string".to_string()).into());
@@ -86,7 +82,7 @@ lazy_static! {
         } else {
           (None, None)
         };
-        return match first_arg.inner_value.lock().deref() {
+        return match first_arg.borrow().deref() {
           Value::Int(timestamp) => {
             if let Some(format) = opt_format{
               if format == "local"{
@@ -128,7 +124,7 @@ lazy_static! {
       Ok(RofValue::from(Local::now()))
     }));
     // object keys
-    fns.insert("object_keys", Arc::new(|_,mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_keys", Rc::new(|_,mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
@@ -139,7 +135,7 @@ lazy_static! {
       }
     }));
     // object values
-    fns.insert("object_values", Arc::new(|_, mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_values", Rc::new(|_, mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
@@ -150,10 +146,10 @@ lazy_static! {
       }
     }));
     // object parse
-    fns.insert("object_parse", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_parse", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         let second_arg = args.get(1);
-        return match first_arg.inner_value.lock().deref(){
+        return match first_arg.borrow().deref(){
           Value::String(code) => {
             match RofValue::from_str(code, None){
               Ok(json_value) => Ok(json_value),
@@ -181,14 +177,14 @@ lazy_static! {
       Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_parse' method need at least one argument")).into())
     }));
     // json stringify
-    fns.insert("json_stringify", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("json_stringify", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         return first_arg.to_stringify_json();
       }
       Ok(RofValue::undefined())
     }));
     // default
-    fns.insert("default", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("default", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       for arg in args {
         if !arg.is_nullish(){
           return Ok(arg);
@@ -197,6 +193,6 @@ lazy_static! {
       Ok(RofValue::undefined())
     }));
     // return fns
-    Arc::new(RwLock::new(fns))
+    RefCell::new(fns)
   };
 }

@@ -1,10 +1,10 @@
 use core::f64;
-use parking_lot::Mutex;
 use std::{
   any::Any,
+  cell::RefCell,
   fmt::{Debug, Display},
   ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
-  sync::Arc,
+  rc::Rc,
 };
 
 use dyn_clone::{clone_trait_object, DynClone};
@@ -16,7 +16,7 @@ use super::{RofValue, Value};
 
 impl Display for RofValue {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "{}", self.inner_value.lock().deref())
+    write!(f, "{}", self.borrow().deref())
   }
 }
 
@@ -24,14 +24,12 @@ impl<T: Into<Value>> From<T> for RofValue {
   fn from(value: T) -> Self {
     RofValue {
       location: (0, 0),
-      inner_value: Arc::new(Mutex::new(value.into())),
+      value: Rc::new(RefCell::new(value.into())),
     }
   }
 }
 
-pub trait RofDynValue:
-  ToString + ToNumber + Iterable + TypeOf + Debug + DynClone + Send + Sync
-{
+pub trait RofDynValue: ToString + ToNumber + Iterable + TypeOf + Debug + DynClone {
   fn as_any(&self) -> &dyn Any;
   fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue>;
 }
@@ -49,7 +47,7 @@ impl Serialize for RofValue {
   where
     S: serde::Serializer,
   {
-    self.inner_value.lock().deref().serialize(serializer)
+    self.borrow().deref().serialize(serializer)
   }
 }
 
@@ -64,7 +62,7 @@ pub trait Iterable {
 
 impl Iterable for RofValue {
   fn is_iterable(&self) -> bool {
-    match self.inner_value.lock().deref() {
+    match self.borrow().deref() {
       Value::Array(_) | Value::Object(_) | Value::String(_) => true,
       Value::Extend(ext_value) => ext_value.is_iterable(),
       _ => false,
@@ -78,7 +76,7 @@ pub trait TypeOf {
 
 impl TypeOf for RofValue {
   fn type_of(&self) -> &'static str {
-    match self.inner_value.lock().deref() {
+    match self.borrow().deref() {
       Value::String(_) => "string",
       Value::Int(_) => "number",
       Value::Float(_) => "number",
@@ -101,7 +99,7 @@ pub trait ToPrimitive {
 
 impl ToPrimitive for RofValue {
   fn to_primitive(&self) -> RofValue {
-    match self.inner_value.lock().deref() {
+    match self.borrow().deref() {
       Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::String(_) => self.clone(),
       Value::Null => 0.into(),
       Value::Undefined => f64::NAN.into(),
@@ -122,7 +120,7 @@ pub trait ToNumber {
 
 impl ToNumber for RofValue {
   fn to_number(&self) -> RofValue {
-    match self.inner_value.lock().deref() {
+    match self.borrow().deref() {
       Value::Int(_) | Value::Float(_) => self.clone(),
       Value::Undefined => f64::NAN.into(),
       Value::Null => 0.into(),
@@ -138,10 +136,7 @@ impl ToNumber for RofValue {
 // equal
 impl PartialEq for RofValue {
   fn eq(&self, other: &Self) -> bool {
-    match (
-      self.inner_value.lock().deref(),
-      other.inner_value.lock().deref(),
-    ) {
+    match (self.borrow().deref(), other.borrow().deref()) {
       (Value::Bool(a), Value::Bool(b)) => a == b,
       (Value::Int(a), Value::Int(b)) => a == b,
       (Value::Int(a), Value::Float(b)) => (*a as f64) == *b,
@@ -188,10 +183,7 @@ pub trait StrictEq {
 
 impl StrictEq for RofValue {
   fn strict_eq(&self, other: &Self) -> bool {
-    match (
-      self.inner_value.lock().deref(),
-      other.inner_value.lock().deref(),
-    ) {
+    match (self.borrow().deref(), other.borrow().deref()) {
       (Value::Bool(a), Value::Bool(b)) => a == b,
       (Value::Int(a), Value::Int(b)) => a == b,
       (Value::Float(a), Value::Float(b)) => a == b,
@@ -224,18 +216,12 @@ impl PartialOrd for RofValue {
   fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
     let left_value = self.to_primitive();
     let right_value = other.to_primitive();
-    return match (
-      left_value.inner_value.lock().deref(),
-      right_value.inner_value.lock().deref(),
-    ) {
+    return match (left_value.borrow().deref(), right_value.borrow().deref()) {
       (Value::String(a), Value::String(b)) => a.partial_cmp(b),
       _ => {
         let left_value = left_value.to_number();
         let right_value = right_value.to_number();
-        return match (
-          left_value.inner_value.lock().deref(),
-          right_value.inner_value.lock().deref(),
-        ) {
+        return match (left_value.borrow().deref(), right_value.borrow().deref()) {
           (Value::Int(a), Value::Int(b)) => a.partial_cmp(b),
           (Value::Int(a), Value::Float(b)) => (*a as f64).partial_cmp(b),
           (Value::Float(a), Value::Int(b)) => a.partial_cmp(&(*b as f64)),
@@ -251,7 +237,7 @@ impl PartialOrd for RofValue {
 impl Neg for RofValue {
   type Output = Self;
   fn neg(self) -> Self::Output {
-    match self.to_number().inner_value.lock().deref() {
+    match self.to_number().borrow().deref() {
       Value::Int(a) => (-a).into(),
       Value::Float(a) => (-a).into(),
       _ => unreachable!(),
@@ -268,7 +254,7 @@ pub trait UnaryPlus {
 impl UnaryPlus for RofValue {
   type Output = Self;
   fn unary_plus(self) -> Self::Output {
-    match self.to_number().inner_value.lock().deref() {
+    match self.to_number().borrow().deref() {
       Value::Int(a) => (*a).into(),
       Value::Float(a) => (*a).into(),
       _ => unreachable!(),
@@ -288,10 +274,7 @@ impl Not for RofValue {
 impl Add for RofValue {
   type Output = Self;
   fn add(self, rhs: Self) -> Self::Output {
-    match (
-      self.inner_value.lock().deref(),
-      rhs.inner_value.lock().deref(),
-    ) {
+    match (self.borrow().deref(), rhs.borrow().deref()) {
       (Value::String(a), Value::String(b)) => {
         let mut a = a.clone();
         a.push_str(b);
@@ -310,10 +293,7 @@ impl Add for RofValue {
       (_, _) => {
         let left_value = self.to_primitive();
         let right_value = rhs.to_primitive();
-        return match (
-          left_value.inner_value.lock().deref(),
-          right_value.inner_value.lock().deref(),
-        ) {
+        return match (left_value.borrow().deref(), right_value.borrow().deref()) {
           (Value::Int(a), Value::Int(b)) => (a + b).into(),
           (Value::Int(a), Value::Float(b)) => (*a as f64 + b).into(),
           (Value::Float(a), Value::Int(b)) => (a + *b as f64).into(),
@@ -334,8 +314,8 @@ impl Sub for RofValue {
   type Output = Self;
   fn sub(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => (a - b).into(),
       (Value::Int(a), Value::Float(b)) => (*a as f64 - b).into(),
@@ -351,8 +331,8 @@ impl Mul for RofValue {
   type Output = Self;
   fn mul(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => (a * b).into(),
       (Value::Int(a), Value::Float(b)) => (*a as f64 * b).into(),
@@ -368,8 +348,8 @@ impl Div for RofValue {
   type Output = Self;
   fn div(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a as f64) / (*b as f64)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a as f64) / b).into(),
@@ -385,8 +365,8 @@ impl Rem for RofValue {
   type Output = Self;
   fn rem(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => (a % b).into(),
       (Value::Int(a), Value::Float(b)) => ((*a as f64) % b).into(),
@@ -407,8 +387,8 @@ impl Pow for RofValue {
   type Output = Self;
   fn pow(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => {
         if *b < 0 {
@@ -430,8 +410,8 @@ impl BitAnd for RofValue {
   type Output = Self;
   fn bitand(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) & (*b)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a) & (*b as i64)).into(),
@@ -447,8 +427,8 @@ impl BitOr for RofValue {
   type Output = Self;
   fn bitor(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) | (*b)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a) | (*b as i64)).into(),
@@ -464,8 +444,8 @@ impl BitXor for RofValue {
   type Output = Self;
   fn bitxor(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) ^ (*b)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a) ^ (*b as i64)).into(),
@@ -485,7 +465,7 @@ pub trait BitNot {
 impl BitNot for RofValue {
   type Output = Self;
   fn bitnot(&self) -> Self::Output {
-    match self.inner_value.lock().deref() {
+    match self.borrow().deref() {
       Value::Int(a) => (!*a).into(),
       Value::Float(a) => (!(*a as i64)).into(),
       _ => self.to_number().bitnot(),
@@ -498,8 +478,8 @@ impl Shl for RofValue {
   type Output = Self;
   fn shl(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) << (*b)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a) << (*b as i64)).into(),
@@ -515,8 +495,8 @@ impl Shr for RofValue {
   type Output = Self;
   fn shr(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => ((*a) >> (*b)).into(),
       (Value::Int(a), Value::Float(b)) => ((*a) >> (*b as i64)).into(),
@@ -543,8 +523,8 @@ impl Ushr for RofValue {
   type Output = Self;
   fn ushr(self, rhs: Self) -> Self::Output {
     match (
-      self.to_number().inner_value.lock().deref(),
-      rhs.to_number().inner_value.lock().deref(),
+      self.to_number().borrow().deref(),
+      rhs.to_number().borrow().deref(),
     ) {
       (Value::Int(a), Value::Int(b)) => (neg_i64_to_u64(*a) >> (*b)).into(),
       (Value::Int(a), Value::Float(b)) => (neg_i64_to_u64(*a) >> (*b as i64)).into(),

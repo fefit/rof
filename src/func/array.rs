@@ -1,26 +1,24 @@
-use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
+use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
 use anyhow::Ok;
-use lazy_static::lazy_static;
 
 use crate::{
   error::RuntimeError,
-  types::{GenResult, SyncFuncs},
+  types::GenResult,
   utils::fix_array_index,
   value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
 };
-use parking_lot::{Mutex, RwLock};
 
-lazy_static! {
-  pub static ref ARRAY_PROTO_FUNCS: SyncFuncs = {
+thread_local! {
+  pub static ARRAY_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // map method
     fns.insert(
       "map",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref() {
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
@@ -44,10 +42,10 @@ lazy_static! {
     // reduce method
     fns.insert(
       "reduce",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let mut init_value = if let Some(init_value) = args.get(1){
                 init_value.clone()
@@ -74,10 +72,10 @@ lazy_static! {
     // filter method
     fns.insert(
       "filter",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
@@ -102,10 +100,10 @@ lazy_static! {
     // find method
     fns.insert(
       "find",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -129,10 +127,10 @@ lazy_static! {
     // findLast method
     fns.insert(
       "findLast",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let last_index = arr.len() - 1;
               for (index, value) in arr.iter().rev().enumerate(){
@@ -157,10 +155,10 @@ lazy_static! {
     // findIndex method
     fns.insert(
       "findIndex",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -184,10 +182,10 @@ lazy_static! {
     // findLastIndex method
     fns.insert(
       "findLastIndex",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let last_index = arr.len() - 1;
               for (index, value) in arr.iter().rev().enumerate(){
@@ -213,10 +211,10 @@ lazy_static! {
     // every method
     fns.insert(
       "every",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -240,10 +238,10 @@ lazy_static! {
     // some method
     fns.insert(
       "some",
-      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          return match first_arg.inner_value.lock().deref(){
+          return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               for (index, value) in arr.iter().enumerate(){
                 let args = vec![
@@ -267,7 +265,7 @@ lazy_static! {
     // join method
     fns.insert(
       "join",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let ret = if total == 0{
@@ -277,7 +275,7 @@ lazy_static! {
         } else {
           let sep = if args.is_empty(){
             String::from(",")
-          } else if let Value::String(cur_sep) = args[0].inner_value.lock().deref(){
+          } else if let Value::String(cur_sep) = args[0].borrow().deref(){
             cur_sep.to_string()
           }  else {
             args[0].to_string()
@@ -285,7 +283,7 @@ lazy_static! {
           let mut ret = arr[0].to_string();
           for item in &arr[1..]{
             ret.push_str(&sep);
-            if let Value::String(value) = item.inner_value.lock().deref(){
+            if let Value::String(value) = item.borrow().deref(){
               ret.push_str(value);
             } else {
               ret.push_str(&item.to_string());
@@ -299,7 +297,7 @@ lazy_static! {
     // slice method
     fns.insert(
       "slice",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let args_count = args.len();
@@ -322,10 +320,10 @@ lazy_static! {
     // chunk method
     fns.insert(
       "chunk",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
-          if let &Value::Int(count) = first_arg.inner_value.lock().deref(){
+          if let &Value::Int(count) = first_arg.borrow().deref(){
             if count > 0 {
               let count = count as usize;
               let total = arr.len();
@@ -351,11 +349,11 @@ lazy_static! {
     // concat method
     fns.insert(
       "concat",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
-        let mut ret = arr.deref().to_vec();
+        let mut ret = arr.borrow().deref().to_vec();
         for item in args.iter(){
-          if let Value::Array(item) = item.inner_value.lock().deref(){
+          if let Value::Array(item) = item.borrow().deref(){
             ret.extend_from_slice(item);
           } else {
             ret.push(item.clone());
@@ -367,7 +365,7 @@ lazy_static! {
      // toReversed method
      fns.insert(
       "toReversed",
-      Arc::new(|this, _, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, _, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let ret = arr.iter().rev().cloned().collect::<Vec<RofValue>>();
         Ok(RofValue::from(ret))
@@ -376,7 +374,7 @@ lazy_static! {
     // includes method
     fns.insert(
       "includes",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for item in arr.iter() {
@@ -391,7 +389,7 @@ lazy_static! {
     // indexOf method
     fns.insert(
       "indexOf",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for (index, item) in arr.iter().enumerate() {
@@ -406,7 +404,7 @@ lazy_static! {
     // lastIndexOf method
     fns.insert(
       "lastIndexOf",
-      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for (index, item) in arr.iter().rev().enumerate() {
@@ -418,6 +416,6 @@ lazy_static! {
         Ok(RofValue::from(-1))
       }),
     );
-    Arc::new(RwLock::new(fns))
+    RefCell::new(fns)
   };
 }

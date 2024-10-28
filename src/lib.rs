@@ -1,3 +1,14 @@
+use std::{
+  cell::RefCell,
+  collections::HashMap,
+  convert::TryFrom,
+  fs::File,
+  io::{Read, Write},
+  path::{Path, PathBuf},
+  rc::Rc,
+  sync::{Arc, Mutex},
+};
+
 use context::RofContext;
 use error::{RuntimeError, TemplateError};
 use func::{
@@ -6,34 +17,22 @@ use func::{
 };
 #[cfg(feature = "dev")]
 use glob::{glob, Pattern};
-use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
   EventKind, RecommendedWatcher, RecursiveMode, Watcher,
 };
-use parking_lot::{Mutex, MutexGuard};
-use std::{
-  cell::RefCell,
-  collections::HashMap,
-  convert::TryFrom,
-  fs::File,
-  io::{Read, Write},
-  path::{Path, PathBuf},
-  sync::Arc,
-};
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult, SyncMut, SyncStringList};
+use types::{Byte, GenResult, SyncStringList};
 use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
-pub type ArcTemplate = Arc<Template<'static>>;
-pub type ArcCode = Arc<Vec<Byte>>;
-lazy_static! {
-  pub static ref CACHED_TEMPLATES: SyncMut<HashMap<PathBuf, (ArcTemplate, ArcCode)>> =
-    Arc::new(Mutex::new(HashMap::new()));
+pub type RefTemplate = Rc<Template<'static>>;
+pub type RefCode = Rc<Vec<Byte>>;
+thread_local! {
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -47,32 +46,29 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(ArcTemplate, ArcCode)> {
-  let tmpls = CACHED_TEMPLATES.lock();
-  tmpls.get(tmpl_path).cloned()
+pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(RefTemplate, RefCode)> {
+  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
 }
 
 pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
-  let tmpls = CACHED_TEMPLATES.lock();
-  tmpls.contains_key(tmpl_path)
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
 }
 
-pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (ArcTemplate, ArcCode)) {
-  let mut tmpls = CACHED_TEMPLATES.lock();
-  tmpls.insert(tmpl_path, tmpl_data);
+pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (RefTemplate, RefCode)) {
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, tmpl_data));
 }
 
 pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
-  let mut tmpls = CACHED_TEMPLATES.lock();
-  tmpls.remove(tmpl_path).is_some()
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
 }
 
 pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
-  let mut tmpls = CACHED_TEMPLATES.lock();
-  let orig_len = tmpls.len();
-  // keep the template not match the handle
-  tmpls.retain(|key, _| !handle(key));
-  orig_len - tmpls.len()
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
+    let orig_len = tmpls.len();
+    // keep the template not match the handle
+    tmpls.retain(|key, _| !handle(key));
+    orig_len - tmpls.len()
+  })
 }
 
 #[cfg(feature = "dev")]
@@ -157,7 +153,11 @@ impl Rof {
     tmpl_name: &str,
     code: &C,
   ) -> GenResult<&mut Self> {
-    self.template_names.lock().push(tmpl_name.to_string());
+    self
+      .template_names
+      .lock()
+      .unwrap()
+      .push(tmpl_name.to_string());
     Rof::parse_template(
       &PathBuf::from(tmpl_name),
       Some(code.as_ref().to_vec()),
@@ -177,6 +177,7 @@ impl Rof {
     let tmpl_file: PathBuf = if self
       .template_names
       .lock()
+      .unwrap()
       .contains(&tmpl_file.display().to_string())
     {
       tmpl_file
@@ -192,10 +193,10 @@ impl Rof {
   /// register function
   pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
     match fn_type {
-      FuncType::Global => ROF_GLOBAL_FUNCS.try_write().unwrap().insert(name, func),
-      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.try_write().unwrap().insert(name, func),
-      FuncType::StringProto => STRING_PROTO_FUNCS.try_write().unwrap().insert(name, func),
-      FuncType::DateProto => DATE_PROTO_FUNCS.try_write().unwrap().insert(name, func),
+      FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+      FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
     };
   }
   /// render code
@@ -330,7 +331,7 @@ impl Rof {
     abs_tmpl_file: &PathBuf,
     static_code: Option<Vec<Byte>>,
     options: &RofOptions,
-  ) -> GenResult<(ArcTemplate, ArcCode)> {
+  ) -> GenResult<(RefTemplate, RefCode)> {
     if let Some(cached_template) = get_cached_template(abs_tmpl_file) {
       // template from cache
       Ok(cached_template)
@@ -357,9 +358,9 @@ impl Rof {
       };
       // generate the template
       let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
-      let template = Arc::new(template.into_owned());
+      let template = Rc::new(template.into_owned());
       let result = template.clone();
-      let code = Arc::new(code);
+      let code = Rc::new(code);
       set_cached_template(abs_tmpl_file.clone(), (template, code.clone()));
       Ok((result, code))
     }

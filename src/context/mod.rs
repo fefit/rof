@@ -103,9 +103,8 @@ impl RofContext {
     }
     // if not found in user defined data
     // check if is global function
-    println!("try to get_global {name}");
-    if let Some(func) = ROF_GLOBAL_FUNCS.read().get(name) {
-      return Some(RofValue::from(func.clone()));
+    if let Some(func) = ROF_GLOBAL_FUNCS.with_borrow(|fns| fns.get(name).cloned()) {
+      return Some(RofValue::from(func));
     }
     None
   }

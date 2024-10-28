@@ -14,8 +14,8 @@ use std::{
   cell::RefCell,
   collections::{BTreeMap, HashMap},
   path::PathBuf,
+  rc::Rc,
   str::FromStr,
-  sync::Arc,
   time::Instant,
 };
 
@@ -36,7 +36,7 @@ fn main() -> GenResult<()> {
   Rof::reg_fn(
     FuncType::Global,
     "concat_all",
-    Arc::new(|_, args, ctx, _| {
+    Rc::new(|_, args, ctx, _| {
       if args.is_empty() {
         return Err(
           RuntimeError::InvalidArgument(

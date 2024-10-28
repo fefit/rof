@@ -1,22 +1,20 @@
 use anyhow::Error;
-use lazy_static::lazy_static;
-use parking_lot::{Mutex, RwLock};
 
 use crate::{
   context::RofContext,
   error::RuntimeError,
   tmpl::set_include_chain,
-  types::{GenResult, SyncFuncs},
+  types::GenResult,
   utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
   Rof,
 };
-use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, rc::Rc};
 
-lazy_static! {
-  pub static ref ROF_BUILTIN_FUNCS: SyncFuncs = {
+thread_local! {
+  pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
-    let ifelse_fn = Arc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
+    let ifelse_fn = Rc::new(|_: &Option<RofValue>, args: Vec<RofValue>, _: &mut RofContext, _: &mut dyn Write| -> GenResult<RofValue> {
       if let Some(last_arg) = args.last(){
         return Ok(RofValue::from(last_arg.is_true()));
       }
@@ -35,16 +33,16 @@ lazy_static! {
     // else
     fns.insert(
       "else",
-      Arc::new(|_, _, _, _| -> GenResult<RofValue> {
+      Rc::new(|_, _, _, _| -> GenResult<RofValue> {
         Ok(RofValue::from(true))
       }),
     );
     // for
-    fns.insert("for", Arc::new(|_, mut args, _, _| -> GenResult<RofValue> {
+    fns.insert("for", Rc::new(|_, mut args, _, _| -> GenResult<RofValue> {
       Ok(args.remove(0))
     }));
     // include
-    fns.insert("include", Arc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
+    fns.insert("include", Rc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
       let location = *ctx.get_position();
       if args.is_empty() {
         return Err(RuntimeError::InvalidIncludePath(location, String::from("the include function must provide a path parameter")).into());
@@ -52,14 +50,14 @@ lazy_static! {
       let first_arg = args.remove(0);
       let is_assign = ctx.get_assign();
       let location = first_arg.location;
-      return match first_arg.inner_value.lock().deref(){
+      return match first_arg.borrow().deref(){
         Value::String(file_path) => {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();
           let parent_tmpl_file = ctx.get_template_path().clone();
           let template_names = ctx.get_template_names();
           // paths
-          let cur_tmpl_file = if template_names.lock().contains(file_path){
+          let cur_tmpl_file = if template_names.lock().unwrap().contains(file_path){
             PathBuf::from(file_path)
           } else {
             get_absolute_path(file_path, parent_tmpl_file.parent().unwrap())
@@ -98,6 +96,6 @@ lazy_static! {
         _ => Err(RuntimeError::InvalidIncludePath(location, format!("invalid include path parameter: {:?}", first_arg)).into())
       };
     }));
-    Arc::new(RwLock::new(fns))
+    RefCell::new(fns)
   };
 }

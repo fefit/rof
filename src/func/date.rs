@@ -1,22 +1,19 @@
-use lazy_static::lazy_static;
-use parking_lot::{Mutex, RwLock};
-
 use crate::{
   context::RofContext,
   error::RuntimeError,
-  types::{GenResult, SyncFuncs},
+  types::GenResult,
   value::{extract_this_date, FuncHandle, RofValue, Value},
 };
-use std::{cell::RefCell, collections::HashMap, ops::Deref, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
-lazy_static! {
-  pub static ref DATE_PROTO_FUNCS: SyncFuncs = {
+thread_local! {
+  pub static DATE_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // date object 'format' method
-    fns.insert("format", Arc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("format", Rc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       let (location, reason) = if let Some(first_arg) = args.first(){
-        if let Value::String(fmt) = first_arg.inner_value.lock().deref(){
+        if let Value::String(fmt) = first_arg.borrow().deref(){
           let fmt_str = format!("{}", date.format(fmt));
           return Ok(RofValue::from(fmt_str));
         }
@@ -27,10 +24,10 @@ lazy_static! {
       Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // date object 'format' method
-    fns.insert("now", Arc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
+    fns.insert("now", Rc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       Ok(RofValue::from(date.timestamp_millis()))
     }));
-    Arc::new(RwLock::new(fns))
+    RefCell::new(fns)
   };
 }

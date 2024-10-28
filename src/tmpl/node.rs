@@ -319,7 +319,7 @@ impl<'s> Block<'s> {
         let executor = &output.executor;
         let value = executor.exec(ctx, buffer)?;
         if !output.is_include {
-          buffer.write_all(&value.inner_value.lock().deref().as_bytes())?;
+          buffer.write_all(&value.borrow().deref().as_bytes())?;
         }
         if let Some(next_node) = &output.next_node {
           next_node.render_block(ctx, buffer, block_pos)?;
@@ -361,7 +361,7 @@ impl<'s> Block<'s> {
         let executor = &for_block.executor;
         let args = executor.exec(ctx, buffer)?;
         // loop
-        let data = match args.inner_value.lock().deref() {
+        let data = match args.borrow().deref() {
           Value::Array(for_arr) => {
             if let Some(loop_target) = for_arr.last() {
               if loop_target.is_iterable() {

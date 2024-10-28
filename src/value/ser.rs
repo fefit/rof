@@ -329,7 +329,7 @@ impl SerializeMap for RofMapSerializer {
     T: ?Sized + Serialize,
   {
     let cur_key = RofValue::from_ser(key)?;
-    self.opt_key = match cur_key.inner_value.lock().deref() {
+    self.opt_key = match cur_key.borrow().deref() {
       Value::String(str) => Some(str.clone()),
       _ => return Err(ValueSerializeError::InvalidObjectKey),
     };
