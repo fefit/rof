@@ -1,4 +1,5 @@
 use std::{
+  borrow::Cow,
   cell::RefCell,
   collections::HashMap,
   convert::TryFrom,
@@ -32,7 +33,7 @@ use value::FuncHandle;
 pub type RefTemplate = Rc<Template<'static>>;
 pub type RefCode = Rc<Vec<Byte>>;
 thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<PathBuf, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplUniKey<'static>, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -46,23 +47,73 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-pub(crate) fn get_cached_template(tmpl_path: &PathBuf) -> Option<(RefTemplate, RefCode)> {
-  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_path).cloned())
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub enum TmplUniKey<'a> {
+  Path(Cow<'a, PathBuf>),
+  Ident(Cow<'a, str>),
 }
 
-pub(crate) fn has_cached_template(tmpl_path: &PathBuf) -> bool {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(tmpl_path))
+impl<'a> TmplUniKey<'a> {
+  pub(crate) fn into_owned(self) -> TmplUniKey<'static> {
+    match self {
+      TmplUniKey::Path(file_path) => TmplUniKey::Path(Cow::Owned(file_path.into_owned())),
+      TmplUniKey::Ident(name) => TmplUniKey::Ident(Cow::Owned(name.into_owned())),
+    }
+  }
 }
 
-pub(crate) fn set_cached_template(tmpl_path: PathBuf, tmpl_data: (RefTemplate, RefCode)) {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_path, tmpl_data));
+impl<'a> From<&'a PathBuf> for TmplUniKey<'a> {
+  fn from(file_path: &'a PathBuf) -> Self {
+    TmplUniKey::Path(Cow::Borrowed(file_path))
+  }
 }
 
-pub(crate) fn remove_cached_template(tmpl_path: &PathBuf) -> bool {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.remove(tmpl_path).is_some())
+impl<'a> From<PathBuf> for TmplUniKey<'a> {
+  fn from(file_path: PathBuf) -> Self {
+    TmplUniKey::Path(Cow::Owned(file_path))
+  }
 }
 
-pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
+impl<'a> From<&'a str> for TmplUniKey<'a> {
+  fn from(name: &'a str) -> Self {
+    TmplUniKey::Ident(Cow::Borrowed(name))
+  }
+}
+
+impl<'a> From<String> for TmplUniKey<'a> {
+  fn from(name: String) -> Self {
+    TmplUniKey::Ident(Cow::Owned(name))
+  }
+}
+
+pub(crate) fn get_cached_template<'a, T: Into<TmplUniKey<'a>>>(
+  tmpl_key: T,
+) -> Option<(RefTemplate, RefCode)> {
+  let tmpl_key = tmpl_key.into();
+  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(&tmpl_key).cloned())
+}
+
+pub(crate) fn has_cached_template<'a, T: Into<TmplUniKey<'a>>>(tmpl_key: T) -> bool {
+  let tmpl_key = tmpl_key.into();
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(&tmpl_key))
+}
+
+pub(crate) fn set_cached_template<'a, T: Into<TmplUniKey<'a>>>(
+  tmpl_key: T,
+  tmpl_data: (RefTemplate, RefCode),
+) {
+  let tmpl_key: TmplUniKey = tmpl_key.into();
+  let tmpl_key = tmpl_key.into_owned();
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_key, tmpl_data));
+}
+
+pub(crate) fn remove_cached_template<'a, T: Into<TmplUniKey<'a>>>(tmpl_key: T) -> bool {
+  let tmpl_key: TmplUniKey = tmpl_key.into();
+  let tmpl_key = tmpl_key.into_owned();
+  CACHED_TEMPLATES.with_borrow_mut(move |tmpls| tmpls.remove(&tmpl_key).is_some())
+}
+
+pub(crate) fn remove_cached_template_by(handle: impl Fn(&TmplUniKey<'static>) -> bool) -> usize {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
     let orig_len = tmpls.len();
     // keep the template not match the handle
@@ -167,7 +218,7 @@ impl Rof {
   }
 
   /// render a template file
-  pub fn render<T: Into<PathBuf>, W: Write>(
+  pub fn render<'a, T: Into<TmplUniKey<'a>>, W: Write>(
     &self,
     tmpl_file: T,
     mut ctx: RofContext,
@@ -269,9 +320,9 @@ impl Rof {
                     // remove the cached template
                     for cur_path in &event.paths {
                       let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      if remove_cached_template_by(handle) > 0 {
-                        println!("removed the cached template '{:?}'", cur_path);
-                      }
+                      // if remove_cached_template_by(handle) > 0 {
+                      //   println!("removed the cached template '{:?}'", cur_path);
+                      // }
                     }
                   }
                   _ => {}
@@ -289,7 +340,7 @@ impl Rof {
                     // remove templates under the folder
                     for cur_path in &event.paths {
                       let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      remove_cached_template_by(handle);
+                      // remove_cached_template_by(handle);
                     }
                   }
                   _ => {}
