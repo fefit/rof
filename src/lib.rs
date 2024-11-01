@@ -18,6 +18,7 @@ use func::{
 };
 #[cfg(feature = "dev")]
 use glob::{glob, Pattern};
+use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
@@ -26,7 +27,7 @@ use notify::{
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult, SyncStringList};
+use types::{Byte, GenResult, SyncCachedCode, SyncMut};
 use utils::{get_absolute_path, get_work_dir};
 use value::FuncHandle;
 
@@ -86,11 +87,8 @@ impl<'a> From<String> for TmplUniKey<'a> {
   }
 }
 
-pub(crate) fn get_cached_template<'a, T: Into<TmplUniKey<'a>>>(
-  tmpl_key: T,
-) -> Option<(RefTemplate, RefCode)> {
-  let tmpl_key = tmpl_key.into();
-  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(&tmpl_key).cloned())
+pub(crate) fn get_cached_template(tmpl_key: &TmplUniKey<'_>) -> Option<(RefTemplate, RefCode)> {
+  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_key).cloned())
 }
 
 pub(crate) fn has_cached_template<'a, T: Into<TmplUniKey<'a>>>(tmpl_key: T) -> bool {
@@ -167,7 +165,7 @@ impl WatchOptionsBuilder {
 #[derive(Default, Clone)]
 pub struct Rof {
   pub options: Arc<RofOptions>,
-  pub(crate) template_names: SyncStringList,
+  pub(crate) cached_code: SyncCachedCode,
 }
 
 #[derive(Debug, Clone)]
@@ -195,7 +193,7 @@ impl Rof {
     }
     Rof {
       options: Arc::new(options),
-      template_names: Arc::new(Mutex::new(vec![])),
+      cached_code: Arc::new(Mutex::new(HashMap::new())),
     }
   }
   /// register a code template
@@ -205,12 +203,12 @@ impl Rof {
     code: &C,
   ) -> GenResult<&mut Self> {
     self
-      .template_names
+      .cached_code
       .lock()
       .unwrap()
-      .push(tmpl_name.to_string());
+      .insert(tmpl_name.to_string(), code.as_ref().to_vec());
     Rof::parse_template(
-      &PathBuf::from(tmpl_name),
+      TmplUniKey::from(tmpl_name),
       Some(code.as_ref().to_vec()),
       &self.options,
     )?;
@@ -220,36 +218,36 @@ impl Rof {
   /// render a template file
   pub fn render<'a, T: Into<TmplUniKey<'a>>, W: Write>(
     &self,
-    tmpl_file: T,
+    tmpl_key: T,
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
-    let tmpl_file = tmpl_file.into();
-    let tmpl_file: PathBuf = if self
-      .template_names
-      .lock()
-      .unwrap()
-      .contains(&tmpl_file.display().to_string())
-    {
-      tmpl_file
-    } else {
-      get_absolute_path(tmpl_file, &self.options.template_dir)
+    let tmpl_key = match tmpl_key.into() {
+      TmplUniKey::Path(file_path) => {
+        if !file_path.is_absolute() {
+          TmplUniKey::Path(file_path)
+        } else {
+          let abs_tmpl_file = get_absolute_path(file_path.as_ref(), &self.options.template_dir);
+          TmplUniKey::Path(Cow::Owned(abs_tmpl_file))
+        }
+      }
+      name => name,
     };
-    let (template, code) = Rof::parse_template(&tmpl_file, None, &self.options)?;
+    let (template, code) = Rof::parse_template(tmpl_key, None, &self.options)?;
     ctx.set_rof_options(self.options.clone());
-    ctx.set_template_path(tmpl_file);
-    ctx.set_template_names(self.template_names.clone());
+    // ctx.set_template_path(tmpl_file);
+    // ctx.set_template_names(self.template_names.clone());
     template.render(&mut ctx, buffer, code.as_ref())
   }
-  /// register function
-  pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
-    match fn_type {
-      FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-      FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-    };
-  }
+  // /// register function
+  // pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
+  //   match fn_type {
+  //     FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+  //     FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+  //     FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+  //     FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
+  //   };
+  // }
   /// render code
   pub fn render_code<C: AsRef<[Byte]> + ?Sized, W: Write>(
     &self,
@@ -379,11 +377,11 @@ impl Rof {
 
   // parse template
   pub(crate) fn parse_template(
-    abs_tmpl_file: &PathBuf,
+    tmpl_key: TmplUniKey<'_>,
     static_code: Option<Vec<Byte>>,
     options: &RofOptions,
   ) -> GenResult<(RefTemplate, RefCode)> {
-    if let Some(cached_template) = get_cached_template(abs_tmpl_file) {
+    if let Some(cached_template) = get_cached_template(&tmpl_key) {
       // template from cache
       Ok(cached_template)
     } else {
@@ -392,27 +390,32 @@ impl Rof {
       let code = if let Some(code) = static_code {
         code
       } else {
-        let mut code = vec![];
-        let mut file = File::open(abs_tmpl_file).map_err(|e| {
-          RuntimeError::OpenTemplateFail(
-            (0, 0),
-            format!("can't open template file {:?}:{}", abs_tmpl_file, e),
-          )
-        })?;
-        file.read_to_end(&mut code).map(|e| {
-          RuntimeError::OpenTemplateFail(
-            (0, 0),
-            format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
-          )
-        })?;
-        code
+        match tmpl_key {
+          TmplUniKey::Ident(name) => unreachable!("parse template"),
+          TmplUniKey::Path(abs_tmpl_file) => {
+            let mut code = vec![];
+            let mut file = File::open(abs_tmpl_file.as_ref()).map_err(|e| {
+              RuntimeError::OpenTemplateFail(
+                (0, 0),
+                format!("can't open template file {:?}:{}", abs_tmpl_file, e),
+              )
+            })?;
+            file.read_to_end(&mut code).map(|e| {
+              RuntimeError::OpenTemplateFail(
+                (0, 0),
+                format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
+              )
+            })?;
+            code
+          }
+        }
       };
       // generate the template
       let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       let code = Rc::new(code);
-      set_cached_template(abs_tmpl_file.clone(), (template, code.clone()));
+      set_cached_template(tmpl_key, (template, code.clone()));
       Ok((result, code))
     }
   }

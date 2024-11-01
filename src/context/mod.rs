@@ -1,6 +1,6 @@
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
-  types::{CodeRange, GenResult, SyncStringList},
+  types::{CodeRange, GenResult},
   value::{RofValue, Value},
   RofOptions,
 };
@@ -16,7 +16,6 @@ pub struct RofContext {
   pub(crate) template_path: PathBuf,
   pub(crate) rof_options: Arc<RofOptions>,
   pub(crate) position: CodeRange,
-  pub(crate) template_names: SyncStringList,
 }
 
 impl Default for RofContext {
@@ -44,7 +43,6 @@ impl RofContext {
       rof_options: Default::default(),
       template_path: Default::default(),
       position: Default::default(),
-      template_names: Default::default(),
     }
   }
   /// from value impl serialize
@@ -137,12 +135,12 @@ impl RofContext {
   pub(crate) fn get_template_path(&mut self) -> &PathBuf {
     &self.template_path
   }
-  pub(crate) fn set_template_names(&mut self, template_names: SyncStringList) {
-    self.template_names = template_names
-  }
-  pub(crate) fn get_template_names(&self) -> &SyncStringList {
-    &self.template_names
-  }
+  // pub(crate) fn set_template_names(&mut self, template_names: ) {
+  //   self.template_names = template_names
+  // }
+  // pub(crate) fn get_template_names(&self) -> &SyncStringList {
+  //   &self.template_names
+  // }
 }
 
 #[macro_export]

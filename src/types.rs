@@ -1,5 +1,6 @@
 use std::{
   borrow::Cow,
+  collections::HashMap,
   fmt::Debug,
   ops::{Add, Range},
   sync::{Arc, Mutex},
@@ -14,7 +15,7 @@ pub type Vec2Indexs = (usize, usize);
 pub type GenResult<T> = AnyhowResult<T>;
 pub type CodeRange = (usize, usize);
 pub type SyncMut<T> = Arc<Mutex<T>>;
-pub type SyncStringList = SyncMut<Vec<String>>;
+pub type SyncCachedCode = SyncMut<HashMap<String, ByteList>>;
 
 pub fn into_range(code_range: &CodeRange) -> Range<usize> {
   code_range.0..code_range.1
