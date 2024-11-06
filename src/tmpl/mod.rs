@@ -9,7 +9,7 @@ use crate::{
   types::{Byte, CodeRange, GenResult},
   utils::{detect_if_endblock, find_bytes_pos_in, find_end_raw_block, is_equal_bytes_trimed},
   value::ContextValueExecutor,
-  RofOptions,
+  RofOptions, TmplKey,
 };
 use anyhow::Error;
 use lazy_static::lazy_static;
@@ -18,12 +18,7 @@ use node::{
   Keyword as KeywordNode, LoopKeyword, Output, Text,
 };
 use std::{
-  borrow::Cow,
-  collections::HashMap,
-  convert::TryFrom,
-  io::Write,
-  path::{Path, PathBuf},
-  sync::Mutex,
+  borrow::Cow, collections::HashMap, convert::TryFrom, io::Write, path::PathBuf, sync::Mutex,
 };
 
 lazy_static! {
@@ -32,14 +27,18 @@ lazy_static! {
 
 pub mod node;
 
-pub fn set_include_chain(cur_path: &PathBuf, inc_path: &PathBuf, pos: &CodeRange) -> GenResult<()> {
+pub fn set_include_chain(
+  cur_tmpl_key: &TmplKey<'static>,
+  inc_tmpl_key: &TmplKey<'static>,
+  pos: &CodeRange,
+) -> GenResult<()> {
   let mut include_chains = ROF_INCLUDE_CHAINS.lock().unwrap();
-  include_chains.add_include(cur_path, inc_path, pos)
+  include_chains.add_include(cur_tmpl_key, inc_tmpl_key, pos)
 }
 
 #[derive(Debug, Default)]
 pub struct IncludeChains {
-  ids: HashMap<u32, PathBuf>,
+  ids: HashMap<u32, TmplKey<'static>>,
   deps: HashMap<u32, Vec<u32>>,
 }
 
@@ -64,7 +63,7 @@ impl IncludeChains {
               inc_chains.extend_from_slice(cur_chain);
               let circles = inc_chains
                 .iter()
-                .map(|id| self.ids.get(id).as_ref().unwrap().display().to_string())
+                .map(|id| self.ids.get(id).as_ref().unwrap().to_string())
                 .collect::<Vec<String>>();
               return Err(RuntimeError::CircleInclude(*pos, circles).into());
             } else {
@@ -86,23 +85,23 @@ impl IncludeChains {
   }
   pub fn add_include(
     &mut self,
-    cur_path: &PathBuf,
-    inc_path: &PathBuf,
+    cur_tmpl_key: &TmplKey<'static>,
+    inc_tmpl_key: &TmplKey<'static>,
     pos: &CodeRange,
   ) -> GenResult<()> {
-    if cur_path == inc_path {
-      return Err(RuntimeError::CircleInclude(*pos, vec![cur_path.display().to_string()]).into());
+    if cur_tmpl_key == inc_tmpl_key {
+      return Err(RuntimeError::CircleInclude(*pos, vec![cur_tmpl_key.to_string()]).into());
     }
     let mut cur_id: Option<u32> = None;
     let mut inc_id: Option<u32> = None;
     // generate id to pathbuf hashmap
     for (id, path) in &self.ids {
-      if cur_id.is_none() && cur_path == path {
+      if cur_id.is_none() && cur_tmpl_key == path {
         cur_id = Some(*id);
         if inc_id.is_some() {
           break;
         }
-      } else if inc_id.is_none() && inc_path == path {
+      } else if inc_id.is_none() && inc_tmpl_key == path {
         inc_id = Some(*id);
         if cur_id.is_some() {
           break;
@@ -114,7 +113,7 @@ impl IncludeChains {
       id
     } else {
       let id = self.ids.len() as u32;
-      self.ids.insert(id, cur_path.clone());
+      self.ids.insert(id, cur_tmpl_key.clone());
       id
     };
     // get last inc path id
@@ -122,7 +121,7 @@ impl IncludeChains {
       id
     } else {
       let id = self.ids.len() as u32;
-      self.ids.insert(id, inc_path.clone());
+      self.ids.insert(id, inc_tmpl_key.clone());
       id
     };
     if let Some(inc_id_list) = self.deps.get_mut(&cur_id) {
@@ -185,7 +184,7 @@ impl<'s> Template<'s> {
             }
           };
           // report the error message
-          last_err.report(code.as_ref(), self.file_path.as_deref());
+          last_err.report(code.as_ref(), self.file_path.as_ref());
           return Err(last_err.into());
         }
       }
@@ -296,13 +295,13 @@ impl<'s> Template<'s> {
   }
 }
 
-impl<'s> TryFrom<(&'s [u8], &RofOptions, bool, Option<&Path>)> for Template<'s> {
+impl<'s> TryFrom<(&'s [u8], &RofOptions, bool, Option<&PathBuf>)> for Template<'s> {
   type Error = Error;
   fn try_from(
-    (code, options, use_expr, opt_file_path): (&'s [u8], &RofOptions, bool, Option<&Path>),
+    (code, options, use_expr, opt_file_path): (&'s [u8], &RofOptions, bool, Option<&PathBuf>),
   ) -> Result<Self, Self::Error> {
     let mut template = Template {
-      file_path: opt_file_path.map(|file_path| file_path.to_path_buf()),
+      file_path: opt_file_path.cloned(),
       ..Default::default()
     };
     let ld = options.left_delimiter.as_bytes();

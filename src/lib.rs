@@ -12,13 +12,8 @@ use std::{
 
 use context::RofContext;
 use error::{RuntimeError, TemplateError};
-use func::{
-  array::ARRAY_PROTO_FUNCS, date::DATE_PROTO_FUNCS, global::ROF_GLOBAL_FUNCS,
-  string::STRING_PROTO_FUNCS, FuncType,
-};
 #[cfg(feature = "dev")]
 use glob::{glob, Pattern};
-use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
@@ -27,14 +22,13 @@ use notify::{
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult, SyncCachedCode, SyncMut};
+use types::{Byte, GenResult, SyncNamedTmpl};
 use utils::{get_absolute_path, get_work_dir};
-use value::FuncHandle;
 
 pub type RefTemplate = Rc<Template<'static>>;
 pub type RefCode = Rc<Vec<Byte>>;
 thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplUniKey<'static>, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplKey<'static>, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -48,77 +42,92 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
-#[derive(Debug, PartialEq, Eq, Hash)]
-pub enum TmplUniKey<'a> {
+#[derive(Debug, PartialEq, Eq, Hash, Clone)]
+pub enum TmplKey<'a> {
   Path(Cow<'a, PathBuf>),
   Ident(Cow<'a, str>),
 }
 
-impl<'a> TmplUniKey<'a> {
-  pub(crate) fn into_owned(self) -> TmplUniKey<'static> {
+impl<'a> TmplKey<'a> {
+  pub(crate) fn into_owned(self) -> TmplKey<'static> {
     match self {
-      TmplUniKey::Path(file_path) => TmplUniKey::Path(Cow::Owned(file_path.into_owned())),
-      TmplUniKey::Ident(name) => TmplUniKey::Ident(Cow::Owned(name.into_owned())),
+      TmplKey::Path(file_path) => TmplKey::Path(Cow::Owned(file_path.into_owned())),
+      TmplKey::Ident(name) => TmplKey::Ident(Cow::Owned(name.into_owned())),
     }
   }
 }
 
-impl<'a> From<&'a PathBuf> for TmplUniKey<'a> {
+impl<'a> ToString for TmplKey<'a> {
+  fn to_string(&self) -> String {
+    match self {
+      TmplKey::Ident(name) => format!("[code template]{}", name),
+      TmplKey::Path(file_path) => format!("[file template]{}", file_path.display()),
+    }
+  }
+}
+
+impl<'a> From<&'a PathBuf> for TmplKey<'a> {
   fn from(file_path: &'a PathBuf) -> Self {
-    TmplUniKey::Path(Cow::Borrowed(file_path))
+    TmplKey::Path(Cow::Borrowed(file_path))
   }
 }
 
-impl<'a> From<PathBuf> for TmplUniKey<'a> {
+impl<'a> From<PathBuf> for TmplKey<'a> {
   fn from(file_path: PathBuf) -> Self {
-    TmplUniKey::Path(Cow::Owned(file_path))
+    TmplKey::Path(Cow::Owned(file_path))
   }
 }
 
-impl<'a> From<&'a str> for TmplUniKey<'a> {
+impl<'a> From<&'a str> for TmplKey<'a> {
   fn from(name: &'a str) -> Self {
-    TmplUniKey::Ident(Cow::Borrowed(name))
+    TmplKey::Ident(Cow::Borrowed(name))
   }
 }
 
-impl<'a> From<String> for TmplUniKey<'a> {
+impl<'a> From<String> for TmplKey<'a> {
   fn from(name: String) -> Self {
-    TmplUniKey::Ident(Cow::Owned(name))
+    TmplKey::Ident(Cow::Owned(name))
   }
 }
 
-pub(crate) fn get_cached_template(tmpl_key: &TmplUniKey<'_>) -> Option<(RefTemplate, RefCode)> {
+pub(crate) fn get_cached_template(tmpl_key: &TmplKey<'_>) -> Option<(RefTemplate, RefCode)> {
   CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_key).cloned())
 }
 
-pub(crate) fn has_cached_template<'a, T: Into<TmplUniKey<'a>>>(tmpl_key: T) -> bool {
+pub(crate) fn has_cached_template<'a, T: Into<TmplKey<'a>>>(tmpl_key: T) -> bool {
   let tmpl_key = tmpl_key.into();
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(&tmpl_key))
 }
 
-pub(crate) fn set_cached_template<'a, T: Into<TmplUniKey<'a>>>(
+pub(crate) fn set_cached_template<'a, T: Into<TmplKey<'a>>>(
   tmpl_key: T,
   tmpl_data: (RefTemplate, RefCode),
 ) {
-  let tmpl_key: TmplUniKey = tmpl_key.into();
+  let tmpl_key: TmplKey = tmpl_key.into();
   let tmpl_key = tmpl_key.into_owned();
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_key, tmpl_data));
 }
 
-pub(crate) fn remove_cached_template<'a, T: Into<TmplUniKey<'a>>>(tmpl_key: T) -> bool {
-  let tmpl_key: TmplUniKey = tmpl_key.into();
+pub(crate) fn remove_cached_template<'a, T: Into<TmplKey<'a>>>(tmpl_key: T) -> bool {
+  let tmpl_key: TmplKey = tmpl_key.into();
   let tmpl_key = tmpl_key.into_owned();
   CACHED_TEMPLATES.with_borrow_mut(move |tmpls| tmpls.remove(&tmpl_key).is_some())
 }
 
-pub(crate) fn remove_cached_template_by(handle: impl Fn(&TmplUniKey<'static>) -> bool) -> usize {
+pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
   CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
     let orig_len = tmpls.len();
     // keep the template not match the handle
-    tmpls.retain(|key, _| !handle(key));
+    tmpls.retain(|key, _| match key {
+      TmplKey::Ident(_) => true,
+      TmplKey::Path(cur_path) => !handle(&cur_path),
+    });
     orig_len - tmpls.len()
   })
 }
+
+#[cfg(feature = "dev")]
+pub struct RofCacheWatcher {}
 
 #[cfg(feature = "dev")]
 #[derive(Debug, Default)]
@@ -165,7 +174,7 @@ impl WatchOptionsBuilder {
 #[derive(Default, Clone)]
 pub struct Rof {
   pub options: Arc<RofOptions>,
-  pub(crate) cached_code: SyncCachedCode,
+  pub(crate) named_tmpl: SyncNamedTmpl,
 }
 
 #[derive(Debug, Clone)]
@@ -193,7 +202,7 @@ impl Rof {
     }
     Rof {
       options: Arc::new(options),
-      cached_code: Arc::new(Mutex::new(HashMap::new())),
+      named_tmpl: Arc::new(Mutex::new(HashMap::new())),
     }
   }
   /// register a code template
@@ -203,40 +212,38 @@ impl Rof {
     code: &C,
   ) -> GenResult<&mut Self> {
     self
-      .cached_code
+      .named_tmpl
       .lock()
       .unwrap()
       .insert(tmpl_name.to_string(), code.as_ref().to_vec());
-    Rof::parse_template(
-      TmplUniKey::from(tmpl_name),
-      Some(code.as_ref().to_vec()),
-      &self.options,
-    )?;
+    Rof::parse_template(TmplKey::from(tmpl_name), Some(code.as_ref()), &self.options)?;
     Ok(self)
   }
 
   /// render a template file
-  pub fn render<'a, T: Into<TmplUniKey<'a>>, W: Write>(
+  pub fn render<'a, T: Into<TmplKey<'a>>, W: Write>(
     &self,
     tmpl_key: T,
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
     let tmpl_key = match tmpl_key.into() {
-      TmplUniKey::Path(file_path) => {
-        if !file_path.is_absolute() {
-          TmplUniKey::Path(file_path)
+      TmplKey::Path(file_path) => {
+        let abs_file_path = if file_path.is_absolute() {
+          file_path
         } else {
           let abs_tmpl_file = get_absolute_path(file_path.as_ref(), &self.options.template_dir);
-          TmplUniKey::Path(Cow::Owned(abs_tmpl_file))
-        }
+          Cow::Owned(abs_tmpl_file)
+        };
+        TmplKey::Path(abs_file_path)
       }
       name => name,
     };
+    let cur_tmpl_key = tmpl_key.clone().into_owned();
     let (template, code) = Rof::parse_template(tmpl_key, None, &self.options)?;
     ctx.set_rof_options(self.options.clone());
-    // ctx.set_template_path(tmpl_file);
-    // ctx.set_template_names(self.template_names.clone());
+    ctx.set_tmpl_key(cur_tmpl_key);
+    ctx.set_named_tmpl(self.named_tmpl.clone());
     template.render(&mut ctx, buffer, code.as_ref())
   }
   // /// register function
@@ -308,7 +315,11 @@ impl Rof {
                         // remove template cache
                         remove_cached_template(cur_path);
                         // compile again
-                        if let Err(e) = Rof::parse_template(cur_path, None, &rof_options) {
+                        if let Err(e) = Rof::parse_template(
+                          TmplKey::Path(Cow::Borrowed(cur_path)),
+                          None,
+                          &rof_options,
+                        ) {
                           println!("parse template file '{:?}' error:{}", cur_path, e);
                         }
                       }
@@ -318,9 +329,9 @@ impl Rof {
                     // remove the cached template
                     for cur_path in &event.paths {
                       let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      // if remove_cached_template_by(handle) > 0 {
-                      //   println!("removed the cached template '{:?}'", cur_path);
-                      // }
+                      if remove_cached_template_by(handle) > 0 {
+                        println!("removed the cached template '{:?}'", cur_path);
+                      }
                     }
                   }
                   _ => {}
@@ -338,7 +349,7 @@ impl Rof {
                     // remove templates under the folder
                     for cur_path in &event.paths {
                       let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      // remove_cached_template_by(handle);
+                      remove_cached_template_by(handle);
                     }
                   }
                   _ => {}
@@ -362,7 +373,9 @@ impl Rof {
           let cur_path = opt_path?;
           if !is_exclude_path(&cur_path) {
             println!("[ROF] compile template: {:?}", cur_path);
-            if let Err(e) = Rof::parse_template(&cur_path, None, &self.options) {
+            if let Err(e) =
+              Rof::parse_template(TmplKey::Path(Cow::Borrowed(&cur_path)), None, &self.options)
+            {
               println!(
                 "[ROF] compile error: template -> {:?}, error -> {}",
                 cur_path, e
@@ -377,8 +390,8 @@ impl Rof {
 
   // parse template
   pub(crate) fn parse_template(
-    tmpl_key: TmplUniKey<'_>,
-    static_code: Option<Vec<Byte>>,
+    tmpl_key: TmplKey<'_>,
+    static_code: Option<&[Byte]>,
     options: &RofOptions,
   ) -> GenResult<(RefTemplate, RefCode)> {
     if let Some(cached_template) = get_cached_template(&tmpl_key) {
@@ -387,31 +400,34 @@ impl Rof {
     } else {
       // read the template file
       // cache the template
-      let code = if let Some(code) = static_code {
-        code
+      let (code, opt_file_path) = if let Some(code) = static_code {
+        (code.to_vec(), None)
       } else {
-        match tmpl_key {
-          TmplUniKey::Ident(name) => unreachable!("parse template"),
-          TmplUniKey::Path(abs_tmpl_file) => {
+        match &tmpl_key {
+          TmplKey::Ident(_) => {
+            unreachable!("when template is a code template, must supply the code")
+          }
+          TmplKey::Path(abs_tmpl_file) => {
+            let abs_tmpl_file = abs_tmpl_file.to_path_buf();
             let mut code = vec![];
-            let mut file = File::open(abs_tmpl_file.as_ref()).map_err(|e| {
+            let mut file = File::open(&abs_tmpl_file).map_err(|e| {
               RuntimeError::OpenTemplateFail(
                 (0, 0),
-                format!("can't open template file {:?}:{}", abs_tmpl_file, e),
+                format!("can't open template file {:?}:{}", &abs_tmpl_file, e),
               )
             })?;
             file.read_to_end(&mut code).map(|e| {
               RuntimeError::OpenTemplateFail(
                 (0, 0),
-                format!("read template file {:?} content fail:{}", abs_tmpl_file, e),
+                format!("read template file {:?} content fail:{}", &abs_tmpl_file, e),
               )
             })?;
-            code
+            (code, Some(abs_tmpl_file))
           }
         }
       };
       // generate the template
-      let template = Rof::parse_code(&code, options, Some(abs_tmpl_file))?;
+      let template = Rof::parse_code(&code, options, opt_file_path.as_ref())?;
       let template = Rc::new(template.into_owned());
       let result = template.clone();
       let code = Rc::new(code);
@@ -423,7 +439,7 @@ impl Rof {
   pub(crate) fn parse_code<'s, C: AsRef<[Byte]> + ?Sized>(
     code: &'s C,
     options: &RofOptions,
-    opt_file_path: Option<&Path>,
+    opt_file_path: Option<&PathBuf>,
   ) -> GenResult<Template<'s>> {
     Template::try_from((code.as_ref(), options, false, opt_file_path)).inspect_err(|e| {
       if let Some(cur_e) = e.downcast_ref::<TemplateError>() {

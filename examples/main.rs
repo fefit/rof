@@ -33,26 +33,26 @@ pub struct Person {
 }
 
 fn main() -> GenResult<()> {
-  Rof::reg_fn(
-    FuncType::Global,
-    "concat_all",
-    Rc::new(|_, args, ctx, _| {
-      if args.is_empty() {
-        return Err(
-          RuntimeError::InvalidArgument(
-            *ctx.get_position(),
-            String::from("'concat_all' method need at least one parameter"),
-          )
-          .into(),
-        );
-      }
-      let mut ret = String::new();
-      for arg in args {
-        ret.push_str(&arg.to_string());
-      }
-      Ok(RofValue::from(ret))
-    }),
-  );
+  // Rof::reg_fn(
+  //   FuncType::Global,
+  //   "concat_all",
+  //   Rc::new(|_, args, ctx, _| {
+  //     if args.is_empty() {
+  //       return Err(
+  //         RuntimeError::InvalidArgument(
+  //           *ctx.get_position(),
+  //           String::from("'concat_all' method need at least one parameter"),
+  //         )
+  //         .into(),
+  //       );
+  //     }
+  //     let mut ret = String::new();
+  //     for arg in args {
+  //       ret.push_str(&arg.to_string());
+  //     }
+  //     Ok(RofValue::from(ret))
+  //   }),
+  // );
   // create a new ROF engine
   let mut rof = Rof::new(RofOptions {
     template_dir: PathBuf::from("./examples/template"),

@@ -1,11 +1,11 @@
 use crate::{
   func::global::ROF_GLOBAL_FUNCS,
-  types::{CodeRange, GenResult},
+  types::{CodeRange, GenResult, SyncNamedTmpl},
   value::{RofValue, Value},
-  RofOptions,
+  RofOptions, TmplKey,
 };
 use serde::Serialize;
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
 #[derive(Debug)]
 pub struct RofContext {
@@ -13,7 +13,8 @@ pub struct RofContext {
   pub(crate) data: RofValue,
   pub(crate) pipe: RofValue,
   pub(crate) scopes: Vec<HashMap<String, RofValue>>,
-  pub(crate) template_path: PathBuf,
+  pub(crate) tmpl_key: TmplKey<'static>,
+  pub(crate) named_tmpl: SyncNamedTmpl,
   pub(crate) rof_options: Arc<RofOptions>,
   pub(crate) position: CodeRange,
 }
@@ -41,7 +42,8 @@ impl RofContext {
       pipe: RofValue::from(Value::Undefined),
       scopes: vec![HashMap::new()],
       rof_options: Default::default(),
-      template_path: Default::default(),
+      tmpl_key: TmplKey::Ident(Cow::Owned(String::from(""))),
+      named_tmpl: SyncNamedTmpl::default(),
       position: Default::default(),
     }
   }
@@ -128,19 +130,19 @@ impl RofContext {
     &self.rof_options
   }
   // set template path
-  pub(crate) fn set_template_path(&mut self, template_path: PathBuf) {
-    self.template_path = template_path;
+  pub(crate) fn set_tmpl_key(&mut self, tmpl_key: TmplKey<'static>) {
+    self.tmpl_key = tmpl_key;
   }
   // get template path
-  pub(crate) fn get_template_path(&mut self) -> &PathBuf {
-    &self.template_path
+  pub(crate) fn get_tmpl_key(&mut self) -> &TmplKey<'static> {
+    &self.tmpl_key
   }
-  // pub(crate) fn set_template_names(&mut self, template_names: ) {
-  //   self.template_names = template_names
-  // }
-  // pub(crate) fn get_template_names(&self) -> &SyncStringList {
-  //   &self.template_names
-  // }
+  pub(crate) fn set_named_tmpl(&mut self, named_tmpl: SyncNamedTmpl) {
+    self.named_tmpl = named_tmpl
+  }
+  pub(crate) fn get_named_tmpl(&self) -> &SyncNamedTmpl {
+    &self.named_tmpl
+  }
 }
 
 #[macro_export]

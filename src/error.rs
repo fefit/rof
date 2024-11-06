@@ -1,4 +1,4 @@
-use std::{fmt::Display, path::Path};
+use std::{fmt::Display, path::PathBuf};
 
 use crate::{
   tmpl::node::{EndBlock, IfElseType, LoopKeyword},
@@ -94,7 +94,7 @@ pub enum TemplateError {
 }
 
 impl TemplateError {
-  pub fn report(&self, code: &[Byte], opt_file_path: Option<&Path>) {
+  pub fn report(&self, code: &[Byte], opt_file_path: Option<&PathBuf>) {
     let mut is_runtime = false;
     let (message, code_range) = match self {
       TemplateError::UnexpectedLeftDelimiter(ld, location) => (

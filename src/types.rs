@@ -15,7 +15,7 @@ pub type Vec2Indexs = (usize, usize);
 pub type GenResult<T> = AnyhowResult<T>;
 pub type CodeRange = (usize, usize);
 pub type SyncMut<T> = Arc<Mutex<T>>;
-pub type SyncCachedCode = SyncMut<HashMap<String, ByteList>>;
+pub type SyncNamedTmpl = SyncMut<HashMap<String, ByteList>>;
 
 pub fn into_range(code_range: &CodeRange) -> Range<usize> {
   code_range.0..code_range.1

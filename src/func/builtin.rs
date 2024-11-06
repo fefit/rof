@@ -7,9 +7,9 @@ use crate::{
   types::GenResult,
   utils::get_absolute_path,
   value::{FuncHandle, RofValue, Value},
-  Rof,
+  Rof, TmplKey,
 };
-use std::{cell::RefCell, collections::HashMap, io::Write, ops::Deref, path::PathBuf, rc::Rc};
+use std::{borrow::Cow, cell::RefCell, collections::HashMap, io::Write, ops::Deref, rc::Rc};
 
 thread_local! {
   pub static ROF_BUILTIN_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
@@ -51,21 +51,31 @@ thread_local! {
       let is_assign = ctx.get_assign();
       let location = first_arg.location;
       return match first_arg.borrow().deref(){
-        Value::String(file_path) => {
+        Value::String(inc_tmpl_key) => {
           // get info from context
           let rof_options = ctx.get_rof_options().clone();
-          let parent_tmpl_file = ctx.get_template_path().clone();
-          let template_names = ctx.get_template_names();
-          // paths
-          let cur_tmpl_file = if template_names.lock().unwrap().contains(file_path){
-            PathBuf::from(file_path)
+          let named_tmpl = ctx.get_named_tmpl().clone();
+          let parent_tmpl_key = ctx.get_tmpl_key();
+          // get current template key
+          let named_tmpl_map = named_tmpl.lock().unwrap();
+          let (cur_tmpl_key, code) = if let Some(code) = named_tmpl_map.get(inc_tmpl_key){
+            (TmplKey::Ident(Cow::Owned(inc_tmpl_key.clone())), Some(code.as_ref()))
           } else {
-            get_absolute_path(file_path, parent_tmpl_file.parent().unwrap())
+            let inc_file_path = match &parent_tmpl_key{
+              TmplKey::Path(parent_tmpl_path) => {
+                 get_absolute_path(inc_tmpl_key, parent_tmpl_path.parent().unwrap())
+              }
+              TmplKey::Ident(_) => {
+                get_absolute_path(inc_tmpl_key, &rof_options.template_dir)
+              }
+            };
+            (TmplKey::Path(Cow::Owned(inc_file_path)), None)
           };
+          let static_cur_tmpl_key = cur_tmpl_key.clone().into_owned();
           // check include chains
-          set_include_chain(&parent_tmpl_file, &cur_tmpl_file, &location)?;
+          set_include_chain(&parent_tmpl_key, &cur_tmpl_key, &location)?;
           // parse the include template file
-          let (cur_template, code) = Rof::parse_template(&cur_tmpl_file, None, &rof_options).map_err(|mut e: Error| -> Error {
+          let (cur_template, code) = Rof::parse_template(cur_tmpl_key, code, &rof_options).map_err(|mut e: Error| -> Error {
             if let Some(RuntimeError::OpenTemplateFail(code_range, _)) = e.downcast_mut::<RuntimeError>() {
               *code_range = location;
             }
@@ -78,7 +88,8 @@ thread_local! {
           }
           // save template info to context
           cur_context.set_rof_options(rof_options);
-          cur_context.set_template_path(cur_tmpl_file);
+          cur_context.set_tmpl_key(static_cur_tmpl_key);
+          cur_context.set_named_tmpl(named_tmpl.clone());
           // check if assign
           if is_assign {
             let mut cur_output = vec![];
