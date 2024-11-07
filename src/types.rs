@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::Result as AnyhowResult;
+use chrono::{DateTime, Local};
 pub type Byte = u8;
 pub type ByteList = Vec<Byte>;
 pub type RefByteList<'a> = &'a [Byte];
@@ -16,6 +17,7 @@ pub type GenResult<T> = AnyhowResult<T>;
 pub type CodeRange = (usize, usize);
 pub type SyncMut<T> = Arc<Mutex<T>>;
 pub type SyncNamedTmpl = SyncMut<HashMap<String, ByteList>>;
+pub type LocalDateTime = DateTime<Local>;
 
 pub fn into_range(code_range: &CodeRange) -> Range<usize> {
   code_range.0..code_range.1

@@ -10,10 +10,12 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use chrono::Local;
 use context::RofContext;
 use error::{RuntimeError, TemplateError};
 #[cfg(feature = "dev")]
-use glob::{glob, Pattern};
+use glob::Pattern;
+use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
   event::{DataChange, ModifyKind, RemoveKind, RenameMode},
@@ -22,13 +24,20 @@ use notify::{
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
 use tmpl::Template;
-use types::{Byte, GenResult, SyncNamedTmpl};
+use types::{Byte, GenResult, LocalDateTime, SyncMut, SyncNamedTmpl};
 use utils::{get_absolute_path, get_work_dir};
 
 pub type RefTemplate = Rc<Template<'static>>;
 pub type RefCode = Rc<Vec<Byte>>;
+
+#[cfg(feature = "dev")]
+lazy_static! {
+  pub static ref TMPL_NOTIFY_DATA: SyncMut<HashMap<PathBuf, (bool, LocalDateTime)>> =
+    Arc::new(Mutex::new(HashMap::new()));
+}
+
 thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplKey<'static>, (RefTemplate, RefCode)>> = RefCell::new(HashMap::new());
+  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplKey<'static>, (RefTemplate, RefCode, LocalDateTime)>> = RefCell::new(HashMap::new());
 }
 
 pub mod constants;
@@ -90,13 +99,31 @@ impl<'a> From<String> for TmplKey<'a> {
   }
 }
 
-pub(crate) fn get_cached_template(tmpl_key: &TmplKey<'_>) -> Option<(RefTemplate, RefCode)> {
+pub(crate) fn get_cached_template(
+  tmpl_key: &TmplKey<'_>,
+) -> Option<(RefTemplate, RefCode, LocalDateTime)> {
+  // remove cached templates
+  #[cfg(feature = "dev")]
+  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
+    let notify_data = TMPL_NOTIFY_DATA.lock().unwrap();
+    let mut removed_tmpls = vec![];
+    for (tmpl_key, (_, _, cached_time)) in tmpls.iter() {
+      if let TmplKey::Path(file_path) = tmpl_key {
+        for (changed_file_path, (maybe_folder, changed_time)) in notify_data.iter() {
+          let is_match = if *maybe_folder {
+            file_path.starts_with(changed_file_path)
+          } else {
+            file_path.as_path() == changed_file_path.as_path()
+          };
+          if is_match && cached_time.timestamp() <= changed_time.timestamp() {
+            removed_tmpls.push(tmpl_key.clone());
+          }
+        }
+      }
+    }
+    tmpls.retain(|tmpl_key, _| !removed_tmpls.contains(&tmpl_key));
+  });
   CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_key).cloned())
-}
-
-pub(crate) fn has_cached_template<'a, T: Into<TmplKey<'a>>>(tmpl_key: T) -> bool {
-  let tmpl_key = tmpl_key.into();
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.contains_key(&tmpl_key))
 }
 
 pub(crate) fn set_cached_template<'a, T: Into<TmplKey<'a>>>(
@@ -105,34 +132,13 @@ pub(crate) fn set_cached_template<'a, T: Into<TmplKey<'a>>>(
 ) {
   let tmpl_key: TmplKey = tmpl_key.into();
   let tmpl_key = tmpl_key.into_owned();
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| tmpls.insert(tmpl_key, tmpl_data));
+  CACHED_TEMPLATES
+    .with_borrow_mut(|tmpls| tmpls.insert(tmpl_key, (tmpl_data.0, tmpl_data.1, Local::now())));
 }
-
-pub(crate) fn remove_cached_template<'a, T: Into<TmplKey<'a>>>(tmpl_key: T) -> bool {
-  let tmpl_key: TmplKey = tmpl_key.into();
-  let tmpl_key = tmpl_key.into_owned();
-  CACHED_TEMPLATES.with_borrow_mut(move |tmpls| tmpls.remove(&tmpl_key).is_some())
-}
-
-pub(crate) fn remove_cached_template_by(handle: impl Fn(&Path) -> bool) -> usize {
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
-    let orig_len = tmpls.len();
-    // keep the template not match the handle
-    tmpls.retain(|key, _| match key {
-      TmplKey::Ident(_) => true,
-      TmplKey::Path(cur_path) => !handle(&cur_path),
-    });
-    orig_len - tmpls.len()
-  })
-}
-
-#[cfg(feature = "dev")]
-pub struct RofCacheWatcher {}
 
 #[cfg(feature = "dev")]
 #[derive(Debug, Default)]
 pub struct WatchOptions {
-  pub(crate) is_precompile: bool,
   pub(crate) excludes: Vec<String>,
 }
 
@@ -152,13 +158,6 @@ pub struct WatchOptionsBuilder {
 
 #[cfg(feature = "dev")]
 impl WatchOptionsBuilder {
-  /// set watch options `is_precompile=true`
-  /// compile all the matched ROF template file once the `watch()` run.
-  pub fn precompile(self) -> Self {
-    let mut watch_options = self.watch_options;
-    watch_options.is_precompile = true;
-    Self { watch_options }
-  }
   /// exclude certain files that you do not want to be watched by using glob syntax.
   pub fn add_exclude<S: ToString>(self, exclude: S) -> Self {
     let mut watch_options = self.watch_options;
@@ -270,21 +269,20 @@ impl Rof {
   #[cfg(feature = "dev")]
   pub fn watch(&self, options: &WatchOptions) -> GenResult<()> {
     // root directory
-    let root_dir = &self.options.template_dir;
-    // is_precompile
-    let need_precompile = options.is_precompile;
+    let template_dir = &self.options.template_dir;
     // check if has excludes
-    let is_exclude_path: Box<dyn Fn(&Path) -> bool> = if options.excludes.is_empty() {
+    let is_exclude_path: Box<dyn Fn(&Path) -> bool + Send> = if options.excludes.is_empty() {
       Box::new(|_: &Path| -> bool { false })
     } else {
       // create excludes patterns
       let mut excludes = Vec::with_capacity(options.excludes.len());
+      let base_dir = template_dir.clone();
       for pat in &options.excludes {
         let pat = Pattern::new(pat.as_ref())?;
         excludes.push(pat);
       }
       Box::new(move |cur_path: &Path| -> bool {
-        let cur_file = cur_path.strip_prefix(root_dir).unwrap();
+        let cur_file = cur_path.strip_prefix(&base_dir).unwrap();
         excludes
           .iter()
           .any(|pat| pat.matches(&cur_file.display().to_string()))
@@ -294,9 +292,7 @@ impl Rof {
     let (tx, rx) = mpsc::channel();
     let mut watcher = RecommendedWatcher::new(tx, Default::default())?;
     // watch the root dir
-    watcher.watch(root_dir, RecursiveMode::Recursive)?;
-    // create a watcher
-    let rof_options = self.options.clone();
+    watcher.watch(template_dir, RecursiveMode::Recursive)?;
     // watch the file change
     thread::spawn(move || {
       for res in rx {
@@ -309,29 +305,23 @@ impl Rof {
                 match modify_kind {
                   ModifyKind::Data(DataChange::Content) => {
                     // change file data
-                    for cur_path in &event.paths {
-                      if has_cached_template(cur_path) {
-                        println!("Recompile the template file:{:?}", cur_path);
-                        // remove template cache
-                        remove_cached_template(cur_path);
-                        // compile again
-                        if let Err(e) = Rof::parse_template(
-                          TmplKey::Path(Cow::Borrowed(cur_path)),
-                          None,
-                          &rof_options,
-                        ) {
-                          println!("parse template file '{:?}' error:{}", cur_path, e);
-                        }
+                    for cur_path in event.paths {
+                      if !is_exclude_path(&cur_path) {
+                        println!("Recompile the template file:{:?}", &cur_path);
+                        TMPL_NOTIFY_DATA
+                          .lock()
+                          .unwrap()
+                          .insert(cur_path, (false, Local::now()));
                       }
                     }
                   }
                   ModifyKind::Name(RenameMode::From) => {
                     // remove the cached template
-                    for cur_path in &event.paths {
-                      let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      if remove_cached_template_by(handle) > 0 {
-                        println!("removed the cached template '{:?}'", cur_path);
-                      }
+                    for cur_path in event.paths {
+                      TMPL_NOTIFY_DATA
+                        .lock()
+                        .unwrap()
+                        .insert(cur_path, (true, Local::now()));
                     }
                   }
                   _ => {}
@@ -341,15 +331,23 @@ impl Rof {
                 match remove_kind {
                   RemoveKind::File => {
                     // remove the files
-                    for cur_path in &event.paths {
-                      remove_cached_template(cur_path);
+                    for cur_path in event.paths {
+                      if !is_exclude_path(&cur_path) {
+                        println!("Remove the template file: {:?}", &cur_path);
+                        TMPL_NOTIFY_DATA
+                          .lock()
+                          .unwrap()
+                          .insert(cur_path, (false, Local::now()));
+                      }
                     }
                   }
                   RemoveKind::Folder => {
                     // remove templates under the folder
-                    for cur_path in &event.paths {
-                      let handle = |tmpl_path: &Path| -> bool { tmpl_path.starts_with(cur_path) };
-                      remove_cached_template_by(handle);
+                    for cur_path in event.paths {
+                      TMPL_NOTIFY_DATA
+                        .lock()
+                        .unwrap()
+                        .insert(cur_path, (true, Local::now()));
                     }
                   }
                   _ => {}
@@ -366,25 +364,6 @@ impl Rof {
         }
       }
     });
-    // judge if need is_precompile
-    if need_precompile {
-      for matched_paths in glob(&root_dir.join("**/*.*").display().to_string()).into_iter() {
-        for opt_path in matched_paths {
-          let cur_path = opt_path?;
-          if !is_exclude_path(&cur_path) {
-            println!("[ROF] compile template: {:?}", cur_path);
-            if let Err(e) =
-              Rof::parse_template(TmplKey::Path(Cow::Borrowed(&cur_path)), None, &self.options)
-            {
-              println!(
-                "[ROF] compile error: template -> {:?}, error -> {}",
-                cur_path, e
-              );
-            }
-          }
-        }
-      }
-    }
     Ok(())
   }
 
@@ -396,7 +375,7 @@ impl Rof {
   ) -> GenResult<(RefTemplate, RefCode)> {
     if let Some(cached_template) = get_cached_template(&tmpl_key) {
       // template from cache
-      Ok(cached_template)
+      Ok((cached_template.0, cached_template.1))
     } else {
       // read the template file
       // cache the template
