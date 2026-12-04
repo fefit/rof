@@ -94,3 +94,5 @@ Construction: global `date` below.
 ## Control structures (also builtin names)
 
 `if` / `elseif` / `else` / `for` are tags, not free functions. `include` is both a tag and an expression.
+
+See also: [Examples](examples.md) §§8–12 · [Syntax](syntax.md) · [Features](features.md) · [Benchmarks](benchmarks.md) (`filters` group: methods vs Jinja filters)

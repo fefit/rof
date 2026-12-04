@@ -21,6 +21,10 @@
 //! ```text
 //! cargo bench --bench compare
 //! ```
+//!
+//! How to read the groups: [docs/en/benchmarks.md](../docs/en/benchmarks.md)
+//! · [docs/zh/benchmarks.md](../docs/zh/benchmarks.md).
+//! Coverage gate: [docs/en/coverage.md](../docs/en/coverage.md).
 
 use std::hint::black_box;
 

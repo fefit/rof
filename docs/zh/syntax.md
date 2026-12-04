@@ -152,3 +152,5 @@ Hello {%$.name%}
 | 循环绑定 | 仅循环体内 |
 
 子 include 看不到父模板的局部变量，除非你放进第二个参数或传 `$`。
+
+相关：[特性](features.md) · [用例](examples.md) · [函数](functions.md) · [数据](data.md)

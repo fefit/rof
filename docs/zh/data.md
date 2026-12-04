@@ -136,3 +136,5 @@ rof.watch(&WatchOptions::builder().add_exclude("*.tmp").add_exclude("*.swp").bui
 | `dev` | 开 | `notify` 监听 + `glob` 排除 |
 
 关掉：`rof = { version = "0.1", default-features = false }`。无 `watch`。
+
+相关：[语法](syntax.md) · [用例](examples.md)（转义、文件、watch） · [Web](integrations.md) · [覆盖率](coverage.md) · [基准](benchmarks.md)（`escape` / `page` 组打开 HTML 转义）

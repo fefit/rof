@@ -112,3 +112,10 @@
 - `FuncType`：`Global` `StringProto` `ArrayProto` `ObjectProto` `DateProto`。
 - clone 后再注册是写时复制。
 - `Arc<Rof>` 可跨线程；见 [Web 与并发](integrations.md)。
+
+## 质量门槛
+
+- 行覆盖率 ≥ 90%：[覆盖率](coverage.md)、CI [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
+- 预编译渲染对比：[基准](benchmarks.md)、[`benches/compare.rs`](../../benches/compare.rs)
+
+相关：[目标](goals.md) · [语法](syntax.md) · [用例](examples.md)

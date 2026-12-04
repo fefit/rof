@@ -1,4 +1,6 @@
 //! Named templates, HTML auto-escape, include, and custom functions.
+//!
+//! Walkthrough: [docs/en/examples.md](../docs/en/examples.md) · [docs/zh/examples.md](../docs/zh/examples.md).
 
 use rof::{
   func::FuncType, rof_ctx, types::GenResult, value::RofValue, AutoEscape, Rof, RofOptions,

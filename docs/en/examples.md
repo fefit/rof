@@ -418,3 +418,5 @@ Axum / Actix store `Arc<Rof>` in State — **not** `RofContext`. Full handlers: 
 ```
 
 Data: `{ title, items: [{ name, ok, tags }], ts, footer }`. With `AutoEscape::Html`, `item.name` is escaped and `footer` is raw because of `safe`.
+
+See also: [Features](features.md) · [Syntax](syntax.md) · [Functions](functions.md) · [Data](data.md) · [Custom](custom.md) · [Web](integrations.md) · [Coverage](coverage.md) · [Benchmarks](benchmarks.md) (`page` / `filters` / `include` groups)

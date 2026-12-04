@@ -6,7 +6,9 @@
 //! Docs: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
 //! ([goals](https://github.com/fefit/rof/blob/main/docs/en/goals.md),
 //! [features](https://github.com/fefit/rof/blob/main/docs/en/features.md),
-//! [examples](https://github.com/fefit/rof/blob/main/docs/en/examples.md))
+//! [examples](https://github.com/fefit/rof/blob/main/docs/en/examples.md),
+//! [coverage](https://github.com/fefit/rof/blob/main/docs/en/coverage.md),
+//! [benchmarks](https://github.com/fefit/rof/blob/main/docs/en/benchmarks.md))
 //! · [中文](https://github.com/fefit/rof/blob/main/docs/zh/README.md)
 //!
 //! ```no_run

@@ -56,7 +56,7 @@ req B:  rof_ctx!(…) → render → local Vec<u8>
 | Escape default | off | usually on | usually on |
 | Custom functions | per-engine + proc macros | environment / globals | Rust functions |
 
-Benchmarks: `cargo bench --bench compare` (precompiled render; Askama is a compile-time lower bound, not the same class).
+Benchmarks: `cargo bench --bench compare` (precompiled render; Askama is a compile-time lower bound, not the same class). Groups, timed regions, and how to read them: **[Benchmarks](benchmarks.md)** ([`benches/compare.rs`](../../benches/compare.rs)). Line-coverage gate: **[Coverage](coverage.md)**.
 
 ## Standing constraints (do not break these)
 
@@ -64,3 +64,5 @@ Benchmarks: `cargo bench --bench compare` (precompiled render; Askama is a compi
 - Default `auto_escape = Off`, default `preload = false`.
 - Configuration is `&mut self`, then share.
 - Extra crates stay lean: file watching is the optional `dev` feature (`notify` + `glob`).
+
+See also: [Docs home](README.md) · [Features](features.md) · [Benchmarks](benchmarks.md) · [Coverage](coverage.md)

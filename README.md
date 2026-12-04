@@ -66,7 +66,9 @@ The root README is the landing page only. Details live under `docs/en`:
 | [Examples](docs/en/examples.md) | Capability-by-capability cases with output |
 | [Custom functions](docs/en/custom.md) | Closures, proc macros, `RofType` |
 | [Web and concurrency](docs/en/integrations.md) | Axum / Actix / threads |
-| [Contributing](docs/en/contributing.md) | Tests, coverage, keeping docs in sync |
+| [Coverage](docs/en/coverage.md) | llvm-cov gate, test map |
+| [Benchmarks](docs/en/benchmarks.md) | `cargo bench --bench compare` |
+| [Contributing](docs/en/contributing.md) | Tests and keeping docs in sync |
 
 中文文档：[docs/zh](docs/zh/README.md)。
 
@@ -87,4 +89,4 @@ cargo llvm-cov --all-features --fail-under-lines 90
 cargo bench --bench compare
 ```
 
-`notify` 9 (default `dev` feature) needs **Rust 1.91+**.
+Line-coverage gate, test map, and GitHub Actions reports (Job Summary, HTML artifact, PR comment): [Coverage](docs/en/coverage.md). Groups and how to read the numbers: [Benchmarks](docs/en/benchmarks.md). `notify` 9 (default `dev` feature) needs **Rust 1.91+**.

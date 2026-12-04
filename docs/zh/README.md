@@ -16,7 +16,9 @@ ROF 是面向 Rust 的类 JavaScript 模板引擎。这篇首页只做**导航**
 | 对着输出抄一个完整片段 | [详细用例](examples.md) |
 | 挂自己的函数 / 方法 | [自定义函数](custom.md) |
 | 接到 Axum / Actix / 线程 | [Web 与并发](integrations.md) |
-| 跑测试、补覆盖率、改文档 | [贡献](contributing.md) |
+| 看行覆盖率怎么测、CI 门禁和报告 | [覆盖率](coverage.md) |
+| 跑 / 解读 `cargo bench` | [基准](benchmarks.md) |
+| 改测试、同步文档 | [贡献](contributing.md) |
 
 仓库根目录的 [README.zh-CN.md](../../README.zh-CN.md) 是对外 landing page（定位 + 30 秒上手 + 指向这里），**不**再展开完整语法表。
 
@@ -42,3 +44,5 @@ rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
 2. 之后把 `Arc<Rof>` 放进 Web 状态或线程池（`Send + Sync`）。
 3. **不要**把 `RofContext` / `RofValue` 放进共享状态（它们是 `!Send`）。
 4. 每个请求 / 任务新建 `rof_ctx!(...)`，写入本地 `Vec<u8>`。
+
+源码入口：[`src/lib.rs`](../../src/lib.rs) · 模板用例：[examples.md](examples.md) · 质量：[coverage.md](coverage.md)、[benchmarks.md](benchmarks.md)

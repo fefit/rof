@@ -16,7 +16,9 @@ Chinese mirrors this tree: [docs/zh](../zh/README.md). Keep both sides in sync w
 | Copy a complete snippet with output | [Examples](examples.md) |
 | Add your own functions | [Custom functions](custom.md) |
 | Plug into Axum / Actix / threads | [Web and concurrency](integrations.md) |
-| Run tests, coverage, doc edits | [Contributing](contributing.md) |
+| Measure line coverage, the CI gate, and reports | [Coverage](coverage.md) |
+| Run / read `cargo bench` | [Benchmarks](benchmarks.md) |
+| Change tests, keep docs in sync | [Contributing](contributing.md) |
 
 The repo-root [README.md](../../README.md) is the public landing page (positioning, 30-second start, pointers here). It does **not** duplicate the full syntax tables.
 
@@ -42,3 +44,5 @@ rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
 2. Then put `Arc<Rof>` in web state or a thread pool (`Send + Sync`).
 3. Do **not** share `RofContext` / `RofValue` (`!Send`).
 4. Each request or task builds a fresh `rof_ctx!(...)` and writes to a local `Vec<u8>`.
+
+Source: [`src/lib.rs`](../../src/lib.rs) · templates: [examples.md](examples.md) · quality: [coverage.md](coverage.md), [benchmarks.md](benchmarks.md)

@@ -1,5 +1,7 @@
 //! Share one frozen `Arc<Rof>` across Actix-web workers. Configure the engine
 //! on `&mut self`, then clone `Arc<Rof>` into `web::Data`.
+//!
+//! [docs/en/integrations.md](../docs/en/integrations.md) · [docs/zh/integrations.md](../docs/zh/integrations.md).
 
 use actix_web::{web, App, HttpResponse, HttpServer};
 use rof::{rof_ctx, AutoEscape, Rof, RofOptions};

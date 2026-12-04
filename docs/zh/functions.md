@@ -94,3 +94,5 @@
 ## 控制结构（也是内置名）
 
 `if` / `elseif` / `else` / `for` 是标签，不是随便调用的函数。`include` 既可以是标签也可以是表达式。
+
+相关：[用例](examples.md) §8–12 · [语法](syntax.md) · [特性](features.md) · [基准](benchmarks.md)（`filters` 组对比方法 vs Jinja filter）

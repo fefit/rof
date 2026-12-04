@@ -63,3 +63,5 @@ struct Point { x: i64, y: i64 }
 `FromRofArg` / `IntoRofRet` 已实现：`RofValue`、`String`、`&str` 风格、`bool`、`i64` / `f64` / `usize`、`Option<T>`、`Vec<T>`、`BTreeMap<String, T>`、`()`、`Result`。第一个方法参数是 `this`；`&RofContext` / `&mut RofContext` 可插在参数列表里；`&[RofValue]` 吃剩余参数。
 
 clone 引擎后再 `register_*` 是写时复制：旧 `Arc<Rof>` 不变。
+
+相关：[用例 §14](examples.md#14-自定义函数与方法) · [`tests/custom_fn.rs`](../../tests/custom_fn.rs) · [覆盖率](coverage.md) · [`rof-macros/src/lib.rs`](../../rof-macros/src/lib.rs)

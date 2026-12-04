@@ -136,3 +136,5 @@ Exclude patterns are globs relative to `template_dir`.
 | `dev` | on | `notify` watching + `glob` excludes |
 
 Disable with `rof = { version = "0.1", default-features = false }`. No `watch`.
+
+See also: [Syntax](syntax.md) · [Examples](examples.md) (escape, files, watch) · [Web](integrations.md) · [Coverage](coverage.md) · [Benchmarks](benchmarks.md) (`escape` / `page` groups turn HTML escape on)

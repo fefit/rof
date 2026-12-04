@@ -15,6 +15,8 @@
 | `examples.md` | Cases with output (add one when you add a capability) |
 | `custom.md` | Extension API |
 | `integrations.md` | Web / threads |
+| `coverage.md` | Line coverage, CI, `tests/` map |
+| `benchmarks.md` | Criterion groups and how to read them |
 | `contributing.md` | This page |
 
 Repo-root `README.md` / `README.zh-CN.md` are landing pages. Do not copy the full syntax tables back there.
@@ -31,15 +33,22 @@ Integration tests live in `tests/`. `tests/web.rs` drives Axum and Actix handler
 
 ## Coverage
 
-CI runs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and fails if line coverage is below **90%**.
+Commands, the CI job, and the test-file map: **[Coverage](coverage.md)**. Merge gate: **line coverage ≥ 90%** ([cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)). Job Summary, the HTML artifact, and same-repo PR comments are produced by Actions itself; Codecov is optional.
 
 ```bash
-rustup component add llvm-tools-preview
-cargo install cargo-llvm-cov --locked
 cargo llvm-cov --all-features --fail-under-lines 90
-cargo llvm-cov --all-features --html   # report: target/llvm-cov/html/index.html
 ```
 
 Doctests compile (`//!` examples in `src/lib.rs`). Prefer a failing case in `tests/` over widening ignore regexes.
 
+## Benchmarks
+
+Groups, timed regions, and why Askama is a different class: **[Benchmarks](benchmarks.md)**. Source: [`benches/compare.rs`](../../benches/compare.rs).
+
+```bash
+cargo bench --bench compare
+```
+
 The default `dev` feature pulls in `notify` 9, which needs **Rust 1.91+**.
+
+See also: [Docs home](README.md) · [Features](features.md) · [Examples](examples.md)

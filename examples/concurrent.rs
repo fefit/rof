@@ -1,5 +1,7 @@
 //! Compile once, share `Arc<Rof>` across threads. Each thread owns its
 //! `RofContext` / `RofValue` tree (`!Send`).
+//!
+//! [docs/en/integrations.md](../docs/en/integrations.md) · [docs/zh/integrations.md](../docs/zh/integrations.md).
 
 use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
 use std::sync::Arc;

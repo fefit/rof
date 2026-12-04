@@ -74,4 +74,6 @@ let routes = warp::path::end().and(rof).map(|rof: Arc<Rof>| {
 
 ## 测试
 
-`tests/web.rs` 用 Axum `oneshot` 和 Actix `init_service` 跑同一套模板，不绑定端口。
+`tests/web.rs` 用 Axum `oneshot` 和 Actix `init_service` 跑同一套模板，不绑定端口。测试地图见 [覆盖率](coverage.md#测试地图)。
+
+相关：[目标](goals.md#3-能并发冻结-ir--请求级数据) · [用例](examples.md) · [`examples/axum.rs`](../../examples/axum.rs) · [`examples/actix.rs`](../../examples/actix.rs) · [`examples/concurrent.rs`](../../examples/concurrent.rs)

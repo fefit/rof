@@ -112,3 +112,10 @@ Callbacks receive `(item, index, array)`. `find` returns `undefined` when missin
 - `FuncType`: `Global` `StringProto` `ArrayProto` `ObjectProto` `DateProto`.
 - Cloning then registering is copy-on-write.
 - `Arc<Rof>` is shareable; see [Web and concurrency](integrations.md).
+
+## Quality gates
+
+- Line coverage ≥ 90%: [Coverage](coverage.md), CI [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
+- Precompiled render comparison: [Benchmarks](benchmarks.md), [`benches/compare.rs`](../../benches/compare.rs)
+
+See also: [Goals](goals.md) · [Syntax](syntax.md) · [Examples](examples.md)

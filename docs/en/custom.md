@@ -63,3 +63,5 @@ struct Point { x: i64, y: i64 }
 `FromRofArg` / `IntoRofRet` exist for `RofValue`, `String`, `bool`, `i64` / `f64` / `usize`, `Option<T>`, `Vec<T>`, `BTreeMap<String, T>`, `()`, and `Result`. The first method argument is `this`; `&RofContext` / `&mut RofContext` may appear in the list; `&[RofValue]` takes the remaining args.
 
 Cloning an engine then calling `register_*` is copy-on-write: the old `Arc<Rof>` is unchanged.
+
+See also: [Examples §14](examples.md#14-custom-functions-and-methods) · [`tests/custom_fn.rs`](../../tests/custom_fn.rs) · [Coverage](coverage.md) · [`rof-macros/src/lib.rs`](../../rof-macros/src/lib.rs)

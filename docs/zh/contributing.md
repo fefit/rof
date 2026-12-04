@@ -15,6 +15,8 @@
 | `examples.md` | 带输出的用例（改能力时同步补例子） |
 | `custom.md` | 扩展 API |
 | `integrations.md` | Web / 线程 |
+| `coverage.md` | 行覆盖率、CI、`tests/` 地图 |
+| `benchmarks.md` | Criterion 组别与读法 |
 | `contributing.md` | 本页 |
 
 仓库根 `README.md` / `README.zh-CN.md` 只做 landing page，不要把完整语法表搬回去。
@@ -31,15 +33,22 @@ cargo build --examples --all-features
 
 ## 覆盖率
 
-CI 使用 [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)，**行覆盖率低于 90% 会失败**。
+细则（命令、CI job、测试文件分工）见 **[覆盖率](coverage.md)**。合并门槛：**行覆盖率 ≥ 90%**（[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)）。CI 的 Job Summary、HTML artifact、同源 PR 评论由 Actions 直接生成，不必先配 Codecov。
 
 ```bash
-rustup component add llvm-tools-preview
-cargo install cargo-llvm-cov --locked
 cargo llvm-cov --all-features --fail-under-lines 90
-cargo llvm-cov --all-features --html   # 报告：target/llvm-cov/html/index.html
 ```
 
-`src/lib.rs` 里的 `//!` 示例会作为 doctest 编译。优先在 `tests/` 补失败用例。
+`src/lib.rs` 里的 `//!` 示例是 doctest。优先在 `tests/` 补失败用例，不要扩大 ignore。
+
+## 基准
+
+组别、计时区、和 Askama 的差异见 **[基准](benchmarks.md)**。源码 [`benches/compare.rs`](../../benches/compare.rs)。
+
+```bash
+cargo bench --bench compare
+```
 
 默认 `dev` 特性依赖 `notify` 9，需要 **Rust 1.91+**。
+
+相关：[文档首页](README.md) · [特性](features.md) · [用例](examples.md)

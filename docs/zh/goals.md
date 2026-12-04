@@ -56,7 +56,7 @@
 | 转义默认 | 关 | 通常开 | 通常开 |
 | 自定义函数 | 每引擎实例 + 过程宏 | 环境 / 全局 | Rust 函数 |
 
-基准：`cargo bench --bench compare`（预编译后的渲染；Askama 是编译期下限，不是同一类）。
+基准：`cargo bench --bench compare`（预编译后的渲染；Askama 是编译期下限，不是同一类）。组别、计时区和读法见 **[基准](benchmarks.md)**，源码 [`benches/compare.rs`](../../benches/compare.rs)。行覆盖率门禁见 **[覆盖率](coverage.md)**。
 
 ## 设计约束（实现时也不破）
 
@@ -64,3 +64,5 @@
 - 默认 `auto_escape = Off`，默认 `preload = false`。
 - 配置 API 是 `&mut self`，配完再共享。
 - 额外依赖克制：运行时核心以外，文件监听走可选 `dev` 特性（`notify` + `glob`）。
+
+相关：[文档首页](README.md) · [特性](features.md) · [基准](benchmarks.md) · [覆盖率](coverage.md)

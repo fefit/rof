@@ -1,5 +1,7 @@
 //! Share one frozen `Arc<Rof>` across Axum handlers. Each request keeps its own
 //! `RofContext` / `RofValue` tree (`!Send`), so the render path needs no lock.
+//!
+//! [docs/en/integrations.md](../docs/en/integrations.md) · [docs/zh/integrations.md](../docs/zh/integrations.md).
 
 use axum::{extract::State, response::Html, routing::get, Router};
 use rof::{rof_ctx, AutoEscape, Rof, RofOptions};

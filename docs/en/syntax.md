@@ -152,3 +152,5 @@ The child gets its own `$`, assignment scope, and loops. The second argument is 
 | Loop bindings | Loop body only |
 
 A child include does not see parent locals unless you put them in the second argument or pass `$`.
+
+See also: [Features](features.md) · [Examples](examples.md) · [Functions](functions.md) · [Data](data.md)

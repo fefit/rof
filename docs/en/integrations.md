@@ -74,4 +74,6 @@ See [`examples/concurrent.rs`](../../examples/concurrent.rs). `Arc<Rof>` is `Sen
 
 ## Tests
 
-`tests/web.rs` drives Axum `oneshot` and Actix `init_service` on the same templates without binding a port.
+`tests/web.rs` drives Axum `oneshot` and Actix `init_service` on the same templates without binding a port. Test map: [Coverage](coverage.md#test-map).
+
+See also: [Goals](goals.md#3-concurrent-frozen-ir--per-request-data) · [Examples](examples.md) · [`examples/axum.rs`](../../examples/axum.rs) · [`examples/actix.rs`](../../examples/actix.rs) · [`examples/concurrent.rs`](../../examples/concurrent.rs)

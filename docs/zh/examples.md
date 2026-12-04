@@ -418,3 +418,5 @@ Axum / Actix 把 `Arc<Rof>` 放进 State，**不要**放 `RofContext`。完整 h
 ```
 
 数据：`{ title, items: [{ name, ok, tags }], ts, footer }`。引擎 `AutoEscape::Html`：`item.name` 转义，`footer` 因 `safe` 原样输出。
+
+相关：[特性](features.md) · [语法](syntax.md) · [函数](functions.md) · [数据](data.md) · [自定义](custom.md) · [Web](integrations.md) · [覆盖率](coverage.md) · [基准](benchmarks.md)（`page` / `filters` / `include` 组）

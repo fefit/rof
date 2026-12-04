@@ -66,7 +66,9 @@ fn main() -> anyhow::Result<()> {
 | [详细用例](docs/zh/examples.md) | 按能力拆开的可对照输出 |
 | [自定义函数](docs/zh/custom.md) | 闭包、过程宏、`RofType` |
 | [Web 与并发](docs/zh/integrations.md) | Axum / Actix / 线程 |
-| [贡献](docs/zh/contributing.md) | 测试、覆盖率、文档同步 |
+| [覆盖率](docs/zh/coverage.md) | llvm-cov 门禁、测试地图 |
+| [基准](docs/zh/benchmarks.md) | `cargo bench --bench compare` |
+| [贡献](docs/zh/contributing.md) | 改测试、同步中英文档 |
 
 English docs: [docs/en](docs/en/README.md).
 
@@ -87,4 +89,4 @@ cargo llvm-cov --all-features --fail-under-lines 90
 cargo bench --bench compare
 ```
 
-`notify` 9（默认 `dev` 特性）需要 **Rust 1.91+**。
+行覆盖率门禁、测试文件分工，以及 GitHub Actions 报告（Job Summary、HTML artifact、PR 评论）：[覆盖率](docs/zh/coverage.md)。各组含义和怎么读数字：[基准](docs/zh/benchmarks.md)。`notify` 9（默认 `dev` 特性）需要 **Rust 1.91+**。
