@@ -23,41 +23,138 @@ pub enum TokenType {
   Op,
 }
 
-pub type Token<'s> = Box<dyn IToken<'s>>;
+#[derive(Debug)]
+pub enum Token<'s> {
+  Spaces(SpacesToken<'s>),
+  String(StringToken<'s>),
+  TemplateString(TemplateStringToken<'s>),
+  Number(NumberToken<'s>),
+  Ident(IdentifierToken<'s>),
+  Object(ObjectToken<'s>),
+  Array(ArrayToken<'s>),
+  Op(OperatorToken),
+}
+
+impl<'s> Default for Token<'s> {
+  fn default() -> Self {
+    Token::Spaces(SpacesToken::default())
+  }
+}
+
+impl<'s> Token<'s> {
+  pub fn get_start_index(&self) -> usize {
+    match self {
+      Token::Spaces(t) => t.start_idx,
+      Token::String(t) => t.start_idx,
+      Token::TemplateString(t) => t.start_idx,
+      Token::Number(t) => t.start_idx,
+      Token::Ident(t) => t.start_idx,
+      Token::Object(t) => t.start_idx,
+      Token::Array(t) => t.start_idx,
+      Token::Op(t) => t.start_idx,
+    }
+  }
+  pub fn get_end_index(&self) -> usize {
+    match self {
+      Token::Spaces(t) => t.start_idx + t.content.len(),
+      Token::String(t) => t.end_idx,
+      Token::TemplateString(t) => t.end_idx,
+      Token::Number(t) => t.end_idx,
+      Token::Ident(t) => t.start_idx + t.content.len(),
+      Token::Object(t) => t.end_idx,
+      Token::Array(t) => t.end_idx,
+      Token::Op(t) => t.start_idx + t.op.symbols.len(),
+    }
+  }
+  pub fn get_pos(&self) -> CodeRange {
+    (self.get_start_index(), self.get_end_index())
+  }
+  pub fn set_end(&mut self, end_idx: usize) {
+    match self {
+      Token::String(t) => t.end_idx = end_idx,
+      Token::TemplateString(t) => t.end_idx = end_idx,
+      Token::Number(t) => t.end_idx = end_idx,
+      Token::Object(t) => t.end_idx = end_idx,
+      Token::Array(t) => t.end_idx = end_idx,
+      Token::Ident(t) => {}
+      Token::Spaces(_) | Token::Op(_) => {}
+    }
+  }
+  pub fn end_symbol(&self) -> Option<Byte> {
+    match self {
+      Token::String(t) => Some(t.quote),
+      Token::TemplateString(_) => Some(b'`'),
+      Token::Object(_) => Some(b'}'),
+      Token::Array(_) => Some(b']'),
+      _ => None,
+    }
+  }
+  pub fn is_end(&self) -> bool {
+    match self {
+      Token::Spaces(_) => true,
+      Token::String(t) => t.end_idx > t.start_idx,
+      Token::TemplateString(t) => t.end_idx > t.start_idx,
+      Token::Ident(t) => !t.content.is_empty(),
+      Token::Object(t) => t.end_idx > t.start_idx,
+      Token::Array(t) => t.end_idx > t.start_idx,
+      Token::Number(_) | Token::Op(_) => false,
+    }
+  }
+  pub fn bytes(&self) -> &[u8] {
+    match self {
+      Token::Ident(t) => &t.content,
+      _ => &[],
+    }
+  }
+  pub fn r#type(&self) -> TokenType {
+    match self {
+      Token::Spaces(_) => TokenType::Spaces,
+      Token::String(_) | Token::TemplateString(_) => TokenType::String,
+      Token::Number(_) => TokenType::Number,
+      Token::Ident(_) => TokenType::Ident,
+      Token::Object(_) => TokenType::Object,
+      Token::Array(_) => TokenType::Array,
+      Token::Op(_) => TokenType::Op,
+    }
+  }
+  pub fn add_content(
+    &mut self,
+    content: LexicalContent<'s>,
+    content_type: Option<u8>,
+  ) -> GenResult<()> {
+    match self {
+      Token::Ident(t) => t.add_content(content, content_type),
+      Token::Number(t) => t.add_content(content, content_type),
+      Token::String(t) => t.add_content(content, content_type),
+      Token::TemplateString(t) => t.add_content(content, content_type),
+      Token::Object(t) => t.add_content(content, content_type),
+      Token::Array(t) => t.add_content(content, content_type),
+      Token::Spaces(_) | Token::Op(_) => Ok(()),
+    }
+  }
+  pub fn into_expr(self) -> TypedExpr<'s> {
+    match self {
+      Token::Ident(t) => t.into_expr(),
+      Token::Number(t) => t.into_expr(),
+      Token::String(t) => t.into_expr(),
+      Token::TemplateString(t) => t.into_expr(),
+      Token::Object(t) => t.into_expr(),
+      Token::Array(t) => t.into_expr(),
+      Token::Spaces(_) | Token::Op(_) => {
+        unreachable!("space token should not appear in expression")
+      }
+    }
+  }
+}
+
 pub enum LexicalContent<'s> {
   Bytes(&'s [Byte]),
   Expression(TypedExpr<'s>),
 }
-pub trait IToken<'s>: Debug + 's {
-  fn get_start_index(&self) -> usize;
-  fn get_end_index(&self) -> usize;
-  fn get_pos(&self) -> CodeRange {
-    (self.get_start_index(), self.get_end_index())
-  }
-  fn set_end(&mut self, _end_idx: usize) {}
-  fn end_symbol(&self) -> Option<Byte> {
-    None
-  }
-  fn is_end(&self) -> bool {
-    false
-  }
-  fn bytes(&self) -> &[u8] {
-    &[]
-  }
-  fn r#type(&self) -> TokenType;
-  fn add_content(
-    &mut self,
-    _content: LexicalContent<'s>,
-    _content_type: Option<u8>,
-  ) -> GenResult<()> {
-    Ok(())
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s>;
-}
 
 #[inline]
 pub fn is_space_token(token: &Token) -> bool {
-  matches!(token.r#type(), TokenType::Spaces)
+  matches!(token, Token::Spaces(_))
 }
 
 #[derive(Debug)]
@@ -77,20 +174,6 @@ impl OperatorToken {
   }
 }
 
-impl<'s> IToken<'s> for OperatorToken {
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    unreachable!("space token should not appear in expression")
-  }
-  fn r#type(&self) -> TokenType {
-    TokenType::Op
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.start_idx + self.op.symbols.len()
-  }
-}
 
 #[derive(Default, Debug)]
 pub struct SpacesToken<'s> {
@@ -98,23 +181,6 @@ pub struct SpacesToken<'s> {
   pub content: CowByteList<'s>,
 }
 
-impl<'s> IToken<'s> for SpacesToken<'s> {
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    unreachable!("space token should not appear in expression")
-  }
-  fn r#type(&self) -> TokenType {
-    TokenType::Spaces
-  }
-  fn is_end(&self) -> bool {
-    true
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.start_idx + self.content.len()
-  }
-}
 
 /**
  * IdentifierToken
@@ -125,7 +191,7 @@ pub struct IdentifierToken<'s> {
   pub content: CowByteList<'s>,
 }
 
-impl<'s> IToken<'s> for IdentifierToken<'s> {
+impl<'s> IdentifierToken<'s> {
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     self.content = match content {
       LexicalContent::Bytes(bytes) => Cow::Borrowed(bytes),
@@ -133,22 +199,7 @@ impl<'s> IToken<'s> for IdentifierToken<'s> {
     };
     Ok(())
   }
-  fn r#type(&self) -> TokenType {
-    TokenType::Ident
-  }
-  fn bytes(&self) -> &[u8] {
-    &self.content
-  }
-  fn is_end(&self) -> bool {
-    !self.content.is_empty()
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.start_idx + self.content.len()
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+  fn into_expr(self) -> TypedExpr<'s> {
     let start_idx = self.start_idx;
     let end_idx = start_idx + self.content.len();
     match &self.content[..] {
@@ -249,7 +300,7 @@ pub struct NumberToken<'s> {
   pub exponent: Option<(bool, CowByteList<'s>)>,
 }
 
-impl<'s> IToken<'s> for NumberToken<'s> {
+impl<'s> NumberToken<'s> {
   fn add_content(
     &mut self,
     content: LexicalContent<'s>,
@@ -294,18 +345,7 @@ impl<'s> IToken<'s> for NumberToken<'s> {
     };
     Ok(())
   }
-  // type
-  fn r#type(&self) -> TokenType {
-    TokenType::Number
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.end_idx
-  }
-  // into expr
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+  fn into_expr(self) -> TypedExpr<'s> {
     let (is_int, value) = match &self.radix {
       NumberRadix::Decimal => {
         // integer part
@@ -342,10 +382,6 @@ impl<'s> IToken<'s> for NumberToken<'s> {
       start_idx: self.start_idx,
       end_idx: self.end_idx,
     })
-  }
-  // set end index
-  fn set_end(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
   }
 }
 
@@ -405,16 +441,7 @@ pub fn set_escape_bytes_value(target: &mut String, escape_bytes: &(EscapeCharact
   }
 }
 
-impl<'s> IToken<'s> for StringToken<'s> {
-  fn set_end(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
-  }
-  fn end_symbol(&self) -> Option<Byte> {
-    Some(self.quote)
-  }
+impl<'s> StringToken<'s> {
   fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     if let LexicalContent::Bytes(bytes) = content {
       self.segments.push((
@@ -426,17 +453,8 @@ impl<'s> IToken<'s> for StringToken<'s> {
     }
     Ok(())
   }
-  fn r#type(&self) -> TokenType {
-    TokenType::String
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.end_idx
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::String(*self)
+  fn into_expr(self) -> TypedExpr<'s> {
+    TypedExpr::String(self)
   }
 }
 
@@ -451,16 +469,7 @@ pub struct TemplateStringToken<'s> {
   pub exprs: Vec<(usize, TypedExpr<'s>)>,
 }
 
-impl<'s> IToken<'s> for TemplateStringToken<'s> {
-  fn set_end(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
-  }
-  fn end_symbol(&self) -> Option<Byte> {
-    Some(b'`')
-  }
+impl<'s> TemplateStringToken<'s> {
   fn add_content(&mut self, content: LexicalContent<'s>, escape_type: Option<u8>) -> GenResult<()> {
     match content {
       LexicalContent::Bytes(bytes) => self.segments.push((
@@ -473,17 +482,8 @@ impl<'s> IToken<'s> for TemplateStringToken<'s> {
     };
     Ok(())
   }
-  fn r#type(&self) -> TokenType {
-    TokenType::String
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.end_idx
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::TemplateString(*self)
+  fn into_expr(self) -> TypedExpr<'s> {
+    TypedExpr::TemplateString(self)
   }
 }
 
@@ -501,16 +501,7 @@ pub struct ObjectToken<'s> {
   pub value: Vec<(TypedExpr<'s>, TypedExpr<'s>)>,
 }
 
-impl<'s> IToken<'s> for ObjectToken<'s> {
-  fn set_end(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
-  }
-  fn end_symbol(&self) -> Option<Byte> {
-    Some(b'}')
-  }
+impl<'s> ObjectToken<'s> {
   fn add_content(&mut self, content: LexicalContent<'s>, end_byte: Option<u8>) -> GenResult<()> {
     match content {
       LexicalContent::Bytes(bytes) => {
@@ -581,16 +572,7 @@ impl<'s> IToken<'s> for ObjectToken<'s> {
       }
     }
   }
-  fn r#type(&self) -> TokenType {
-    TokenType::Object
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.end_idx
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
+  fn into_expr(self) -> TypedExpr<'s> {
     TypedExpr::Object(Object {
       fields: self.value,
       start_idx: self.start_idx,
@@ -611,16 +593,7 @@ pub struct ArrayToken<'s> {
   pub items: Vec<TypedExpr<'s>>,
 }
 
-impl<'s> IToken<'s> for ArrayToken<'s> {
-  fn set_end(&mut self, end_idx: usize) {
-    self.end_idx = end_idx;
-  }
-  fn is_end(&self) -> bool {
-    self.end_idx > self.start_idx
-  }
-  fn end_symbol(&self) -> Option<Byte> {
-    Some(b']')
-  }
+impl<'s> ArrayToken<'s> {
   fn add_content(&mut self, content: LexicalContent<'s>, _: Option<u8>) -> GenResult<()> {
     match content {
       LexicalContent::Bytes(bytes) => unreachable!("unexpected array item bytes:{:?}", bytes),
@@ -630,17 +603,8 @@ impl<'s> IToken<'s> for ArrayToken<'s> {
     };
     Ok(())
   }
-  fn r#type(&self) -> TokenType {
-    TokenType::Array
-  }
-  fn get_start_index(&self) -> usize {
-    self.start_idx
-  }
-  fn get_end_index(&self) -> usize {
-    self.end_idx
-  }
-  fn into_expr(self: Box<Self>) -> TypedExpr<'s> {
-    TypedExpr::Array(*self)
+  fn into_expr(self) -> TypedExpr<'s> {
+    TypedExpr::Array(self)
   }
 }
 /**

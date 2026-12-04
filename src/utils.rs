@@ -1,6 +1,7 @@
 use std::{
   ops::Deref,
   path::{Path, PathBuf},
+  sync::OnceLock,
 };
 
 use path_absolutize::Absolutize;
@@ -45,28 +46,10 @@ pub fn digits_to_number(digits: &[Byte], radix: u32) -> (f64, i32) {
 }
 
 pub fn find_bytes_pos_in(target: &[u8], search: &[u8]) -> Option<usize> {
-  let first_byte = &search[0];
-  let next_search_bytes = &search[1..];
-  let next_search_len = next_search_bytes.len();
-  if next_search_len == 0 {
-    for (index, byte) in target.iter().enumerate() {
-      if byte == first_byte {
-        return Some(index);
-      }
-    }
-  } else {
-    let total = target.len();
-    for (index, byte) in target.iter().enumerate() {
-      if byte == first_byte {
-        let next_index = index + 1;
-        let end_index = next_index + next_search_len;
-        if end_index <= total && next_search_bytes == &target[next_index..end_index] {
-          return Some(index);
-        }
-      }
-    }
+  if search.is_empty() {
+    return Some(0);
   }
-  None
+  memchr::memmem::find(target, search)
 }
 
 pub fn detect_if_endblock(
@@ -138,12 +121,17 @@ pub fn get_absolute_path<T: Into<PathBuf>>(tmpl_file: T, base_dir: &Path) -> Pat
 }
 
 pub fn get_work_dir() -> PathBuf {
-  Path::new(".")
-    .absolutize()
-    .expect(
-      "Rof get current work directory failed, you should set an absolute root directory for it.",
-    )
-    .to_path_buf()
+  static CWD: OnceLock<PathBuf> = OnceLock::new();
+  CWD
+    .get_or_init(|| {
+      Path::new(".")
+        .absolutize()
+        .expect(
+          "Rof get current work directory failed, you should set an absolute root directory for it.",
+        )
+        .to_path_buf()
+    })
+    .clone()
 }
 
 pub fn str_to_number_value(cur_str: &str) -> RofValue {
@@ -264,4 +252,41 @@ pub(crate) fn find_end_raw_block(
     left_code = right_side;
   }
   None
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::value::RofValue;
+
+  #[test]
+  fn number_helpers_and_index() {
+    assert!(is_identifier_beginning(b'_'));
+    assert!(is_identifier(b'9'));
+    assert_eq!(byte_to_number(b'a'), 10);
+    assert_eq!(byte_to_number(b'A'), 10);
+    assert_eq!(digits_to_number(b"1_f", 16).0, 31.0);
+    assert_eq!(find_bytes_pos_in(b"abc", b""), Some(0));
+    assert_eq!(str_to_number_value("").to_string(), "0");
+    assert!(str_to_number_value("Infinity").as_f64().unwrap().is_infinite());
+    assert!(str_to_number_value("-Infinity").as_f64().unwrap().is_infinite());
+    assert_eq!(str_to_number_value("12").to_string(), "12");
+    assert_eq!(str_to_number_value("1.5").to_string(), "1.5");
+    assert!(str_to_number_value("nope").as_f64().unwrap().is_nan());
+    assert_eq!(fix_array_index(&RofValue::from(1i64), 4), 1);
+    assert_eq!(fix_array_index(&RofValue::from(-1i64), 4), 3);
+    assert_eq!(fix_array_index(&RofValue::from(-10i64), 4), 0);
+    assert_eq!(fix_array_index(&RofValue::from(99i64), 4), 4);
+    assert_eq!(fix_array_index(&RofValue::from(f64::NAN), 4), 0);
+    assert_eq!(fix_array_index(&RofValue::from(1.9), 4), 1);
+    assert_eq!(fix_array_index(&RofValue::from("x"), 4), 0);
+    let region = get_code_line_col(b"a\r\nb\nc", 6);
+    assert_eq!(format!("{:?}", region), "[line:3,col:2]");
+    assert!(is_equal_bytes(b"ab", b"ab"));
+    assert!(is_equal_bytes_trimed(b"  raw  ", b"raw"));
+    assert!(!is_equal_bytes_trimed(b"rawx", b"raw"));
+    let abs = get_absolute_path("/tmp/x", Path::new("/"));
+    assert!(abs.is_absolute());
+    let _ = get_work_dir();
+  }
 }

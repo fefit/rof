@@ -1,5 +1,5 @@
 use core::f64;
-use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::Rc};
+use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::Rc, sync::Arc};
 
 use anyhow::Error;
 use regex::{Regex, Replacer, Split};
@@ -108,7 +108,7 @@ impl RofDynValue for RegExp {
         if str == "test" {
           return Some(RofValue::from(Value::Function(Function {
             this: Some(RofValue::from(self.clone())),
-            handle: Rc::new(
+            handle: Arc::new(
               |this: &Option<RofValue>,
                args: Vec<RofValue>,
                _: &mut RofContext,
@@ -205,7 +205,7 @@ impl RofDynValue for ForRange {
         if str == "toArray" {
           return Some(RofValue::from(Value::Function(Function {
             this: Some(RofValue::from(self.clone())),
-            handle: Rc::new(
+            handle: Arc::new(
               |this: &Option<RofValue>,
                _: Vec<RofValue>,
                _: &mut RofContext,
@@ -239,6 +239,45 @@ impl RofDynValue for ForRange {
 impl From<ForRange> for RofValue {
   fn from(value: ForRange) -> Self {
     RofValue::from(Value::Extend(Box::new(value)))
+  }
+}
+
+/// Marks a value as trusted so HTML auto-escape will not rewrite it.
+#[derive(Debug, Clone)]
+pub struct SafeOutput(pub RofValue);
+
+impl Display for SafeOutput {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    Display::fmt(&self.0, f)
+  }
+}
+
+impl ToNumber for SafeOutput {
+  fn to_number(&self) -> RofValue {
+    self.0.to_number()
+  }
+}
+
+impl Iterable for SafeOutput {}
+
+impl TypeOf for SafeOutput {
+  fn type_of(&self) -> &'static str {
+    self.0.type_of()
+  }
+}
+
+impl RofDynValue for SafeOutput {
+  fn as_any(&self) -> &dyn Any {
+    self
+  }
+  fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
+    self.0.get(key, ctx)
+  }
+}
+
+impl From<SafeOutput> for RofValue {
+  fn from(value: SafeOutput) -> Self {
+    RofValue::from(Box::new(value) as Box<dyn RofDynValue>)
   }
 }
 

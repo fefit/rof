@@ -15,7 +15,7 @@ pub struct Operator {
   pub symbols: ByteList,
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorType {
   #[default]
   Sequence,
@@ -410,11 +410,24 @@ lazy_static! {
   };
 }
 
-pub fn find_operator_index(byte: Byte) -> Option<usize> {
-  for (idx, op) in OPERATORS.iter().enumerate() {
-    if byte == op.symbols[0] {
-      return Some(idx);
+lazy_static! {
+  static ref OP_FIRST_INDEX: [u8; 256] = {
+    let mut table = [0xffu8; 256];
+    for (idx, op) in OPERATORS.iter().enumerate() {
+      let b = op.symbols[0] as usize;
+      if table[b] == 0xff {
+        table[b] = idx as u8;
+      }
     }
+    table
+  };
+}
+
+pub fn find_operator_index(byte: Byte) -> Option<usize> {
+  let idx = OP_FIRST_INDEX[byte as usize];
+  if idx == 0xff {
+    None
+  } else {
+    Some(idx as usize)
   }
-  None
 }

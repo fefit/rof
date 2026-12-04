@@ -1,7 +1,6 @@
 use core::f64;
 use std::{
   any::Any,
-  cell::RefCell,
   fmt::{Debug, Display},
   ops::{Add, BitAnd, BitOr, BitXor, Deref, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub},
   rc::Rc,
@@ -22,10 +21,7 @@ impl Display for RofValue {
 
 impl<T: Into<Value>> From<T> for RofValue {
   fn from(value: T) -> Self {
-    RofValue {
-      location: (0, 0),
-      value: Rc::new(RefCell::new(value.into())),
-    }
+    RofValue::from_value(value.into())
   }
 }
 
@@ -146,7 +142,7 @@ impl PartialEq for RofValue {
       (Value::Null | Value::Undefined, b) => matches!(b, Value::Null | Value::Undefined),
       (a, Value::Null | Value::Undefined) => matches!(a, Value::Null | Value::Undefined),
       (Value::Object(a), Value::Object(b)) => std::ptr::eq(a, b),
-      (Value::Array(a), Value::Array(b)) => std::ptr::eq(a, b),
+      (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
       (Value::Extend(a), Value::Extend(b)) => std::ptr::eq(a, b),
       (Value::Bool(a), _) => RofValue::from(if *a { 1 } else { 0 }).eq(other),
       (_, Value::Bool(b)) => self.eq(&RofValue::from(if *b { 1 } else { 0 })),
@@ -193,7 +189,7 @@ impl StrictEq for RofValue {
       (Value::Null, Value::Null) => true,
       (Value::Undefined, Value::Undefined) => true,
       (Value::Object(a), Value::Object(b)) => std::ptr::eq(a, b),
-      (Value::Array(a), Value::Array(b)) => std::ptr::eq(a, b),
+      (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
       (Value::Function(a), Value::Function(b)) => std::ptr::eq(a, b),
       (Value::Extend(a), Value::Extend(b)) => std::ptr::eq(a, b),
       _ => false,
@@ -275,21 +271,9 @@ impl Add for RofValue {
   type Output = Self;
   fn add(self, rhs: Self) -> Self::Output {
     match (self.borrow().deref(), rhs.borrow().deref()) {
-      (Value::String(a), Value::String(b)) => {
-        let mut a = a.clone();
-        a.push_str(b);
-        a.into()
-      }
-      (Value::String(a), _) => {
-        let mut a = a.clone();
-        a.push_str(&rhs.to_string());
-        a.into()
-      }
-      (_, Value::String(b)) => {
-        let mut a = self.to_string();
-        a.push_str(b);
-        a.into()
-      }
+      (Value::String(a), Value::String(b)) => a.concat(b).into(),
+      (Value::String(a), _) => a.concat(&rhs.to_string()).into(),
+      (_, Value::String(b)) => crate::value::RofStr::from(self.to_string()).concat(b).into(),
       (_, _) => {
         let left_value = self.to_primitive();
         let right_value = rhs.to_primitive();
@@ -301,7 +285,7 @@ impl Add for RofValue {
           (_, _) => {
             let mut cur_str = left_value.to_string();
             cur_str.push_str(&right_value.to_string());
-            Value::String(cur_str).into()
+            crate::value::RofStr::from(cur_str).into()
           }
         };
       }
@@ -532,5 +516,52 @@ impl Ushr for RofValue {
       (Value::Float(a), Value::Float(b)) => (neg_i64_to_u64(*a as i64) >> (*b as i64)).into(),
       (_, _) => unreachable!(),
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::expr::typed::KeywordType;
+  use crate::value::{extend::RegExp, RofValue, Value};
+  use std::convert::TryFrom;
+
+  #[test]
+  fn typeof_keyword_and_mixed_arith() {
+    let kw = RofValue::from_value(Value::Keyword(KeywordType::If));
+    assert_eq!(kw.type_of(), "keyword");
+    let a = RofValue::from(2i64);
+    let b = RofValue::from(1.5f64);
+    let _ = a.clone() + b.clone();
+    let _ = b.clone() + a.clone();
+    let _ = a.clone() - b.clone();
+    let _ = b.clone() - a.clone();
+    let _ = a.clone() * b.clone();
+    let _ = b.clone() * a.clone();
+    let _ = a.clone() / b.clone();
+    let _ = b.clone() / a.clone();
+    let _ = a.clone() % b.clone();
+    let _ = b.clone() % a.clone();
+    let _ = a.clone().pow(b.clone());
+    let _ = b.clone().pow(a.clone());
+    let _ = a.clone() & b.clone();
+    let _ = b.clone() & a.clone();
+    let _ = a.clone() | b.clone();
+    let _ = b.clone() | a.clone();
+    let _ = a.clone() ^ b.clone();
+    let _ = b.clone() ^ a.clone();
+    let _ = a.clone() << b.clone();
+    let _ = b.clone() << a.clone();
+    let _ = a.clone() >> b.clone();
+    let _ = b.clone() >> a.clone();
+    let _ = a.clone().ushr(b.clone());
+    let _ = b.clone().ushr(a.clone());
+    let _ = b.bitnot();
+    let _ = RofValue::from("1").bitnot();
+    let _ = RofValue::from(2i64).pow(RofValue::from(-1i64));
+    let re = RofValue::from(RegExp::try_from("a+").unwrap());
+    let _ = re.is_iterable();
+    let _ = re.type_of();
+    let _ = re.to_number();
   }
 }

@@ -1,48 +1,63 @@
+//! JavaScript-like template engine for Rust.
+//!
+//! Configure a [`Rof`] with `&mut self`, then share `Arc<Rof>` across threads.
+//! Each render owns its [`RofContext`] / [`RofValue`] tree (`!Send`).
+//!
+//! Guides: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
+//! · [中文](https://github.com/fefit/rof/blob/main/docs/zh/README.md)
+//!
+//! ```no_run
+//! use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+//!
+//! let mut rof = Rof::new(RofOptions {
+//!   auto_escape: AutoEscape::Html,
+//!   ..Default::default()
+//! });
+//! rof.add_template("hello", "Hi {%$.name%}")?;
+//! let mut buf = Vec::new();
+//! rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
+//! # Ok::<(), anyhow::Error>(())
+//! ```
+
 use std::{
-  borrow::Cow,
-  cell::RefCell,
   collections::HashMap,
-  convert::TryFrom,
-  fs::File,
+  fmt::{Debug, Display},
+  fs::{self, File},
   io::{Read, Write},
   path::{Path, PathBuf},
-  rc::Rc,
-  sync::{Arc, Mutex},
+  sync::Arc,
 };
 
-use chrono::Local;
-use context::RofContext;
 use error::{RuntimeError, TemplateError};
+use func::{
+  registry::{wrap_global, wrap_method, FuncRegistry},
+  FuncType,
+};
 #[cfg(feature = "dev")]
 use glob::Pattern;
-use lazy_static::lazy_static;
 #[cfg(feature = "dev")]
 use notify::{
-  event::{DataChange, ModifyKind, RemoveKind, RenameMode},
-  EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+  event::RemoveKind, EventKind, RecursiveMode, Watcher,
 };
 #[cfg(feature = "dev")]
 use std::{sync::mpsc, thread};
-use tmpl::Template;
-use types::{Byte, GenResult, LocalDateTime, SyncMut, SyncNamedTmpl};
+use tmpl::{store::TemplateStore, Template};
+use types::{Byte, GenResult};
 use utils::{get_absolute_path, get_work_dir};
 
-pub type RefTemplate = Rc<Template<'static>>;
-pub type RefCode = Rc<Vec<Byte>>;
+pub use context::RofContext;
+pub use value::{RofStr, RofValue};
+
+pub type RefTemplate = Arc<Template>;
 
 #[cfg(feature = "dev")]
-lazy_static! {
-  pub static ref TMPL_NOTIFY_DATA: SyncMut<HashMap<PathBuf, (bool, LocalDateTime)>> =
-    Arc::new(Mutex::new(HashMap::new()));
-}
-
-thread_local! {
-  pub static CACHED_TEMPLATES:  RefCell<HashMap<TmplKey<'static>, (RefTemplate, RefCode, LocalDateTime)>> = RefCell::new(HashMap::new());
-}
+struct WatchRuntime;
 
 pub mod constants;
 #[macro_use]
 pub mod context;
+pub mod convert;
+pub mod escape;
 pub mod error;
 pub mod expr;
 pub mod func;
@@ -51,89 +66,62 @@ pub mod types;
 pub mod utils;
 pub mod value;
 
+#[doc(hidden)]
+pub use inventory as __inventory;
+pub use convert::{FromRofArg, IntoRofRet};
+pub use escape::{AutoEscape, TemplateOptions};
+pub use func::registry::RegisteredFn;
+pub use rof_macros::{function, method, RofType};
+
 #[derive(Debug, PartialEq, Eq, Hash, Clone)]
-pub enum TmplKey<'a> {
-  Path(Cow<'a, PathBuf>),
-  Ident(Cow<'a, str>),
+pub enum TmplKey {
+  Path(Arc<PathBuf>),
+  Ident(RofStr),
 }
 
-impl<'a> TmplKey<'a> {
-  pub(crate) fn into_owned(self) -> TmplKey<'static> {
+impl Display for TmplKey {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {
-      TmplKey::Path(file_path) => TmplKey::Path(Cow::Owned(file_path.into_owned())),
-      TmplKey::Ident(name) => TmplKey::Ident(Cow::Owned(name.into_owned())),
+      TmplKey::Ident(name) => write!(f, "[code template]{}", name),
+      TmplKey::Path(file_path) => write!(f, "[file template]{}", file_path.display()),
     }
   }
 }
 
-impl<'a> ToString for TmplKey<'a> {
-  fn to_string(&self) -> String {
-    match self {
-      TmplKey::Ident(name) => format!("[code template]{}", name),
-      TmplKey::Path(file_path) => format!("[file template]{}", file_path.display()),
-    }
+impl From<&PathBuf> for TmplKey {
+  fn from(file_path: &PathBuf) -> Self {
+    TmplKey::Path(Arc::new(file_path.clone()))
   }
 }
 
-impl<'a> From<&'a PathBuf> for TmplKey<'a> {
-  fn from(file_path: &'a PathBuf) -> Self {
-    TmplKey::Path(Cow::Borrowed(file_path))
-  }
-}
-
-impl<'a> From<PathBuf> for TmplKey<'a> {
+impl From<PathBuf> for TmplKey {
   fn from(file_path: PathBuf) -> Self {
-    TmplKey::Path(Cow::Owned(file_path))
+    TmplKey::Path(Arc::new(file_path))
   }
 }
 
-impl<'a> From<&'a str> for TmplKey<'a> {
-  fn from(name: &'a str) -> Self {
-    TmplKey::Ident(Cow::Borrowed(name))
+impl From<&Path> for TmplKey {
+  fn from(file_path: &Path) -> Self {
+    TmplKey::Path(Arc::new(file_path.to_path_buf()))
   }
 }
 
-impl<'a> From<String> for TmplKey<'a> {
+impl From<&str> for TmplKey {
+  fn from(name: &str) -> Self {
+    TmplKey::Ident(RofStr::from(name))
+  }
+}
+
+impl From<String> for TmplKey {
   fn from(name: String) -> Self {
-    TmplKey::Ident(Cow::Owned(name))
+    TmplKey::Ident(RofStr::from(name))
   }
 }
 
-pub(crate) fn get_cached_template(
-  tmpl_key: &TmplKey<'_>,
-) -> Option<(RefTemplate, RefCode, LocalDateTime)> {
-  // remove cached templates
-  #[cfg(feature = "dev")]
-  CACHED_TEMPLATES.with_borrow_mut(|tmpls| {
-    let notify_data = TMPL_NOTIFY_DATA.lock().unwrap();
-    let mut removed_tmpls = vec![];
-    for (tmpl_key, (_, _, cached_time)) in tmpls.iter() {
-      if let TmplKey::Path(file_path) = tmpl_key {
-        for (changed_file_path, (maybe_folder, changed_time)) in notify_data.iter() {
-          let is_match = if *maybe_folder {
-            file_path.starts_with(changed_file_path)
-          } else {
-            file_path.as_path() == changed_file_path.as_path()
-          };
-          if is_match && cached_time.timestamp() <= changed_time.timestamp() {
-            removed_tmpls.push(tmpl_key.clone());
-          }
-        }
-      }
-    }
-    tmpls.retain(|tmpl_key, _| !removed_tmpls.contains(&tmpl_key));
-  });
-  CACHED_TEMPLATES.with_borrow(|tmpls| tmpls.get(tmpl_key).cloned())
-}
-
-pub(crate) fn set_cached_template<'a, T: Into<TmplKey<'a>>>(
-  tmpl_key: T,
-  tmpl_data: (RefTemplate, RefCode),
-) {
-  let tmpl_key: TmplKey = tmpl_key.into();
-  let tmpl_key = tmpl_key.into_owned();
-  CACHED_TEMPLATES
-    .with_borrow_mut(|tmpls| tmpls.insert(tmpl_key, (tmpl_data.0, tmpl_data.1, Local::now())));
+impl From<RofStr> for TmplKey {
+  fn from(name: RofStr) -> Self {
+    TmplKey::Ident(name)
+  }
 }
 
 #[cfg(feature = "dev")]
@@ -170,10 +158,29 @@ impl WatchOptionsBuilder {
   }
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct Rof {
   pub options: Arc<RofOptions>,
-  pub(crate) named_tmpl: SyncNamedTmpl,
+  pub(crate) templates: Arc<HashMap<RofStr, Arc<Template>>>,
+  pub(crate) template_opts: Arc<HashMap<TmplKey, TemplateOptions>>,
+  pub(crate) store: Arc<TemplateStore>,
+  pub(crate) funcs: FuncRegistry,
+  pub(crate) delim_ld: RofStr,
+  pub(crate) delim_rd: RofStr,
+  #[cfg(feature = "dev")]
+  pub(crate) watch: Option<Arc<WatchRuntime>>,
+}
+
+impl Default for Rof {
+  fn default() -> Self {
+    Self::new(RofOptions::default())
+  }
+}
+
+impl Debug for Rof {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("Rof").finish_non_exhaustive()
+  }
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +188,12 @@ pub struct RofOptions {
   pub template_dir: PathBuf,
   pub left_delimiter: String,
   pub right_delimiter: String,
+  /// Default output escaping for templates that do not set their own mode.
+  /// Off by default so non-HTML templates stay unchanged.
+  pub auto_escape: AutoEscape,
+  /// Compile every file under `template_dir` at engine construction.
+  /// Off by default because the default directory is the process working dir.
+  pub preload: bool,
 }
 
 impl Default for RofOptions {
@@ -189,6 +202,8 @@ impl Default for RofOptions {
       template_dir: get_work_dir(),
       left_delimiter: String::from("{%"),
       right_delimiter: String::from("%}"),
+      auto_escape: AutoEscape::None,
+      preload: false,
     }
   }
 }
@@ -199,82 +214,268 @@ impl Rof {
     if !options.template_dir.is_absolute() {
       options.template_dir = get_absolute_path(options.template_dir, &get_work_dir());
     }
+    let mut rof = Self::empty();
+    rof.delim_ld = RofStr::from(options.left_delimiter.as_str());
+    rof.delim_rd = RofStr::from(options.right_delimiter.as_str());
+    rof.funcs = FuncRegistry::with_inventory();
+    let preload = options.preload;
+    rof.options = Arc::new(options);
+    if preload {
+      let _ = rof.preload();
+    }
+    rof
+  }
+  pub(crate) fn empty() -> Self {
     Rof {
-      options: Arc::new(options),
-      named_tmpl: Arc::new(Mutex::new(HashMap::new())),
+      options: Arc::new(RofOptions::default()),
+      templates: Arc::new(HashMap::new()),
+      template_opts: Arc::new(HashMap::new()),
+      store: Arc::new(TemplateStore::default()),
+      funcs: FuncRegistry::default(),
+      delim_ld: RofStr::from("{%"),
+      delim_rd: RofStr::from("%}"),
+      #[cfg(feature = "dev")]
+      watch: None,
     }
   }
-  /// register a code template
+  /// Collect functions registered by `#[rof::function]` / `#[rof::method]`.
+  pub fn discover(&mut self) -> &mut Self {
+    self.funcs.discover();
+    self
+  }
+  /// Register a global function, e.g. `{%concat_all(1, 2)%}`.
+  ///
+  /// Registrations belong to this engine instance (and its clones), not the process.
+  pub fn register_fn<N, F>(&mut self, name: N, func: F) -> &mut Self
+  where
+    N: Into<String>,
+    F: Fn(&[RofValue], &mut RofContext) -> GenResult<RofValue> + Send + Sync + 'static,
+  {
+    self
+      .funcs
+      .insert(FuncType::Global, name.into(), wrap_global(func));
+    self
+  }
+  /// Register a prototype method, e.g. `{%"abc".reverse()%}`.
+  ///
+  /// Use [`FuncType::StringProto`], [`FuncType::ArrayProto`],
+  /// [`FuncType::ObjectProto`] or [`FuncType::DateProto`].
+  pub fn register_method<N, F>(&mut self, ty: FuncType, name: N, func: F) -> &mut Self
+  where
+    N: Into<String>,
+    F: Fn(&RofValue, &[RofValue], &mut RofContext) -> GenResult<RofValue> + Send + Sync + 'static,
+  {
+    self.funcs.insert(ty, name.into(), wrap_method(func));
+    self
+  }
+  /// Register a named code template using the engine default escape mode.
   pub fn add_template<C: AsRef<[Byte]> + ?Sized>(
     &mut self,
     tmpl_name: &str,
     code: &C,
   ) -> GenResult<&mut Self> {
-    self
-      .named_tmpl
-      .lock()
-      .unwrap()
-      .insert(tmpl_name.to_string(), code.as_ref().to_vec());
-    Rof::parse_template(TmplKey::from(tmpl_name), Some(code.as_ref()), &self.options)?;
+    self.add_template_with(tmpl_name, code, TemplateOptions::default())
+  }
+
+  /// Register a named code template with per-template options (e.g. HTML escape).
+  pub fn add_template_with<C: AsRef<[Byte]> + ?Sized>(
+    &mut self,
+    tmpl_name: &str,
+    code: &C,
+    options: TemplateOptions,
+  ) -> GenResult<&mut Self> {
+    let name = RofStr::from(tmpl_name);
+    let key = TmplKey::Ident(name.clone());
+    let source: Arc<[u8]> = Arc::from(code.as_ref());
+    let auto_escape = self.resolved_escape(Some(&key), Some(&options));
+    let template = self.compile_source(source, None, auto_escape)?;
+    Arc::make_mut(&mut self.template_opts).insert(key, options);
+    Arc::make_mut(&mut self.templates).insert(name, Arc::new(template));
     Ok(self)
   }
 
+  /// Compile a template file into the engine cache using the engine default escape mode.
+  pub fn add_file_template<P: AsRef<Path>>(&mut self, path: P) -> GenResult<&mut Self> {
+    self.add_file_template_with(path, TemplateOptions::default())
+  }
+
+  /// Compile a template file into the engine cache with per-template options.
+  pub fn add_file_template_with<P: AsRef<Path>>(
+    &mut self,
+    path: P,
+    options: TemplateOptions,
+  ) -> GenResult<&mut Self> {
+    let key = self.normalize_key(TmplKey::from(path.as_ref()));
+    Arc::make_mut(&mut self.template_opts).insert(key.clone(), options);
+    let template = Arc::new(self.compile_template(&key)?);
+    self.store.insert_file(key, template);
+    Ok(self)
+  }
+
+  /// Override compile options for a named or file template.
+  ///
+  /// File templates already in cache are dropped so the next render recompiles.
+  pub fn set_template_options<T: Into<TmplKey>>(
+    &mut self,
+    key: T,
+    options: TemplateOptions,
+  ) -> &mut Self {
+    let key = self.normalize_key(key.into());
+    Arc::make_mut(&mut self.template_opts).insert(key.clone(), options);
+    self.store.remove_file(&key);
+    self
+  }
+
+  /// Drop cached file templates so the next render reads them from disk again.
+  pub fn clear_file_cache(&self) {
+    self.store.clear_files();
+  }
+
+  /// Compile every file under `template_dir` into the file cache.
+  ///
+  /// Off by default on [`RofOptions::preload`] because the default directory is
+  /// the process working dir.
+  pub fn preload(&self) -> GenResult<&Self> {
+    self.preload_dir(&self.options.template_dir)?;
+    Ok(self)
+  }
+
+  fn preload_dir(&self, dir: &Path) -> GenResult<()> {
+    let entries = match fs::read_dir(dir) {
+      Ok(entries) => entries,
+      Err(_) => return Ok(()),
+    };
+    for entry in entries {
+      let path = entry?.path();
+      if path.is_dir() {
+        self.preload_dir(&path)?;
+      } else {
+        let key = self.normalize_key(TmplKey::from(path.as_path()));
+        let _ = self.get_or_compile_file(&key)?;
+      }
+    }
+    Ok(())
+  }
+
   /// render a template file
-  pub fn render<'a, T: Into<TmplKey<'a>>, W: Write>(
+  pub fn render<T: Into<TmplKey>, W: Write>(
     &self,
     tmpl_key: T,
     mut ctx: RofContext,
     buffer: &mut W,
   ) -> GenResult<()> {
-    let tmpl_key = match tmpl_key.into() {
-      TmplKey::Path(file_path) => {
-        let abs_file_path = if file_path.is_absolute() {
-          file_path
-        } else {
-          let abs_tmpl_file = get_absolute_path(file_path.as_ref(), &self.options.template_dir);
-          Cow::Owned(abs_tmpl_file)
-        };
-        TmplKey::Path(abs_file_path)
+    let key = tmpl_key.into();
+    if let TmplKey::Ident(name) = &key {
+      if let Some(template) = self.templates.get(name.as_str()) {
+        return self.render_named(template.as_ref(), name, ctx, buffer);
       }
-      name => name,
+    }
+    let tmpl_key = self.normalize_key(key);
+    ctx.set_tmpl_key(tmpl_key.clone());
+    ctx.attach_render(self, true);
+    ctx.enter_template(tmpl_key.clone(), (0, 0))?;
+    let template = match ctx.resolve_template(tmpl_key) {
+      Ok(template) => template,
+      Err(err) => {
+        ctx.leave_template();
+        return Err(err);
+      }
     };
-    let cur_tmpl_key = tmpl_key.clone().into_owned();
-    let (template, code) = Rof::parse_template(tmpl_key, None, &self.options)?;
-    ctx.set_rof_options(self.options.clone());
-    ctx.set_tmpl_key(cur_tmpl_key);
-    ctx.set_named_tmpl(self.named_tmpl.clone());
-    template.render(&mut ctx, buffer, code.as_ref())
+    let result = template.render(&mut ctx, buffer);
+    ctx.leave_template();
+    result
   }
-  // /// register function
-  // pub fn reg_fn(fn_type: FuncType, name: &'static str, func: FuncHandle) {
-  //   match fn_type {
-  //     FuncType::Global => ROF_GLOBAL_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-  //     FuncType::ArrayProto => ARRAY_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-  //     FuncType::StringProto => STRING_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-  //     FuncType::DateProto => DATE_PROTO_FUNCS.with_borrow_mut(|map| map.insert(name, func)),
-  //   };
-  // }
-  /// render code
+
+  fn render_named<W: Write>(
+    &self,
+    template: &Template,
+    name: &RofStr,
+    mut ctx: RofContext,
+    buffer: &mut W,
+  ) -> GenResult<()> {
+    if template.has_include {
+      ctx.attach_render(self, true);
+      let key = TmplKey::Ident(name.clone());
+      ctx.set_tmpl_key(key.clone());
+      ctx.enter_template(key, (0, 0))?;
+      let result = template.render(&mut ctx, buffer);
+      ctx.leave_template();
+      return result;
+    }
+    if template.needs_attach {
+      ctx.attach_render(self, false);
+    }
+    template.render(&mut ctx, buffer)
+  }
+
+  /// Render using an existing `RofValue` as `$`, without serde reconstruction.
+  /// Clone the value (cheap `Rc` bump) to render the same tree more than once.
+  pub fn render_value<T: Into<TmplKey>, W: Write>(
+    &self,
+    tmpl_key: T,
+    data: RofValue,
+    buffer: &mut W,
+  ) -> GenResult<()> {
+    self.render(tmpl_key, RofContext::from(data), buffer)
+  }
+
+  /// Render a code string using the engine default escape mode.
   pub fn render_code<C: AsRef<[Byte]> + ?Sized, W: Write>(
+    &self,
+    code: &C,
+    ctx: RofContext,
+    buffer: &mut W,
+  ) -> GenResult<()> {
+    self.render_code_with(code, ctx, buffer, TemplateOptions::default())
+  }
+
+  /// Render a code string with per-render template options.
+  pub fn render_code_with<C: AsRef<[Byte]> + ?Sized, W: Write>(
     &self,
     code: &C,
     mut ctx: RofContext,
     buffer: &mut W,
+    options: TemplateOptions,
   ) -> GenResult<()> {
-    let template = Rof::parse_code(code, &self.options, None)?;
-    template.render(&mut ctx, buffer, code)
+    let source: Arc<[u8]> = Arc::from(code.as_ref());
+    let auto_escape = self.resolved_escape(None, Some(&options));
+    let hash = TemplateStore::hash_code(&source, auto_escape);
+    let template = if let Some(cached) = self.store.get_code(hash) {
+      cached
+    } else {
+      let compiled = Arc::new(self.compile_source(source, None, auto_escape)?);
+      self.store.insert_code(hash, compiled.clone());
+      compiled
+    };
+    if template.has_include || template.needs_attach {
+      ctx.attach_render(self, template.has_include);
+    }
+    template.render(&mut ctx, buffer)
   }
 
-  /// watch the template file's changing and compile
+  /// Render a code string from an existing `RofValue` as `$`.
+  pub fn render_code_value<C: AsRef<[Byte]> + ?Sized, W: Write>(
+    &self,
+    code: &C,
+    data: RofValue,
+    buffer: &mut W,
+  ) -> GenResult<()> {
+    self.render_code(code, RofContext::from(data), buffer)
+  }
+
+  /// Watch the template directory. File changes mark matching cache entries
+  /// stale so the next render recompiles from disk. The watcher is stored on
+  /// this `Rof` snapshot and shared with its clones.
   #[cfg(feature = "dev")]
-  pub fn watch(&self, options: &WatchOptions) -> GenResult<()> {
-    // root directory
-    let template_dir = &self.options.template_dir;
-    // check if has excludes
-    let is_exclude_path: Box<dyn Fn(&Path) -> bool + Send> = if options.excludes.is_empty() {
+  pub fn watch(&mut self, options: &WatchOptions) -> GenResult<&mut Self> {
+    if self.watch.is_some() {
+      return Ok(self);
+    }
+    let template_dir = self.options.template_dir.clone();
+    let is_exclude_path: Box<dyn Fn(&Path) -> bool + Send + Sync> = if options.excludes.is_empty()
+    {
       Box::new(|_: &Path| -> bool { false })
     } else {
-      // create excludes patterns
       let mut excludes = Vec::with_capacity(options.excludes.len());
       let base_dir = template_dir.clone();
       for pat in &options.excludes {
@@ -282,148 +483,199 @@ impl Rof {
         excludes.push(pat);
       }
       Box::new(move |cur_path: &Path| -> bool {
-        let cur_file = cur_path.strip_prefix(&base_dir).unwrap();
+        let cur_file = match cur_path.strip_prefix(&base_dir) {
+          Ok(path) => path,
+          Err(_) => return false,
+        };
         excludes
           .iter()
           .any(|pat| pat.matches(&cur_file.display().to_string()))
       })
     };
-    // create the watcher
     let (tx, rx) = mpsc::channel();
-    let mut watcher = RecommendedWatcher::new(tx, Default::default())?;
-    // watch the root dir
-    watcher.watch(template_dir, RecursiveMode::Recursive)?;
-    // watch the file change
+    let mut watcher = notify::recommended_watcher(tx)?;
+    watcher.watch(&template_dir, RecursiveMode::Recursive)?;
+    let store = self.store.clone();
     thread::spawn(move || {
+      let _keep_watcher = watcher;
       for res in rx {
         match res {
           Ok(event) => {
-            println!("event:{:?}", event);
-            // compile template when files change
-            match event.kind {
-              EventKind::Modify(modify_kind) => {
-                match modify_kind {
-                  ModifyKind::Data(DataChange::Content) => {
-                    // change file data
-                    for cur_path in event.paths {
-                      if !is_exclude_path(&cur_path) {
-                        println!("Recompile the template file:{:?}", &cur_path);
-                        TMPL_NOTIFY_DATA
-                          .lock()
-                          .unwrap()
-                          .insert(cur_path, (false, Local::now()));
-                      }
-                    }
-                  }
-                  ModifyKind::Name(RenameMode::From) => {
-                    // remove the cached template
-                    for cur_path in event.paths {
-                      TMPL_NOTIFY_DATA
-                        .lock()
-                        .unwrap()
-                        .insert(cur_path, (true, Local::now()));
-                    }
-                  }
-                  _ => {}
-                };
+            let should_invalidate = matches!(
+              event.kind,
+              EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Create(_)
+            );
+            if !should_invalidate {
+              continue;
+            }
+            let kind_is_dir = matches!(event.kind, EventKind::Remove(RemoveKind::Folder));
+            for path in event.paths {
+              if is_exclude_path(path.as_path()) {
+                continue;
               }
-              EventKind::Remove(remove_kind) => {
-                match remove_kind {
-                  RemoveKind::File => {
-                    // remove the files
-                    for cur_path in event.paths {
-                      if !is_exclude_path(&cur_path) {
-                        println!("Remove the template file: {:?}", &cur_path);
-                        TMPL_NOTIFY_DATA
-                          .lock()
-                          .unwrap()
-                          .insert(cur_path, (false, Local::now()));
-                      }
-                    }
-                  }
-                  RemoveKind::Folder => {
-                    // remove templates under the folder
-                    for cur_path in event.paths {
-                      TMPL_NOTIFY_DATA
-                        .lock()
-                        .unwrap()
-                        .insert(cur_path, (true, Local::now()));
-                    }
-                  }
-                  _ => {}
-                };
-              }
-              _ => {
-                // ignore other kinds of file changes
-              }
+              let is_dir = kind_is_dir || path.is_dir();
+              store.invalidate_path(path, is_dir);
             }
           }
-          Err(e) => {
-            println!("watch error: {}", e);
-          }
+          Err(_) => {}
         }
       }
     });
-    Ok(())
+    self.watch = Some(Arc::new(WatchRuntime));
+    Ok(self)
   }
 
-  // parse template
-  pub(crate) fn parse_template(
-    tmpl_key: TmplKey<'_>,
-    static_code: Option<&[Byte]>,
-    options: &RofOptions,
-  ) -> GenResult<(RefTemplate, RefCode)> {
-    if let Some(cached_template) = get_cached_template(&tmpl_key) {
-      // template from cache
-      Ok((cached_template.0, cached_template.1))
-    } else {
-      // read the template file
-      // cache the template
-      let (code, opt_file_path) = if let Some(code) = static_code {
-        (code.to_vec(), None)
-      } else {
-        match &tmpl_key {
-          TmplKey::Ident(_) => {
-            unreachable!("when template is a code template, must supply the code")
-          }
-          TmplKey::Path(abs_tmpl_file) => {
-            let abs_tmpl_file = abs_tmpl_file.to_path_buf();
-            let mut code = vec![];
-            let mut file = File::open(&abs_tmpl_file).map_err(|e| {
-              RuntimeError::OpenTemplateFail(
-                (0, 0),
-                format!("can't open template file {:?}:{}", &abs_tmpl_file, e),
-              )
-            })?;
-            file.read_to_end(&mut code).map(|e| {
-              RuntimeError::OpenTemplateFail(
-                (0, 0),
-                format!("read template file {:?} content fail:{}", &abs_tmpl_file, e),
-              )
-            })?;
-            (code, Some(abs_tmpl_file))
-          }
-        }
-      };
-      // generate the template
-      let template = Rof::parse_code(&code, options, opt_file_path.as_ref())?;
-      let template = Rc::new(template.into_owned());
-      let result = template.clone();
-      let code = Rc::new(code);
-      set_cached_template(tmpl_key, (template, code.clone()));
-      Ok((result, code))
+  pub(crate) fn has_named_template(&self, name: &str) -> bool {
+    self.templates.contains_key(name)
+  }
+
+  pub(crate) fn get_named_template(&self, key: &TmplKey) -> Option<Arc<Template>> {
+    match key {
+      TmplKey::Ident(name) => self.templates.get(name).cloned(),
+      TmplKey::Path(_) => None,
     }
   }
-  // parse code
-  pub(crate) fn parse_code<'s, C: AsRef<[Byte]> + ?Sized>(
-    code: &'s C,
-    options: &RofOptions,
+
+  pub(crate) fn get_or_compile_file(&self, key: &TmplKey) -> GenResult<Arc<Template>> {
+    if let Some(template) = self.store.get_file(key) {
+      return Ok(template);
+    }
+    let template = Arc::new(self.compile_template(key)?);
+    self.store.insert_file(key.clone(), template.clone());
+    Ok(template)
+  }
+
+  fn resolved_escape(
+    &self,
+    key: Option<&TmplKey>,
+    override_opts: Option<&TemplateOptions>,
+  ) -> AutoEscape {
+    if let Some(opts) = override_opts {
+      if let Some(mode) = opts.auto_escape {
+        return mode;
+      }
+    }
+    if let Some(key) = key {
+      if let Some(opts) = self.template_opts.get(key) {
+        if let Some(mode) = opts.auto_escape {
+          return mode;
+        }
+      }
+    }
+    self.options.auto_escape
+  }
+
+  pub(crate) fn normalize_key(&self, tmpl_key: TmplKey) -> TmplKey {
+    match tmpl_key {
+      TmplKey::Path(file_path) => {
+        if file_path.is_absolute() {
+          TmplKey::Path(file_path)
+        } else {
+          TmplKey::from(get_absolute_path(
+            file_path.as_ref(),
+            &self.options.template_dir,
+          ))
+        }
+      }
+      TmplKey::Ident(name) => {
+        if self.templates.contains_key(name.as_str()) {
+          TmplKey::Ident(name)
+        } else {
+          TmplKey::from(get_absolute_path(
+            name.as_str(),
+            &self.options.template_dir,
+          ))
+        }
+      }
+    }
+  }
+
+  pub(crate) fn compile_source(
+    &self,
+    source: Arc<[u8]>,
     opt_file_path: Option<&PathBuf>,
-  ) -> GenResult<Template<'s>> {
-    Template::try_from((code.as_ref(), options, false, opt_file_path)).inspect_err(|e| {
+    auto_escape: AutoEscape,
+  ) -> GenResult<Template> {
+    Template::compile(
+      source.clone(),
+      &self.options,
+      opt_file_path,
+      auto_escape,
+      Some(&self.templates),
+    )
+    .inspect_err(|e| {
       if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
-        cur_e.report(code.as_ref(), opt_file_path);
+        cur_e.report(&source, opt_file_path);
       }
     })
+  }
+
+  pub(crate) fn compile_template(&self, key: &TmplKey) -> GenResult<Template> {
+    match key {
+      TmplKey::Ident(name) => Err(
+        RuntimeError::OpenTemplateFail(
+          (0, 0),
+          format!("can't open template '{}'", name),
+        )
+        .into(),
+      ),
+      TmplKey::Path(abs_tmpl_file) => {
+        let mut code = vec![];
+        let mut file = File::open(abs_tmpl_file.as_path()).map_err(|e| {
+          RuntimeError::OpenTemplateFail(
+            (0, 0),
+            format!("can't open template file {:?}:{}", abs_tmpl_file, e),
+          )
+        })?;
+        file.read_to_end(&mut code).map_err(|e| {
+          RuntimeError::OpenTemplateFail(
+            (0, 0),
+            format!(
+              "read template file {:?} content fail:{}",
+              abs_tmpl_file, e
+            ),
+          )
+        })?;
+        let auto_escape = self.resolved_escape(Some(key), None);
+        self.compile_source(
+          Arc::from(code.into_boxed_slice()),
+          Some(abs_tmpl_file.as_ref()),
+          auto_escape,
+        )
+      }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::value::RofStr;
+
+  #[test]
+  fn compile_ident_and_relative_dir() {
+    let rof = Rof::empty();
+    let err = rof
+      .compile_template(&TmplKey::Ident(RofStr::from("missing")))
+      .unwrap_err();
+    let _ = format!("{err}");
+    let relative = Rof::new(RofOptions {
+      template_dir: PathBuf::from("."),
+      ..Default::default()
+    });
+    assert!(relative.options.template_dir.is_absolute());
+    let missing = Rof::new(RofOptions {
+      template_dir: PathBuf::from("/rof-no-such-dir-for-preload"),
+      preload: true,
+      ..Default::default()
+    });
+    let _ = missing.preload();
+    let key = missing.normalize_key(TmplKey::Ident(RofStr::from("x.rof")));
+    match key {
+      TmplKey::Path(p) => assert!(p.is_absolute()),
+      TmplKey::Ident(_) => {}
+    }
+    let abs = missing.normalize_key(TmplKey::from(PathBuf::from("/tmp/a.rof")));
+    let _ = format!("{abs}");
   }
 }

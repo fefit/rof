@@ -163,7 +163,7 @@ impl TemplateError {
       .with_notes(vec![message]);
     let writer = StandardStream::stderr(ColorChoice::Always);
     let config = TermConfig::default();
-    let _ = term::emit(&mut writer.lock(), &config, &cur_file, &diagnostic);
+    let _ = term::emit_to_write_style(&mut writer.lock(), &config, &cur_file, &diagnostic);
   }
 }
 

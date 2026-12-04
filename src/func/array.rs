@@ -1,4 +1,5 @@
-use std::{borrow::Borrow, cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
+use std::sync::{Arc, OnceLock};
+use std::{collections::HashMap, ops::Deref, rc::Rc};
 
 use anyhow::Ok;
 
@@ -9,25 +10,30 @@ use crate::{
   value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
 };
 
-thread_local! {
-  pub static ARRAY_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+fn proto_this(this: &Option<RofValue>) -> RofValue {
+  this.clone().expect("array prototype this")
+}
+
+fn iter_args(this: &RofValue, item: &RofValue, index: usize) -> Vec<RofValue> {
+  vec![item.clone(), RofValue::from(index), this.clone()]
+}
+
+pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
+  static FUNCS: OnceLock<HashMap<&'static str, FuncHandle>> = OnceLock::new();
+  FUNCS.get_or_init(|| {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // map method
     fns.insert(
       "map",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                new_arr.push(fn_handle.exec(args, ctx, output)?);
+                new_arr.push(fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?);
               }
               Ok(RofValue::from(new_arr))
             }
@@ -42,11 +48,12 @@ thread_local! {
     // reduce method
     fns.insert(
       "reduce",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               let mut init_value = if let Some(init_value) = args.get(1){
                 init_value.clone()
               } else {
@@ -57,7 +64,7 @@ thread_local! {
                   init_value,
                   value.clone(),
                   RofValue::from(index),
-                  RofValue::from(arr.clone())
+                  this_val.clone(),
                 ];
                 init_value = fn_handle.exec(args, ctx, output)?;
               }
@@ -72,19 +79,15 @@ thread_local! {
     // filter method
     fns.insert(
       "filter",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               let mut new_arr = Vec::with_capacity(arr.len());
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?;
                 if ret.is_true(){
                   new_arr.push(value.clone());
                 }
@@ -100,18 +103,14 @@ thread_local! {
     // find method
     fns.insert(
       "find",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?;
                 if ret.is_true(){
                   return Ok(value.clone());
                 }
@@ -127,19 +126,15 @@ thread_local! {
     // findLast method
     fns.insert(
       "findLast",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
-              let last_index = arr.len() - 1;
+              let this_val = proto_this(this);
+              let last_index = arr.len().saturating_sub(1);
               for (index, value) in arr.iter().rev().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(last_index - index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, last_index - index), ctx, output)?;
                 if ret.is_true(){
                   return Ok(value.clone());
                 }
@@ -155,18 +150,14 @@ thread_local! {
     // findIndex method
     fns.insert(
       "findIndex",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?;
                 if ret.is_true(){
                   return Ok(RofValue::from(index));
                 }
@@ -182,20 +173,16 @@ thread_local! {
     // findLastIndex method
     fns.insert(
       "findLastIndex",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue>  {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
-              let last_index = arr.len() - 1;
+              let this_val = proto_this(this);
+              let last_index = arr.len().saturating_sub(1);
               for (index, value) in arr.iter().rev().enumerate(){
                 let actual_index = last_index - index;
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(actual_index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, actual_index), ctx, output)?;
                 if ret.is_true(){
                   return Ok(RofValue::from(actual_index));
                 }
@@ -211,18 +198,14 @@ thread_local! {
     // every method
     fns.insert(
       "every",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?;
                 if ret.is_false(){
                   return Ok(RofValue::from(false));
                 }
@@ -238,18 +221,14 @@ thread_local! {
     // some method
     fns.insert(
       "some",
-      Rc::new(|this, args, ctx, output| -> GenResult<RofValue> {
+      Arc::new(|this, args, ctx, output| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
+              let this_val = proto_this(this);
               for (index, value) in arr.iter().enumerate(){
-                let args = vec![
-                  value.clone(),
-                  RofValue::from(index),
-                  RofValue::from(arr.clone())
-                ];
-                let ret = fn_handle.exec(args, ctx, output)?;
+                let ret = fn_handle.exec(iter_args(&this_val, value, index), ctx, output)?;
                 if ret.is_true(){
                   return Ok(RofValue::from(true));
                 }
@@ -265,7 +244,7 @@ thread_local! {
     // join method
     fns.insert(
       "join",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let ret = if total == 0{
@@ -276,18 +255,15 @@ thread_local! {
           let sep = if args.is_empty(){
             String::from(",")
           } else if let Value::String(cur_sep) = args[0].borrow().deref(){
-            cur_sep.to_string()
+            cur_sep.as_str().to_string()
           }  else {
             args[0].to_string()
           };
-          let mut ret = arr[0].to_string();
+          let mut ret = String::new();
+          arr[0].append_to(&mut ret);
           for item in &arr[1..]{
             ret.push_str(&sep);
-            if let Value::String(value) = item.borrow().deref(){
-              ret.push_str(value);
-            } else {
-              ret.push_str(&item.to_string());
-            }
+            item.append_to(&mut ret);
           }
           RofValue::from(ret)
         };
@@ -297,7 +273,7 @@ thread_local! {
     // slice method
     fns.insert(
       "slice",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let total = arr.len();
         let args_count = args.len();
@@ -314,13 +290,20 @@ thread_local! {
         } else {
           (0, total)
         };
+        if start_index == 0 && end_index == total {
+          if let Some(this_val) = this {
+            if let Value::Array(items) = this_val.borrow().deref() {
+              return Ok(RofValue::from(Rc::clone(items)));
+            }
+          }
+        }
         Ok(RofValue::from(arr[start_index..end_index].to_vec()))
       }),
     );
     // chunk method
     fns.insert(
       "chunk",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(first_arg) = args.first(){
           if let &Value::Int(count) = first_arg.borrow().deref(){
@@ -349,12 +332,12 @@ thread_local! {
     // concat method
     fns.insert(
       "concat",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
-        let mut ret = arr.borrow().deref().to_vec();
+        let mut ret = arr.to_vec();
         for item in args.iter(){
           if let Value::Array(item) = item.borrow().deref(){
-            ret.extend_from_slice(item);
+            ret.extend_from_slice(item.as_slice());
           } else {
             ret.push(item.clone());
           }
@@ -365,7 +348,7 @@ thread_local! {
      // toReversed method
      fns.insert(
       "toReversed",
-      Rc::new(|this, _, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, _, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         let ret = arr.iter().rev().cloned().collect::<Vec<RofValue>>();
         Ok(RofValue::from(ret))
@@ -374,7 +357,7 @@ thread_local! {
     // includes method
     fns.insert(
       "includes",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for item in arr.iter() {
@@ -389,7 +372,7 @@ thread_local! {
     // indexOf method
     fns.insert(
       "indexOf",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for (index, item) in arr.iter().enumerate() {
@@ -404,7 +387,7 @@ thread_local! {
     // lastIndexOf method
     fns.insert(
       "lastIndexOf",
-      Rc::new(|this, args, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
         if let Some(search) = args.first() {
           for (index, item) in arr.iter().rev().enumerate() {
@@ -416,6 +399,6 @@ thread_local! {
         Ok(RofValue::from(-1))
       }),
     );
-    RefCell::new(fns)
-  };
+    fns
+  })
 }

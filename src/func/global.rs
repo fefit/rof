@@ -1,3 +1,4 @@
+use std::sync::{Arc, OnceLock};
 use crate::{
   error::RuntimeError,
   types::GenResult,
@@ -9,21 +10,22 @@ use crate::{
 use anyhow::Error;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use std::{
-  cell::RefCell, collections::HashMap, convert::TryFrom, ops::Deref, rc::Rc, str::FromStr,
+  collections::HashMap, convert::TryFrom, ops::Deref, str::FromStr,
 };
 
-thread_local! {
-  pub static ROF_GLOBAL_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
+  static FUNCS: OnceLock<HashMap<&'static str, FuncHandle>> = OnceLock::new();
+  FUNCS.get_or_init(|| {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // global 'typeof' method: get the type of the argument
-    fns.insert("typeof", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("typeof", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         return Ok(RofValue::from(first_arg.type_of()));
       }
       Ok(RofValue::from("undefined"))
     }));
     // global 're' method: creating a Regex instance
-    fns.insert("re", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("re", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let (location, reason) = if let Some(first_arg) = args.first() {
         if let Value::String(rule) = first_arg.borrow().deref(){
           let re = RegExp::try_from(rule.as_str())?;
@@ -36,7 +38,7 @@ thread_local! {
       Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // global 'range' method: creating a for range loop
-    fns.insert("range", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("range", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
         let opt_step = if let Some(third_arg) = args.get(2){
           match third_arg.borrow().deref(){
@@ -71,7 +73,7 @@ thread_local! {
       Ok(RofValue::from(ForRange::default()))
     }));
     // global 'date' method: creating a DateTime instance
-    fns.insert("date", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("date", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         let (opt_format, opt_second_location) = if let Some(second_arg) = args.get(1){
           if let Value::String(format) = second_arg.borrow().deref(){
@@ -124,18 +126,18 @@ thread_local! {
       Ok(RofValue::from(Local::now()))
     }));
     // object keys
-    fns.insert("object_keys", Rc::new(|_,mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_keys", Arc::new(|_,mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
-        let keys = obj.keys().map(|key|RofValue::from(String::from(key))).collect::<Vec<RofValue>>();
+        let keys = obj.keys().cloned().map(RofValue::from).collect::<Vec<RofValue>>();
         Ok(RofValue::from(keys))
       } else {
         Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_keys' method need an object argument", )).into())
       }
     }));
     // object values
-    fns.insert("object_values", Rc::new(|_, mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_values", Arc::new(|_, mut args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
@@ -146,7 +148,7 @@ thread_local! {
       }
     }));
     // object parse
-    fns.insert("object_parse", Rc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("object_parse", Arc::new(|_, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         let second_arg = args.get(1);
         return match first_arg.borrow().deref(){
@@ -177,14 +179,14 @@ thread_local! {
       Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_parse' method need at least one argument")).into())
     }));
     // json stringify
-    fns.insert("json_stringify", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("json_stringify", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first() {
         return first_arg.to_stringify_json();
       }
       Ok(RofValue::undefined())
     }));
     // default
-    fns.insert("default", Rc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+    fns.insert("default", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       for arg in args {
         if !arg.is_nullish(){
           return Ok(arg);
@@ -192,7 +194,13 @@ thread_local! {
       }
       Ok(RofValue::undefined())
     }));
+    fns.insert("safe", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      if let Some(first_arg) = args.first() {
+        return Ok(first_arg.clone().into_safe());
+      }
+      Ok(RofValue::undefined().into_safe())
+    }));
     // return fns
-    RefCell::new(fns)
-  };
+    fns
+  })
 }

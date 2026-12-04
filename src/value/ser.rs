@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, ops::Deref};
 
 use crate::error::ValueSerializeError;
 
-use super::{RofDateTime, RofValue, Value};
+use super::{RofDateTime, RofStr, RofValue, Value};
 
 #[derive(Debug, Default)]
 pub struct RofSerializer {}
@@ -155,7 +155,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
     T: ?Sized + Serialize,
   {
     let mut obj = BTreeMap::new();
-    obj.insert(variant.to_string(), RofValue::from_ser(value)?);
+    obj.insert(RofStr::from_static(variant), RofValue::from_ser(value)?);
     Ok(RofValue::from(obj))
   }
 
@@ -310,15 +310,15 @@ impl SerializeTupleVariant for RofTupleVariantSerializer {
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
     let mut obj = BTreeMap::new();
-    obj.insert(self.name.to_string(), self.arr);
+    obj.insert(RofStr::from_static(self.name), RofValue::from(self.arr));
     Ok(RofValue::from(obj))
   }
 }
 
 /** map serializer */
 pub struct RofMapSerializer {
-  obj: BTreeMap<String, RofValue>,
-  opt_key: Option<String>,
+  obj: BTreeMap<RofStr, RofValue>,
+  opt_key: Option<RofStr>,
 }
 
 impl SerializeMap for RofMapSerializer {
@@ -330,7 +330,7 @@ impl SerializeMap for RofMapSerializer {
   {
     let cur_key = RofValue::from_ser(key)?;
     self.opt_key = match cur_key.borrow().deref() {
-      Value::String(str) => Some(str.clone()),
+      Value::String(s) => Some(s.clone()),
       _ => return Err(ValueSerializeError::InvalidObjectKey),
     };
     Ok(())
@@ -350,7 +350,7 @@ impl SerializeMap for RofMapSerializer {
 
 /**/
 pub struct RofStructSerializer {
-  obj: BTreeMap<String, RofValue>,
+  obj: BTreeMap<RofStr, RofValue>,
 }
 
 impl SerializeStruct for RofStructSerializer {
@@ -360,7 +360,7 @@ impl SerializeStruct for RofStructSerializer {
   where
     T: ?Sized + Serialize,
   {
-    self.obj.insert(key.to_string(), RofValue::from_ser(value)?);
+    self.obj.insert(RofStr::from_static(key), RofValue::from_ser(value)?);
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
@@ -369,7 +369,7 @@ impl SerializeStruct for RofStructSerializer {
 }
 
 pub struct RofStructVariantSerializer {
-  obj: BTreeMap<String, RofValue>,
+  obj: BTreeMap<RofStr, RofValue>,
   name: &'static str,
 }
 
@@ -380,12 +380,12 @@ impl SerializeStructVariant for RofStructVariantSerializer {
   where
     T: ?Sized + Serialize,
   {
-    self.obj.insert(key.to_string(), RofValue::from_ser(value)?);
+    self.obj.insert(RofStr::from_static(key), RofValue::from_ser(value)?);
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
     let mut ret = BTreeMap::new();
-    ret.insert(self.name.to_string(), RofValue::from(self.obj));
+    ret.insert(RofStr::from_static(self.name), RofValue::from(self.obj));
     Ok(RofValue::from(ret))
   }
 }

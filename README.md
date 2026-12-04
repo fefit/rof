@@ -1,5 +1,9 @@
 # ROF
 
+[![CI](https://github.com/fefit/rof/actions/workflows/ci.yml/badge.svg)](https://github.com/fefit/rof/actions/workflows/ci.yml)
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [Docs (EN)](docs/en/README.md) · [文档（中文）](docs/zh/README.md)
+
 ROF is a template engine for Rust that utilizes syntax and data types akin to JavaScript, and incorporates a variety of methods for different data types, offering robust capabilities for template processing.
 
 ## Goals
@@ -7,6 +11,17 @@ ROF is a template engine for Rust that utilizes syntax and data types akin to Ja
 **Easily**: The expression syntax closely follows JavaScript language(note:statements blocks are not supported), making it simple and quick to write, especially user-friendly for frontend developers.
 
 **Powerful**: Support `array`, `object`, and their corresponding common methods, includes built-in `date` and `regular expression` types, meeting most template development requirements.
+
+## Examples
+
+```bash
+cargo run --example basic
+cargo run --example axum
+cargo run --example actix
+cargo run --example concurrent
+```
+
+Guides: [docs/en](docs/en/README.md) (feature tour, syntax, data, functions, Axum/Actix, contributing). Coverage gate: `cargo llvm-cov --all-features --fail-under-lines 90`.
 
 ## Getting started
 
@@ -39,7 +54,7 @@ Next, you can use ROF to render **a template file**, **a named string template**
 #### code in project
 
 ```rust
-use rof::{Rof, rof_ctx, RofOptions};
+use rof::{AutoEscape, Rof, rof_ctx, RofOptions};
 use rof::context::RofContext;
 use std::path::PathBuf;
 
@@ -55,6 +70,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     left_delimiter: "{%", // default
     right_delimiter: "%}", // default
     template_dir: PathBuf::from("views"),
+    auto_escape: AutoEscape::None, // default; use AutoEscape::Html for HTML templates
+    preload: false, // default; do not walk the work dir
+    ..Default::default()
   });
   let mut buf = vec![];
   let data = Data{
@@ -202,6 +220,15 @@ rof.render_code(r##"
 
 In fact, the `rof_ctx!` macro can directly replace the `RofContext::from_ser` method and in most cases it can also replace the `RofContext::from_str` method. Therefore, Therefore, it is recommended to use the `rof_ctx!` macro directly to define the root object data for template file or template code.
 
+`RofContext` is `Clone` (root `$` is a cheap `Rc` bump). To skip serde on later renders, keep the value and call `render_value` / `render_code_value`:
+
+```rust
+let ctx = rof_ctx!(person);
+let data = ctx.data().clone();
+rof.render("sample.rof", ctx.clone(), &mut buf)?;
+rof.render_value("sample.rof", data, &mut buf)?;
+```
+
 As shown in the example code earlier, in the template, you can use the `$` symbol to access the root object of the `RofContext` data injected into the template.
 
 ```rust
@@ -314,35 +341,112 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   - **`object_values(obj)`** array
   - **`typeof(any)`** string
   - **`range(start,end[,step])`** Range
+  - **`default(a, b, ...)`** first non-nullish argument
+  - **`safe(value)`** mark output as trusted (skip HTML auto-escape)
+
+### Auto escape and template cache
+
+Output expressions `{% expr %}` can be HTML-escaped. Static template text is never escaped. Default is off, because not every template is HTML.
+
+```rust
+use rof::{AutoEscape, Rof, RofOptions, TemplateOptions, rof_ctx};
+
+// Engine default for every template that does not override it
+let mut rof = Rof::new(RofOptions {
+  auto_escape: AutoEscape::Html,
+  ..Default::default()
+});
+
+// One named template stays raw (e.g. JSON, mail body, CSV)
+rof.add_template_with(
+  "mail.txt",
+  "Hello {%$.name%}",
+  TemplateOptions::new().auto_escape(AutoEscape::None),
+)?;
+
+// File templates are compiled into the engine cache on first render.
+// Trusted HTML: {%safe($.html)%}
+```
+
+Call `watch` on `&mut self` before sharing the engine. File changes mark matching paths stale so the next render recompiles from disk (other cached files stay). `clear_file_cache()` drops all cached files. `preload()` (or `RofOptions.preload = true`) compiles every file under `template_dir` up front; leave it off when the directory is the working dir.
+
+### Examples
+
+```bash
+cargo run --example basic
+cargo run --example axum    # http://127.0.0.1:3000
+cargo run --example actix
+```
+
+Share one `Arc<Rof>` in Axum / Actix / any tower service. Each request keeps its own `RofContext`. See [docs/en/integrations.md](docs/en/integrations.md).
+
+### Tests, coverage, and benchmarks
+
+```bash
+cargo test --all-features
+cargo llvm-cov --all-features --fail-under-lines 90
+cargo bench --bench compare
+```
+
+`benches/compare.rs` measures **precompiled render** (and a separate compile pass) against MiniJinja, Tera, Handlebars, Upon, and Askama. Askama generates Rust at compile time and is a lower-bound reference, not a same-class runtime engine. ROF/Tera bind data in Criterion setup so the timed region is render. Criterion writes HTML reports under `target/criterion/`.
 
 ### Register custom global functions or object methods
 
+Compiled templates and function tables are frozen `Send + Sync` snapshots. Configure with `&mut self` (`register_*`, `add_template`), then share `Arc<Rof>` across threads. Each render uses its own `RofContext` / `RofValue` data (`!Send`), so the hot path does not take a lock.
+
+Custom functions belong to a `Rof` instance (and its clones). They are looked up before built-in functions of the same name, so you can extend or override engine APIs without touching process-wide state.
+
+Low-cost process macros (`#[rof::function]`, `#[rof::method]`) are collected by `Rof::new()` / `discover()`. Closures that capture environment still use `register_fn` / `register_method`.
+
 ```rust
+use rof::{Rof, RofOptions, rof_ctx};
+use rof::context::RofContext;
+use rof::error::RuntimeError;
 use rof::func::FuncType;
-use rof::error::RuntimError;
-use std::collections::Rc;
-Rof::reg_fn(
-  FuncType::Global,
-  "concat_all",
-  Rc::new(|_, args, ctx, _| {
-    if args.is_empty() {
-      return Err(
-        RuntimeError::InvalidArgument(
-          *ctx.get_position(),
-          String::from("'concat_all' method need at least one parameter"),
-        )
-        .into(),
-      );
-    }
-    let mut ret = String::new();
-    for arg in args {
-      ret.push_str(&arg.to_string());
-    }
-    Ok(RofValue::from(ret))
-  }),
-);
+use rof::value::RofValue;
+
+let mut rof = Rof::new(RofOptions::default());
+
+// global function: {%concat_all(1, 3, "hello")%}
+rof.register_fn("concat_all", |args, ctx| {
+  if args.is_empty() {
+    return Err(
+      RuntimeError::InvalidArgument(
+        *ctx.get_position(),
+        String::from("'concat_all' needs at least one parameter"),
+      )
+      .into(),
+    );
+  }
+  let mut ret = String::new();
+  for arg in args {
+    ret.push_str(&arg.to_string());
+  }
+  Ok(RofValue::from(ret))
+});
+
+// prototype method: {%"rof".reverse()%}
+rof.register_method(FuncType::StringProto, "reverse", |this, _args, _ctx| {
+  let reversed = this
+    .as_str()
+    .map(|s| s.chars().rev().collect::<String>())
+    .unwrap_or_default();
+  Ok(RofValue::from(reversed))
+});
+
+// process-macro registration (discovered by Rof::new / discover)
+#[rof::function]
+fn concat_all(args: &[RofValue]) -> String {
+  args.iter().map(|v| v.to_string()).collect()
+}
+
+#[rof::method(string)]
+fn reverse(this: String) -> String {
+  this.chars().rev().collect()
+}
 ```
 
 ```js
 {%concat_all(1, 3, "hello")%} // output: 13hello
+{%"rof".reverse()%}          // output: for
 ```

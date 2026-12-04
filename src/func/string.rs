@@ -1,4 +1,5 @@
-use std::{cell::RefCell, cmp::Ordering, collections::HashMap, ops::Deref, rc::Rc};
+use std::sync::{Arc, OnceLock};
+use std::{cmp::Ordering, collections::HashMap, ops::Deref, };
 
 use regex::Captures;
 
@@ -10,18 +11,19 @@ use crate::{
   value::{extend::RegExp, extract_this_string, impls::ToNumber, FuncHandle, RofValue, Value},
 };
 
-thread_local! {
-  pub static STRING_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
+  static FUNCS: OnceLock<HashMap<&'static str, FuncHandle>> = OnceLock::new();
+  FUNCS.get_or_init(|| {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // slice method
     fns.insert(
       "match",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         let (location, reason) = if let Some(value) = args.first(){
           if let Value::Extend(ext_value) = value.borrow().deref(){
             if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
-              return Ok(exp.r#match(cur_str.as_str()));
+              return Ok(exp.r#match(&cur_str));
             }
           }
           (value.location, format!("invalid argument, expected a regexp, but got a value {:?}", value))
@@ -34,11 +36,11 @@ thread_local! {
     // includes method
     fns.insert(
       "includes",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(value) = args.first() {
           if let Some(search) = value.as_str() {
-            return Ok(RofValue::from(cur_str.contains(search.as_str())));
+            return Ok(RofValue::from(cur_str.contains(&*search)));
           }
         }
         Ok(RofValue::from(false))
@@ -47,12 +49,12 @@ thread_local! {
     // startsWith method
     fns.insert(
       "startsWith",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         let mut flag = false;
         if let Some(value) = args.first() {
           flag = match value.borrow().deref() {
-            Value::String(search) => cur_str.starts_with(search),
+            Value::String(search) => cur_str.starts_with(search.as_str()),
             _ => cur_str.starts_with(&value.to_string())
           };
         }
@@ -62,12 +64,12 @@ thread_local! {
     // endsWith method
     fns.insert(
       "endsWith",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         let mut flag = false;
         if let Some(value) = args.first() {
           flag = match value.borrow().deref() {
-            Value::String(search) => cur_str.ends_with(search),
+            Value::String(search) => cur_str.ends_with(search.as_str()),
             _ => cur_str.ends_with(&value.to_string())
           };
         }
@@ -77,7 +79,7 @@ thread_local! {
     // repeat method
     fns.insert(
       "repeat",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(value) = args.first() {
           let repeat_times = match value.to_number().borrow().deref() {
@@ -107,12 +109,12 @@ thread_local! {
     // indexOf method
     fns.insert(
       "indexOf",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let opt_index = match first.borrow().deref(){
             Value::Undefined | Value::Null => None,
-            Value::String(search) => cur_str.find(search),
+            Value::String(search) => cur_str.find(search.as_str()),
             _ => cur_str.find(&first.to_string()),
           };
           if let Some(index) = opt_index{
@@ -127,7 +129,7 @@ thread_local! {
     // codePointAt method
     fns.insert(
       "codePointAt",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let index = first.to_number();
@@ -161,31 +163,43 @@ thread_local! {
     // trim method
     fns.insert(
       "trim",
-      Rc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
-        Ok(RofValue::from(cur_str.trim()))
+        let trimmed = cur_str.trim();
+        if trimmed.len() == cur_str.len() {
+          return Ok(this.clone().unwrap());
+        }
+        Ok(RofValue::from(trimmed))
       }),
     );
     // trimStart method
     fns.insert(
       "trimStart",
-      Rc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
-        Ok(RofValue::from(cur_str.trim_start()))
+        let trimmed = cur_str.trim_start();
+        if trimmed.len() == cur_str.len() {
+          return Ok(this.clone().unwrap());
+        }
+        Ok(RofValue::from(trimmed))
       }),
     );
     // trimEnd method
     fns.insert(
       "trimEnd",
-      Rc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, _: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
-        Ok(RofValue::from(cur_str.trim_end()))
+        let trimmed = cur_str.trim_end();
+        if trimmed.len() == cur_str.len() {
+          return Ok(this.clone().unwrap());
+        }
+        Ok(RofValue::from(trimmed))
       }),
     );
     // padStart method
     fns.insert(
       "padStart",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let count = match first.borrow().deref(){
@@ -206,7 +220,7 @@ thread_local! {
             let pad = if let Some(fill) = args.get(1){
               match fill.borrow().deref(){
                 Value::String(pad) => {
-                  pad.to_string()
+                  pad.as_str().to_string()
                 }
                 Value::Undefined => String::from(" "),
                 _ => fill.to_string(),
@@ -239,7 +253,7 @@ thread_local! {
     // padEnd method
     fns.insert(
       "padEnd",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first) = args.first(){
           let count = match first.borrow().deref(){
@@ -260,7 +274,7 @@ thread_local! {
             let pad = if let Some(fill) = args.get(1){
               match fill.borrow().deref(){
                 Value::String(pad) => {
-                  pad.to_string()
+                  pad.as_str().to_string()
                 }
                 Value::Undefined => String::from(" "),
                 _ => fill.to_string(),
@@ -293,7 +307,7 @@ thread_local! {
     // slice method
     fns.insert(
       "slice",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         let chars = cur_str.chars().collect::<Vec<char>>();
         let total = chars.len();
@@ -311,18 +325,21 @@ thread_local! {
         } else {
           (0, total)
         };
+        if start_index == 0 && end_index == total {
+          return Ok(this.clone().unwrap());
+        }
         Ok(RofValue::from(chars[start_index..end_index].iter().collect::<String>()))
       }),
     );
     // split method
     fns.insert(
       "split",
-      Rc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      Arc::new(|this, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
         let cur_str = extract_this_string(this)?;
         if let Some(first_arg) = args.first(){
           match first_arg.borrow().deref(){
             Value::String(sep) => {
-              return Ok(RofValue::from(cur_str.split(sep).map(RofValue::from).collect::<Vec<RofValue>>()));
+              return Ok(RofValue::from(cur_str.split(sep.as_str()).map(RofValue::from).collect::<Vec<RofValue>>()));
             },
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
@@ -342,7 +359,7 @@ thread_local! {
     // replace method
     fns.insert(
       "replace",
-      Rc::new(|this, args: Vec<RofValue>, ctx: &mut RofContext, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, ctx: &mut RofContext, output| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if !args.is_empty(){
           let undef = RofValue::undefined();
@@ -352,7 +369,7 @@ thread_local! {
             &undef
           };
           let ret = match args[0].borrow().deref(){
-            Value::String(from) => cur_str.replacen(from, &to.to_string(), 1),
+            Value::String(from) => cur_str.replacen(from.as_str(), &to.to_string(), 1),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
                 if let Value::Function(rep_handle) = to.borrow().deref(){
@@ -390,7 +407,7 @@ thread_local! {
     // replaceAll
     fns.insert(
       "replaceAll",
-      Rc::new(|this, args: Vec<RofValue>, ctx: &mut RofContext, output| -> GenResult<RofValue>  {
+      Arc::new(|this, args: Vec<RofValue>, ctx: &mut RofContext, output| -> GenResult<RofValue>  {
         let cur_str = extract_this_string(this)?;
         if !args.is_empty(){
           let undef = RofValue::undefined();
@@ -400,7 +417,7 @@ thread_local! {
             &undef
           };
           let ret = match args[0].borrow().deref(){
-            Value::String(from) => cur_str.replace(from, &to.to_string()),
+            Value::String(from) => cur_str.replace(from.as_str(), &to.to_string()),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
                 if let Value::Function(rep_handle) = to.borrow().deref(){
@@ -435,6 +452,6 @@ thread_local! {
         Ok(this.clone().unwrap())
       }),
     );
-    RefCell::new(fns)
-  };
+    fns
+  })
 }

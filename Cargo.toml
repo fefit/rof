@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "rof-macros"]
+
 [package]
 name = "rof"
 version = "0.1.0"
@@ -6,19 +9,55 @@ edition = "2018"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-anyhow = "1.0.93"
-chrono = { version = "0.4.38", features = ["serde"] }
-codespan-reporting = "0.11.1"
-dyn-clone = "1.0.17"
-glob = { version = "0.3.1", optional = true }
-lazy_static = "1.5.0"
-notify = { version = "7.0.0", optional = true }
-num_enum = "0.7.2"
-path-absolutize = "3.1.1"
-regex = "1.11.1"
-serde = { version = "1.0.214", features = ["serde_derive"] }
-thiserror = "2.0.0"
+anyhow = "1.0.105"
+chrono = { version = "0.4.45", features = ["serde"] }
+codespan-reporting = "0.13.1"
+dyn-clone = "1.0.20"
+glob = { version = "0.3.4", optional = true }
+inventory = "0.3.25"
+lazy_static = "1.5.1"
+memchr = "2.8.3"
+notify = { version = "9.0.0", optional = true }
+num_enum = "0.7.6"
+path-absolutize = "4.0.1"
+regex = "1.13.2"
+rof-macros = { path = "rof-macros", version = "0.1.0" }
+serde = { version = "1.0.229", features = ["serde_derive"] }
+thiserror = "2.0.21"
 
 [features]
 default = ["dev"]
 dev = ["dep:notify", "dep:glob"]
+
+[dev-dependencies]
+actix-web = "4.21.0"
+askama = "0.16.1"
+axum = "0.8.9"
+criterion = { version = "0.8.2", features = ["html_reports"] }
+handlebars = "6.4.4"
+minijinja = { version = "3.1.0", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tera = "2.4.0"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tower = "0.5.3"
+upon = { version = "0.11.0", features = ["serde"] }
+
+[[bench]]
+name = "compare"
+harness = false
+
+[[example]]
+name = "basic"
+path = "examples/basic.rs"
+
+[[example]]
+name = "axum"
+path = "examples/axum.rs"
+
+[[example]]
+name = "actix"
+path = "examples/actix.rs"
+
+[[example]]
+name = "concurrent"
+path = "examples/concurrent.rs"

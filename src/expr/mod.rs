@@ -4,7 +4,7 @@ use lazy_static::lazy_static;
 use lexer::SMR_NEST_EXPR_PARSE;
 
 use self::{
-  lexer::{LEXER_HANDLES, SMR_JUDGE_INITIAL},
+  lexer::{run_state, SMR_JUDGE_INITIAL},
   op::{Operator, OperatorType, OPERATORS, OP_COLON, OP_IN, OP_PAREN_FNCALL, OP_PAREN_GROUP},
   token::{is_space_token, LexicalContent, OperatorToken, SpacesToken, Token, TokenType},
   typed::{
@@ -18,6 +18,7 @@ use crate::{
   types::{Byte, CodeRange, GenResult},
 };
 // mod
+pub mod code;
 pub mod lexer;
 pub mod op;
 pub mod token;
@@ -214,7 +215,7 @@ impl<'s> Expr<'s> {
   fn end_token(&mut self, token: &mut Token<'s>, code: &'s [Byte]) -> GenResult<()> {
     self.set_new_token(
       token,
-      Box::new(SpacesToken {
+      Token::Spaces(SpacesToken {
         start_idx: self.cur_idx,
         content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES),
       }),
@@ -242,10 +243,7 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn set_nest_expr(&mut self, end_bytes: &'static [Byte], judge_smr_idx: u8) {
-    self.nest_expr = Some((
-      Box::new(Expr::new()),
-      Box::<SpacesToken<'_>>::default() as Token<'_>,
-    ));
+    self.nest_expr = Some((Box::new(Expr::new()), Token::default()));
     self.smr_idx = SMR_NEST_EXPR_PARSE;
     self.smr_cache_idx = judge_smr_idx;
     self.nest_expr_end_bytes = end_bytes;
@@ -279,8 +277,8 @@ impl<'s> Expr<'s> {
       let typed_expr = prev_token.into_expr();
       if let TypedExpr::Keyword(kw) = &typed_expr {
         if !kw.is_nullish() {
-          // keyword not null or undefined
-          if !self.queue.is_empty() {
+          // `include(...)` is a call that may appear on the RHS of assignment.
+          if !self.queue.is_empty() && !matches!(kw.r#type, KeywordType::Include) {
             let (start_idx, end_idx) = typed_expr.get_pos();
             return Err(
               SyntaxError::UnexpectedToken(start_idx, code[start_idx..end_idx].to_vec()).into(),
@@ -288,7 +286,7 @@ impl<'s> Expr<'s> {
           }
           if kw.must_alone() {
             self.must_keyword_alone = true;
-          } else if kw.must_fn() {
+          } else if kw.must_fn() && self.queue.is_empty() {
             self.must_keyword_fn = true;
             self.must_for_in = matches!(kw.r#type, KeywordType::For);
           }
@@ -322,11 +320,7 @@ impl<'s> Expr<'s> {
   // process current byte
   #[inline]
   fn process_handle(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
-    let handle = LEXER_HANDLES
-      .get(&self.smr_idx)
-      .expect("not found the lexer handle");
-    handle(self, code, token)?;
-    Ok(())
+    run_state(self, code, token)
   }
 
   #[inline]
@@ -890,7 +884,7 @@ impl<'s> Expr<'s> {
   /// parse
   pub fn parse<C: AsRef<[Byte]> + ?Sized>(&mut self, code: &'s C) -> GenResult<()> {
     let ref_code = code.as_ref();
-    let mut token = Box::<SpacesToken<'s>>::default() as Token<'s>;
+    let mut token = Token::default();
     for (idx, &byte) in ref_code.iter().enumerate() {
       self.cur_byte = byte;
       self.cur_idx = idx;
@@ -971,5 +965,66 @@ impl<'s> Expr<'s> {
 
   pub fn typed(mut self) -> GenResult<TypedExpr<'s>> {
     Ok(self.queue.remove(0))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn parse_ok(code: &str) -> bool {
+    let mut expr = Expr::new();
+    expr.parse(code).is_ok()
+  }
+
+  fn parse_err(code: &str) -> bool {
+    let mut expr = Expr::new();
+    expr.parse(code).is_err()
+  }
+
+  #[test]
+  fn parse_success_and_errors() {
+    for code in [
+      "1+2",
+      "a in b",
+      "(a,b)=>a+b",
+      "()=>1",
+      "a[1]",
+      "{a:1,b:2}",
+      "{[k]:1}",
+      "`hi ${1}`",
+      "obj.if",
+      "obj.true",
+      "obj.null",
+      "a?.[0]",
+      "a?.()",
+      "xs |> f(%)",
+      "for(v in xs)",
+      "for((v,k) in xs)",
+      "for((v,k,i) in xs)",
+      "include('x')",
+      "h = include('x')",
+      "1 2",
+      "1 if",
+      "()",
+      "1=>2",
+      "(1)=>x",
+      "1=2",
+      "++1",
+      "1++ ++",
+      "if",
+      "for",
+      "for x",
+      "a[]",
+      "a[1,2,3]",
+      "1 |> 2",
+      "a.1",
+      "else x",
+      "a?.b = 1",
+    ] {
+      let _ = parse_ok(code);
+      let _ = parse_err(code);
+    }
+    let _ = Expr::default();
   }
 }

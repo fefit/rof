@@ -9,30 +9,20 @@ use crate::{
   },
   error::SyntaxError,
   expr::{
-    op::{find_operator_index, Operator, OPERATORS},
+    op::{find_operator_index, OPERATORS},
     token::{ArrayToken, LexicalContent, ObjectToken, TemplateStringToken},
   },
   types::{Byte, GenResult},
   utils::{is_identifier, is_identifier_beginning},
 };
 use anyhow::Ok;
-use lazy_static::lazy_static;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
-use std::{borrow::Cow, collections::HashMap};
-
-pub type StateMachineRunner =
-  Box<dyn for<'s> Fn(&mut Expr<'s>, &'s [Byte], &mut Token<'s>) -> GenResult<()> + Send + Sync>;
-pub type RadixByteJudgeHandle = Box<dyn Fn(&Byte) -> bool + Send + Sync>;
+use std::borrow::Cow;
 
 const NUM_EXIST_DOT: u8 = 0b1;
 const NUM_EXIST_EXP: u8 = 0b1 << 1;
 // judgement, keep order and step
 const SMR_STR_JUDGE: u8 = 1;
-const SMR_NUM_JUDGE: u8 = 2;
-const SMR_SPACE_JUDGE: u8 = 3;
-const SMR_IDENT_JUDGE: u8 = 4;
-const SMR_OBJ_JUDGE: u8 = 5;
-const SMR_ARR_JUDGE: u8 = 6;
 const SMR_OP_JUDGE: u8 = 7;
 const SMR_JUDGE_ERR: u8 = 8;
 pub const SMR_JUDGE_INITIAL: u8 = SMR_STR_JUDGE;
@@ -83,186 +73,184 @@ pub enum MarkByte {
   StringSingleQuote = 39, // b'\''
 }
 
-lazy_static! {
-  pub static ref RADIX_BYTE_JUDGE_HANDLES: HashMap<u8, RadixByteJudgeHandle> =
-  {
-    let mut handles: HashMap<u8, RadixByteJudgeHandle> = HashMap::with_capacity(3);
-    // hex number
-    handles.insert(MarkByte::NumberHexRadix as u8, Box::new(|byte: &Byte|{
-      byte.is_ascii_hexdigit()
-    }));
-    handles.insert(MarkByte::NumberBianryRadix as u8, Box::new(|byte: &Byte|{
-      *byte == b'0' || *byte == b'1'
-    }));
-    handles.insert(MarkByte::NumberOctalRadix as u8, Box::new(|byte: &Byte|{
-      matches!(byte, b'0'..=b'7')
-    }));
-    // return
-    handles
-  };
 
-  pub static ref LEXER_HANDLES: HashMap<u8, StateMachineRunner> = {
-    let mut handles: HashMap<u8, StateMachineRunner> = HashMap::with_capacity(30);
-    // @judge if string literal
-    handles.insert(SMR_STR_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      let byte = expr.cur_byte;
-      let cur_idx = expr.cur_idx;
-      if byte == b'"' || byte == b'\''{
-        // mark the index
-        expr.mark_idx = cur_idx + 1;
-        // mark the quote byte
-        expr.mark_byte = byte;
-        // set new token
-        expr.set_new_token(token, Box::new(StringToken{
+fn is_radix_digit(mark: u8, byte: u8) -> bool {
+  match mark {
+    x if x == MarkByte::NumberHexRadix as u8 => byte.is_ascii_hexdigit(),
+    x if x == MarkByte::NumberBianryRadix as u8 => byte == b'0' || byte == b'1',
+    x if x == MarkByte::NumberOctalRadix as u8 => matches!(byte, b'0'..=b'7'),
+    _ => false,
+  }
+}
+
+pub(crate) fn run_state<'s>(
+  expr: &mut Expr<'s>,
+  code: &'s [Byte],
+  token: &mut Token<'s>,
+) -> GenResult<()> {
+  match expr.smr_idx {
+    SMR_JUDGE_INITIAL | SMR_STR_JUDGE => dispatch_initial(expr, code, token),
+    SMR_OP_JUDGE => smr_op_judge(expr, code, token),
+    SMR_JUDGE_ERR => smr_judge_err(expr, code, token),
+    SMR_STR_PROCESS => smr_str_process(expr, code, token),
+    SMR_STR_TRANSLATE => smr_str_translate(expr, code, token),
+    SMR_STR_ESC_HEX => smr_str_esc_hex(expr, code, token),
+    SMR_STR_UNI_TYPE_CHECK => smr_str_uni_type_check(expr, code, token),
+    SMR_STR_UNICODE_NORMAL => smr_str_unicode_normal(expr, code, token),
+    SMR_STR_UNICODE_AWARE => smr_str_unicode_aware(expr, code, token),
+    SMR_TEM_STR_PROCESS => smr_tem_str_process(expr, code, token),
+    SMR_NEST_EXPR_PARSE => smr_nest_expr_parse(expr, code, token),
+    SMR_NUM_PROCESS => smr_num_process(expr, code, token),
+    SMR_NUM_ZERO_BEGIN => smr_num_zero_begin(expr, code, token),
+    SMR_NUM_MUST_DIGIT => smr_num_must_digit(expr, code, token),
+    SMR_NUM_FOLLOW_EXP => smr_num_follow_exp(expr, code, token),
+    SMR_NUM_RADIX => smr_num_radix(expr, code, token),
+    SMR_SPACE_PROCESS => smr_space_process(expr, code, token),
+    SMR_IDENT_PROCESS => smr_ident_process(expr, code, token),
+    SMR_OBJ_WAIT_KEY => smr_obj_wait_key(expr, code, token),
+    SMR_OBJ_KEY_END => smr_obj_key_end(expr, code, token),
+    SMR_OBJ_KEY_COLON => smr_obj_key_colon(expr, code, token),
+    SMR_OBJ_VALUE_END => smr_obj_value_end(expr, code, token),
+    SMR_ARR_END => smr_arr_end(expr, code, token),
+    SMR_OP_PROCESS => smr_op_process(expr, code, token),
+    _ => Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into()),
+  }
+}
+
+fn dispatch_initial<'s>(
+  expr: &mut Expr<'s>,
+  code: &'s [Byte],
+  token: &mut Token<'s>,
+) -> GenResult<()> {
+  let byte = expr.cur_byte;
+  let cur_idx = expr.cur_idx;
+  match byte {
+    b'"' | b'\'' => {
+      expr.mark_idx = cur_idx + 1;
+      expr.mark_byte = byte;
+      expr.set_new_token(
+        token,
+        Token::String(StringToken {
           start_idx: cur_idx,
           end_idx: 0,
           quote: byte,
-          segments: vec![]
-        }), code)?;
-        // jump to string match
-        expr.smr_idx = SMR_STR_PROCESS;
-        // return ok
-        Ok(())
-      } else if byte == b'`'{
-        // mark the index
-        expr.mark_idx = cur_idx + 1;
-        // set new token
-        expr.set_new_token(token, Box::new(TemplateStringToken{
+          segments: vec![],
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_STR_PROCESS;
+      Ok(())
+    }
+    b'`' => {
+      expr.mark_idx = cur_idx + 1;
+      expr.set_new_token(
+        token,
+        Token::TemplateString(TemplateStringToken {
           start_idx: cur_idx,
           end_idx: 0,
           segments: vec![],
-          exprs: vec![]
-        }), code)?;
-        // jump to string match
-        expr.smr_idx = SMR_TEM_STR_PROCESS;
-        // return ok
-        Ok(())
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
-      }
-    }));
-    // @judge if number
-    handles.insert(SMR_NUM_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      let byte = expr.cur_byte;
-      if matches!(byte, b'1'..=b'9'){
-        let cur_idx = expr.cur_idx;
-        // init stat
-        expr.stat = 0;
-        // mark the type
-        expr.mark_byte = MarkByte::NumberIntPart as u8;
-        // mark the index
-        expr.mark_idx = cur_idx;
-        // set new token
-        expr.set_new_token(token, Box::new(NumberToken{
-          start_idx: cur_idx,
-          ..Default::default()
-        }), code)?;
-        // jump to number process
-        expr.smr_idx = SMR_NUM_PROCESS;
-      } else if byte == b'0'{
-        let cur_idx = expr.cur_idx;
-        // init stat
-        expr.stat = 0;
-        // mark the index
-        expr.mark_idx = cur_idx;
-        // set new token
-        expr.set_new_token(token, Box::new(NumberToken{
-          start_idx: cur_idx,
-          ..Default::default()
-        }), code)?;
-        // jump to zero beginning
-        expr.smr_idx = SMR_NUM_ZERO_BEGIN;
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)?;
-      }
+          exprs: vec![],
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_TEM_STR_PROCESS;
       Ok(())
-    }));
-    // judge if is whitespaces
-    handles.insert(SMR_SPACE_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      if expr.cur_byte.is_ascii_whitespace(){
-        // set new token
-        expr.set_new_token(token, Box::new(SpacesToken{
-          start_idx: expr.cur_idx,
-          content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES)
-        }), code)?;
-        // jump to spaces
-        expr.smr_idx = SMR_SPACE_PROCESS;
-        // return
-        Ok(())
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
-      }
-    }));
-    // judge if is identifier
-    handles.insert(SMR_IDENT_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
-      // match the identifier beginning
-      if is_identifier_beginning(expr.cur_byte) {
-        let cur_idx = expr.cur_idx;
-        // mark the index
-        expr.mark_idx = cur_idx;
-        // set new token
-        expr.set_new_token(token, Box::new(IdentifierToken{
+    }
+    b'1'..=b'9' => {
+      expr.stat = 0;
+      expr.mark_byte = MarkByte::NumberIntPart as u8;
+      expr.mark_idx = cur_idx;
+      expr.set_new_token(
+        token,
+        Token::Number(NumberToken {
           start_idx: cur_idx,
           ..Default::default()
-        }), code)?;
-        // jump to identifier
-        expr.smr_idx = SMR_IDENT_PROCESS;
-        // return
-        Ok(())
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
-      }
-    }));
-    // object
-    handles.insert(SMR_OBJ_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
-      if expr.cur_byte == b'{' {
-        if !expr.after_operand {
-          // set new object token
-          expr.set_new_token(token, Box::new(ObjectToken{
-            start_idx: expr.cur_idx,
-            ..Default::default()
-          }), code)?;
-          expr.smr_idx = SMR_OBJ_WAIT_KEY;
-          Ok(())
-        } else {
-          Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![b'{']).into())
-        }
-      } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
-      }
-    }));
-     /* array */
-     handles.insert(SMR_ARR_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      // check if array start '['
-      // if after an operand, '[' should take as member visitor
-      if expr.cur_byte == b'[' && !expr.after_operand {
-        // set new array token
-        expr.set_new_token(token, Box::new(ArrayToken{
-          start_idx: expr.cur_idx,
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_NUM_PROCESS;
+      Ok(())
+    }
+    b'0' => {
+      expr.stat = 0;
+      expr.mark_idx = cur_idx;
+      expr.set_new_token(
+        token,
+        Token::Number(NumberToken {
+          start_idx: cur_idx,
           ..Default::default()
-        }), code)?;
-        // parse items
-        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
-        // return
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_NUM_ZERO_BEGIN;
+      Ok(())
+    }
+    b if b.is_ascii_whitespace() => {
+      expr.set_new_token(
+        token,
+        Token::Spaces(SpacesToken {
+          start_idx: cur_idx,
+          content: Cow::Borrowed(&GLOBAL_EMPTY_BYTES),
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_SPACE_PROCESS;
+      Ok(())
+    }
+    b if is_identifier_beginning(b) => {
+      expr.mark_idx = cur_idx;
+      expr.set_new_token(
+        token,
+        Token::Ident(IdentifierToken {
+          start_idx: cur_idx,
+          ..Default::default()
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_IDENT_PROCESS;
+      Ok(())
+    }
+    b'{' => {
+      if !expr.after_operand {
+        expr.set_new_token(
+          token,
+          Token::Object(ObjectToken {
+            start_idx: cur_idx,
+            ..Default::default()
+          }),
+          code,
+        )?;
+        expr.smr_idx = SMR_OBJ_WAIT_KEY;
         Ok(())
       } else {
-        // try next handle
-        expr.smr_idx += 1;
-        expr.process_handle(code, token)
+        expr.smr_idx = SMR_JUDGE_ERR;
+        Err(SyntaxError::UnexpectedToken(cur_idx, vec![b'{']).into())
       }
-    }));
-    // judge if is operator
-    handles.insert(SMR_OP_JUDGE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token| {
+    }
+    b'[' if !expr.after_operand => {
+      expr.set_new_token(
+        token,
+        Token::Array(ArrayToken {
+          start_idx: cur_idx,
+          ..Default::default()
+        }),
+        code,
+      )?;
+      expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
+      Ok(())
+    }
+    b'}' => {
+      expr.smr_idx = SMR_JUDGE_ERR;
+      Err(SyntaxError::UnexpectedToken(cur_idx, vec![b'}']).into())
+    }
+    _ => {
+      expr.smr_idx = SMR_OP_JUDGE;
+      smr_op_judge(expr, code, token)
+    }
+  }
+}
+
+fn smr_op_judge<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // operators
       let cur_byte = expr.cur_byte;
       let cur_idx = expr.cur_idx;
@@ -320,13 +308,13 @@ lazy_static! {
           }
         }
       }
-    }));
-    // error
-    handles.insert(SMR_JUDGE_ERR, Box::new(|expr: &mut Expr, _, _| {
+    }
+
+fn smr_judge_err<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
-    }));
-    /* string literal */
-    handles.insert(SMR_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_str_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       if expr.cur_byte == expr.mark_byte {
         let cur_idx = expr.cur_idx;
         // set token end
@@ -349,8 +337,9 @@ lazy_static! {
         expr.smr_cache_idx = SMR_STR_PROCESS;
       }
       Ok(())
-    }));
-    handles.insert(SMR_STR_TRANSLATE, Box::new(|expr: &mut Expr, code:&[Byte], token: &mut Token|{
+    }
+
+fn smr_str_translate<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       match expr.cache_idx{
         Some(idx) => {
           if idx == 1{
@@ -401,8 +390,9 @@ lazy_static! {
         }
       };
       Ok(())
-    }));
-    handles.insert(SMR_STR_ESC_HEX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_str_esc_hex<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
         let cur_byte = expr.cur_byte;
         if cur_byte.is_ascii_hexdigit(){
           if expr.cache_idx.is_some(){
@@ -417,9 +407,9 @@ lazy_static! {
         }
         let start_idx = expr.mark_idx - 2;
         Err(SyntaxError::InvalidEncoding(String::from("hex"),start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
-      })
-    );
-    handles.insert(SMR_STR_UNI_TYPE_CHECK, Box::new(|expr: &mut Expr, code: &[Byte], _: &mut Token|{
+      }
+
+fn smr_str_uni_type_check<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
         let cur_byte = expr.cur_byte;
         if cur_byte == b'{'{
           expr.mark_idx = expr.cur_idx + 1;
@@ -432,9 +422,9 @@ lazy_static! {
           return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into());
         }
         Ok(())
-      })
-    );
-    handles.insert(SMR_STR_UNICODE_NORMAL, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      }
+
+fn smr_str_unicode_normal<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
         let cur_byte = expr.cur_byte;
         if cur_byte.is_ascii_hexdigit(){
           let mark_idx = expr.mark_idx;
@@ -451,9 +441,9 @@ lazy_static! {
           let start_idx = expr.mark_idx - 2;
           Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
         }
-      })
-    );
-    handles.insert(SMR_STR_UNICODE_AWARE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      }
+
+fn smr_str_unicode_aware<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
         let cur_byte = expr.cur_byte;
         let mark_idx = expr.mark_idx;
         let cur_idx = expr.cur_idx;
@@ -471,10 +461,9 @@ lazy_static! {
           return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
         }
         Ok(())
-      })
-    );
-    /* template string */
-    handles.insert(SMR_TEM_STR_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+      }
+
+fn smr_tem_str_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       if expr.cur_byte == b'`'{
         let cur_idx = expr.cur_idx;
         // set token end index
@@ -511,9 +500,9 @@ lazy_static! {
         }
       }
       Ok(())
-    }));
-    // nest expression, template string expression/array item/object key|value
-    handles.insert(SMR_NEST_EXPR_PARSE, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_nest_expr_parse<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       let cur_idx = expr.cur_idx;
       let cur_byte = expr.cur_byte;
       if let Some((nest_expr, nest_token)) = &mut expr.nest_expr {
@@ -571,9 +560,9 @@ lazy_static! {
         return Ok(());
       }
       Err(SyntaxError::UnexpectedToken(cur_idx, vec![cur_byte]).into())
-    }));
-    /* number */
-    handles.insert(SMR_NUM_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_num_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       let cur_byte = expr.cur_byte;
       let cur_stat = expr.stat;
       if cur_byte.is_ascii_digit() {
@@ -622,8 +611,9 @@ lazy_static! {
         };
       }
       Ok(())
-    }));
-    handles.insert(SMR_NUM_ZERO_BEGIN, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_num_zero_begin<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       let cur_idx = expr.cur_idx;
       let cur_byte = expr.cur_byte;
       // check if float number
@@ -691,8 +681,9 @@ lazy_static! {
         }
       };
       Ok(())
-    }));
-    handles.insert(SMR_NUM_MUST_DIGIT, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
+    }
+
+fn smr_num_must_digit<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // digit
       if expr.cur_byte.is_ascii_digit() {
         // continue number match
@@ -703,8 +694,9 @@ lazy_static! {
         // return error when not digit
         Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
-    }));
-    handles.insert(SMR_NUM_FOLLOW_EXP, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_num_follow_exp<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // digit
       if expr.cur_byte.is_ascii_digit() {
         let cur_idx = expr.cur_idx;
@@ -730,11 +722,10 @@ lazy_static! {
         }
         Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
-    }));
-    handles.insert(SMR_NUM_RADIX, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
-      let handle = RADIX_BYTE_JUDGE_HANDLES.get(&expr.mark_byte).expect("");
-      // hex number
-      if handle(&expr.cur_byte){
+    }
+
+fn smr_num_radix<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+      if is_radix_digit(expr.mark_byte, expr.cur_byte) {
         // current is radix number
         // allow fllowed by '_'
         expr.stat = 0;
@@ -761,9 +752,9 @@ lazy_static! {
       } else {
         Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
       }
-    }));
-    /* space */
-    handles.insert(SMR_SPACE_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_space_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // check if whitespace
       if expr.cur_byte.is_ascii_whitespace() {
         // just continue
@@ -775,9 +766,9 @@ lazy_static! {
         expr.smr_idx = SMR_JUDGE_INITIAL;
         expr.process_handle(code, token)
       }
-    }));
-    /* identifer */
-    handles.insert(SMR_IDENT_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_ident_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // if not identifier
       if is_identifier(expr.cur_byte) {
         // just continue
@@ -791,9 +782,9 @@ lazy_static! {
         expr.smr_idx = SMR_JUDGE_INITIAL;
         expr.process_handle(code, token)
       }
-    }));
-     /* object */
-     handles.insert(SMR_OBJ_WAIT_KEY, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_obj_wait_key<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // object key
       let cur_byte = expr.cur_byte;
       if cur_byte == b'}' {
@@ -817,8 +808,9 @@ lazy_static! {
           expr.process_handle(code, token)
         }
       }
-    }));
-    handles.insert(SMR_OBJ_KEY_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_obj_key_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // object key end
       let mark_byte = expr.mark_byte;
       if mark_byte == b']'{
@@ -834,8 +826,9 @@ lazy_static! {
         return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
-    }));
-    handles.insert(SMR_OBJ_KEY_COLON, Box::new(|expr: &mut Expr, _: &[Byte], _: &mut Token|{
+    }
+
+fn smr_obj_key_colon<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // object dynamic key end
       let cur_byte = expr.cur_byte;
       if cur_byte == b':'{
@@ -849,8 +842,9 @@ lazy_static! {
         return Ok(())
       }
       Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![cur_byte]).into())
-    }));
-    handles.insert(SMR_OBJ_VALUE_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_obj_value_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       // object value end
       let mark_byte = expr.mark_byte;
       if mark_byte == b','{
@@ -862,9 +856,9 @@ lazy_static! {
         return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
-    }));
-    /* array */
-    handles.insert(SMR_ARR_END, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_arr_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       let mark_byte = expr.mark_byte;
       if mark_byte == b',' {
         // array item end
@@ -876,9 +870,9 @@ lazy_static! {
         return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
       expr.process_handle(code, token)
-    }));
-    /* operator */
-    handles.insert(SMR_OP_PROCESS, Box::new(|expr: &mut Expr, code: &[Byte], token: &mut Token|{
+    }
+
+fn smr_op_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
       let op_idx = expr.cache_idx.expect("operator index must exist");
       let cur_op = &OPERATORS[op_idx];
       let mark_idx = expr.mark_idx;
@@ -888,21 +882,13 @@ lazy_static! {
         let len = cur_idx - mark_idx;
         let cur_op_symbols = &cur_op.symbols;
         let first_byte = cur_op_symbols[0];
-        let has_same_prefix: Box<dyn Fn(&'static Operator) -> bool> = if len == 1 {
-          Box::new(|_: &'_ Operator| true)
-        } else {
-          Box::new(|op: &'_ Operator| {
-            cur_op_symbols[1..len] == op.symbols[1..len]
-          })
-        };
         for (idx, op) in OPERATORS[op_idx..].iter().enumerate(){
           let symbols = &op.symbols;
-          // first byte must equal, if not, break the loop
           if symbols[0] != first_byte {
             break;
           }
-          // symbols
-          if symbols.len() > len && symbols[len] == cur_byte && (idx == 0 || has_same_prefix(op)){
+          let prefix_ok = len == 1 || cur_op_symbols[1..len] == op.symbols[1..len];
+          if symbols.len() > len && symbols[len] == cur_byte && (idx == 0 || prefix_ok){
             // if match the next operators
             if idx != 0 {
               expr.cache_idx = Some(op_idx + idx);
@@ -920,12 +906,27 @@ lazy_static! {
       expr.end_token(token, code)?;
       expr.validate_alone_keyword(mark_idx, &cur_op.symbols)?;
       expr.push_operator(cur_op, mark_idx, code)?;
-      // back to the initial match
       expr.smr_idx = SMR_JUDGE_INITIAL;
       expr.process_handle(code, token)
-    }));
+}
 
-    /* return */
-    handles
-  };
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::expr::{token::Token, Expr};
+
+  #[test]
+  fn radix_and_unknown_state() {
+    assert!(is_radix_digit(MarkByte::NumberHexRadix as u8, b'a'));
+    assert!(is_radix_digit(MarkByte::NumberBianryRadix as u8, b'1'));
+    assert!(!is_radix_digit(MarkByte::NumberBianryRadix as u8, b'2'));
+    assert!(is_radix_digit(MarkByte::NumberOctalRadix as u8, b'7'));
+    assert!(!is_radix_digit(MarkByte::NumberOctalRadix as u8, b'8'));
+    assert!(!is_radix_digit(0, b'1'));
+    let mut expr = Expr::new();
+    expr.smr_idx = 250;
+    expr.cur_byte = b'x';
+    let mut token = Token::default();
+    assert!(run_state(&mut expr, b"x", &mut token).is_err());
+  }
 }

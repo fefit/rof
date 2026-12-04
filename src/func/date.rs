@@ -1,20 +1,22 @@
+use std::sync::{Arc, OnceLock};
 use crate::{
   context::RofContext,
   error::RuntimeError,
   types::GenResult,
   value::{extract_this_date, FuncHandle, RofValue, Value},
 };
-use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
+use std::{collections::HashMap, ops::Deref, };
 
-thread_local! {
-  pub static DATE_PROTO_FUNCS: RefCell<HashMap<&'static str, FuncHandle>> = {
+pub fn date_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
+  static FUNCS: OnceLock<HashMap<&'static str, FuncHandle>> = OnceLock::new();
+  FUNCS.get_or_init(|| {
     let mut fns: HashMap<&'static str, FuncHandle> = HashMap::new();
     // date object 'format' method
-    fns.insert("format", Rc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
+    fns.insert("format", Arc::new(|this, args: Vec<RofValue>, ctx, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       let (location, reason) = if let Some(first_arg) = args.first(){
         if let Value::String(fmt) = first_arg.borrow().deref(){
-          let fmt_str = format!("{}", date.format(fmt));
+          let fmt_str = format!("{}", date.format(fmt.as_str()));
           return Ok(RofValue::from(fmt_str));
         }
         (first_arg.location, format!("expected a format string, but got {}", first_arg))
@@ -24,10 +26,10 @@ thread_local! {
       Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
     // date object 'format' method
-    fns.insert("now", Rc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
+    fns.insert("now", Arc::new(|this, _, _: &mut RofContext, _| -> GenResult<RofValue> {
       let date = extract_this_date(this)?;
       Ok(RofValue::from(date.timestamp_millis()))
     }));
-    RefCell::new(fns)
-  };
+    fns
+  })
 }

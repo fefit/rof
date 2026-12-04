@@ -1,22 +1,78 @@
 use crate::{
-  func::global::ROF_GLOBAL_FUNCS,
-  types::{CodeRange, GenResult, SyncNamedTmpl},
-  value::{RofValue, Value},
-  RofOptions, TmplKey,
+  escape::AutoEscape,
+  error::RuntimeError,
+  func::{
+    global::global_funcs,
+    registry::{bind_custom_func, FuncRegistry},
+    FuncType,
+  },
+  tmpl::Template,
+  types::{CodeRange, GenResult},
+  utils::get_absolute_path,
+  value::{FuncHandle, RofEntryIter, RofStr, RofValue, Value},
+  Rof, RofOptions, TmplKey,
 };
 use serde::Serialize;
-use std::{borrow::Cow, collections::HashMap, sync::Arc};
+use std::{
+  cell::RefCell,
+  collections::HashMap,
+  fmt::Debug,
+  mem,
+  sync::Arc,
+};
 
-#[derive(Debug)]
+pub(crate) struct LoopState {
+  pub names: Arc<[RofStr]>,
+  pub iter: RofEntryIter,
+  pub value: RofValue,
+  pub key: RofValue,
+  pub index_val: RofValue,
+}
+
 pub struct RofContext {
   pub(crate) is_assign: bool,
   pub(crate) data: RofValue,
   pub(crate) pipe: RofValue,
-  pub(crate) scopes: Vec<HashMap<String, RofValue>>,
-  pub(crate) tmpl_key: TmplKey<'static>,
-  pub(crate) named_tmpl: SyncNamedTmpl,
+  pub(crate) scopes: Vec<HashMap<RofStr, RofValue>>,
+  pub(crate) tmpl_key: TmplKey,
+  pub(crate) engine: Rof,
+  pub(crate) local_tmpls: RefCell<HashMap<TmplKey, Arc<Template>>>,
+  pub(crate) include_stack: Vec<TmplKey>,
+  pub(crate) funcs: FuncRegistry,
   pub(crate) rof_options: Arc<RofOptions>,
   pub(crate) position: CodeRange,
+  pub(crate) auto_escape: AutoEscape,
+  pub(crate) delim_ld: RofStr,
+  pub(crate) delim_rd: RofStr,
+  pub(crate) loop_stack: Vec<LoopState>,
+}
+
+impl Debug for RofContext {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("RofContext").finish_non_exhaustive()
+  }
+}
+
+impl Clone for RofContext {
+  fn clone(&self) -> Self {
+    Self {
+      is_assign: false,
+      data: self.data.clone(),
+      pipe: RofValue::undefined(),
+      scopes: self.scopes.clone(),
+      tmpl_key: self.tmpl_key.clone(),
+      engine: self.engine.clone(),
+      local_tmpls: RefCell::new(HashMap::new()),
+      include_stack: Vec::new(),
+      funcs: self.funcs.clone(),
+      rof_options: self.rof_options.clone(),
+      position: self.position,
+      auto_escape: self.auto_escape,
+      delim_ld: self.delim_ld.clone(),
+      delim_rd: self.delim_rd.clone(),
+      loop_stack: Vec::new(),
+    }
+  }
 }
 
 impl Default for RofContext {
@@ -40,11 +96,18 @@ impl RofContext {
       is_assign: false,
       data: RofValue::from(Value::Undefined),
       pipe: RofValue::from(Value::Undefined),
-      scopes: vec![HashMap::new()],
+      scopes: Vec::new(),
       rof_options: Default::default(),
-      tmpl_key: TmplKey::Ident(Cow::Owned(String::from(""))),
-      named_tmpl: SyncNamedTmpl::default(),
+      tmpl_key: TmplKey::Ident(RofStr::empty()),
+      engine: Rof::empty(),
+      local_tmpls: RefCell::new(HashMap::new()),
+      include_stack: Vec::new(),
+      funcs: FuncRegistry::default(),
       position: Default::default(),
+      auto_escape: AutoEscape::None,
+      delim_ld: RofStr::from("{%"),
+      delim_rd: RofStr::from("%}"),
+      loop_stack: Vec::new(),
     }
   }
   /// from value impl serialize
@@ -65,9 +128,6 @@ impl RofContext {
       ..Default::default()
     })
   }
-  pub(crate) fn set_data(&mut self, data: RofValue) {
-    self.data = data;
-  }
   pub(crate) fn set_pipe(&mut self, value: RofValue) {
     self.pipe = value;
   }
@@ -83,65 +143,400 @@ impl RofContext {
   pub fn get_position(&self) -> &CodeRange {
     &self.position
   }
+  pub(crate) fn ident_value(&self, name: &str) -> Option<&RofValue> {
+    for scope in self.scopes.iter().rev() {
+      if let Some(value) = scope.get(name) {
+        return Some(value);
+      }
+    }
+    for st in self.loop_stack.iter().rev() {
+      let names = st.names.as_ref();
+      if names.first().map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(&st.value);
+      }
+      if names.get(1).map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(&st.key);
+      }
+      if names.get(2).map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(&st.index_val);
+      }
+    }
+    if name == "$" {
+      return Some(&self.data);
+    }
+    None
+  }
+  /// Root `$` value. Clone is a cheap `Rc` bump.
+  pub fn data(&self) -> &RofValue {
+    &self.data
+  }
   pub(crate) fn get(&self, name: &str) -> Option<RofValue> {
     // root data
     if name == "$" {
       return Some(self.data.clone());
     }
-    // global constants
+    // global constants (materialized RofValue, interned RofStr)
     if name == "ROF_LD" {
-      return Some(RofValue::from(self.rof_options.left_delimiter.clone()));
+      return Some(RofValue::from(self.delim_ld.clone()));
     }
     if name == "ROF_RD" {
-      return Some(RofValue::from(self.rof_options.right_delimiter.clone()));
+      return Some(RofValue::from(self.delim_rd.clone()));
     }
-    // get from template scope first
     for scope in self.scopes.iter().rev() {
       if let Some(value) = scope.get(name) {
         return Some(value.clone());
       }
     }
+    for st in self.loop_stack.iter().rev() {
+      let names = st.names.as_ref();
+      if names.first().map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(st.value.clone());
+      }
+      if names.get(1).map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(st.key.clone());
+      }
+      if names.get(2).map(|n| n.as_str() == name).unwrap_or(false) {
+        return Some(st.index_val.clone());
+      }
+    }
     // if not found in user defined data
-    // check if is global function
-    if let Some(func) = ROF_GLOBAL_FUNCS.with_borrow(|fns| fns.get(name).cloned()) {
+    // instance-level custom global functions first, then builtins
+    if let Some(func) = self.funcs.get(FuncType::Global, name) {
+      return Some(bind_custom_func(None, func));
+    }
+    if let Some(func) = global_funcs().get(name).cloned() {
       return Some(RofValue::from(func));
     }
     None
   }
+  pub(crate) fn write_ident_field<W: std::io::Write>(
+    &mut self,
+    name: &str,
+    key: &str,
+    optional: bool,
+    writer: &mut W,
+    mode: crate::escape::AutoEscape,
+  ) -> GenResult<bool> {
+    for i in (0..self.scopes.len()).rev() {
+      if let Some(value) = self.scopes[i].get(name) {
+        if optional && value.is_nullish() {
+          return Ok(true);
+        }
+        if let Some(written) = value.write_object_field(key, writer, mode) {
+          written?;
+          return Ok(true);
+        }
+        let value = value.clone();
+        value.write_named(key, writer, mode, self)?;
+        return Ok(true);
+      }
+    }
+    for i in (0..self.loop_stack.len()).rev() {
+      let slot = {
+        let names = self.loop_stack[i].names.as_ref();
+        if names.first().map(|n| n.as_str() == name).unwrap_or(false) {
+          0u8
+        } else if names.get(1).map(|n| n.as_str() == name).unwrap_or(false) {
+          1
+        } else if names.get(2).map(|n| n.as_str() == name).unwrap_or(false) {
+          2
+        } else {
+          continue;
+        }
+      };
+      let obj = match slot {
+        0 => &self.loop_stack[i].value,
+        1 => &self.loop_stack[i].key,
+        _ => &self.loop_stack[i].index_val,
+      };
+      if optional && obj.is_nullish() {
+        return Ok(true);
+      }
+      if let Some(written) = obj.write_object_field(key, writer, mode) {
+        written?;
+        return Ok(true);
+      }
+      let obj = obj.clone();
+      obj.write_named(key, writer, mode, self)?;
+      return Ok(true);
+    }
+    if name == "$" {
+      if optional && self.data.is_nullish() {
+        return Ok(true);
+      }
+      if let Some(written) = self.data.write_object_field(key, writer, mode) {
+        written?;
+        return Ok(true);
+      }
+      let data = self.data.clone();
+      data.write_named(key, writer, mode, self)?;
+      return Ok(true);
+    }
+    Ok(false)
+  }
+  pub(crate) fn write_ident<W: std::io::Write + ?Sized>(
+    &self,
+    name: &str,
+    writer: &mut W,
+    mode: crate::escape::AutoEscape,
+  ) -> GenResult<bool> {
+    for scope in self.scopes.iter().rev() {
+      if let Some(value) = scope.get(name) {
+        value.write_rendered(writer, mode)?;
+        return Ok(true);
+      }
+    }
+    for st in self.loop_stack.iter().rev() {
+      let names = st.names.as_ref();
+      if names.first().map(|n| n.as_str() == name).unwrap_or(false) {
+        st.value.write_rendered(writer, mode)?;
+        return Ok(true);
+      }
+      if names.get(1).map(|n| n.as_str() == name).unwrap_or(false) {
+        st.key.write_rendered(writer, mode)?;
+        return Ok(true);
+      }
+      if names.get(2).map(|n| n.as_str() == name).unwrap_or(false) {
+        st.index_val.write_rendered(writer, mode)?;
+        return Ok(true);
+      }
+    }
+    if name == "$" {
+      self.data.write_rendered(writer, mode)?;
+      return Ok(true);
+    }
+    if name == "ROF_LD" {
+      Value::String(self.delim_ld.clone()).write_raw(writer)?;
+      return Ok(true);
+    }
+    if name == "ROF_RD" {
+      Value::String(self.delim_rd.clone()).write_raw(writer)?;
+      return Ok(true);
+    }
+    if let Some(func) = self.funcs.get(FuncType::Global, name) {
+      bind_custom_func(None, func).write_rendered(writer, mode)?;
+      return Ok(true);
+    }
+    if let Some(func) = global_funcs().get(name).cloned() {
+      RofValue::from(func).write_rendered(writer, mode)?;
+      return Ok(true);
+    }
+    Ok(false)
+  }
   // add new scope
   pub fn push_scope(&mut self) {
-    self.scopes.push(HashMap::new());
+    self.scopes.push(HashMap::with_capacity(4));
   }
   // remove scope
   pub fn pop_scope(&mut self) {
     self.scopes.pop();
   }
   // set scope value
-  pub fn set(&mut self, name: &str, value: RofValue) {
-    let last_scope = self.scopes.last_mut().expect("the root scope must exist");
-    last_scope.insert(String::from(name), value);
+  pub fn set(&mut self, name: impl AsRef<str>, value: RofValue) {
+    self.set_key(RofStr::from(name.as_ref()), value);
   }
-  // set rof options
-  pub(crate) fn set_rof_options(&mut self, rof_options: Arc<RofOptions>) {
-    self.rof_options = rof_options;
-  }
-  // get rof options
-  pub(crate) fn get_rof_options(&mut self) -> &Arc<RofOptions> {
-    &self.rof_options
+  pub fn set_key(&mut self, name: RofStr, value: RofValue) {
+    if self.scopes.is_empty() {
+      self.scopes.push(HashMap::with_capacity(4));
+    }
+    self.scopes.last_mut().unwrap().insert(name, value);
   }
   // set template path
-  pub(crate) fn set_tmpl_key(&mut self, tmpl_key: TmplKey<'static>) {
+  pub(crate) fn set_tmpl_key(&mut self, tmpl_key: TmplKey) {
     self.tmpl_key = tmpl_key;
   }
-  // get template path
-  pub(crate) fn get_tmpl_key(&mut self) -> &TmplKey<'static> {
-    &self.tmpl_key
+  pub(crate) fn get_custom_fn(&self, ty: FuncType, name: &str) -> Option<FuncHandle> {
+    self.funcs.get(ty, name)
   }
-  pub(crate) fn set_named_tmpl(&mut self, named_tmpl: SyncNamedTmpl) {
-    self.named_tmpl = named_tmpl
+  pub(crate) fn attach_render(&mut self, rof: &Rof, needs_engine: bool) {
+    self.funcs = rof.funcs.clone();
+    self.delim_ld = rof.delim_ld.clone();
+    self.delim_rd = rof.delim_rd.clone();
+    self.include_stack.clear();
+    self.loop_stack.clear();
+    if needs_engine {
+      self.engine = rof.clone();
+      self.rof_options = rof.options.clone();
+    }
   }
-  pub(crate) fn get_named_tmpl(&self) -> &SyncNamedTmpl {
-    &self.named_tmpl
+  /// Run an included template on this context without cloning engine/funcs.
+  /// Parent `$`, scopes, pipe, assign flag and escape mode are restored after.
+  pub(crate) fn run_isolated<R>(
+    &mut self,
+    tmpl_key: TmplKey,
+    data: Option<RofValue>,
+    f: impl FnOnce(&mut Self) -> GenResult<R>,
+  ) -> GenResult<R> {
+    let saved_data = data.map(|d| mem::replace(&mut self.data, d));
+    let saved_pipe = mem::replace(&mut self.pipe, RofValue::undefined());
+    let saved_scopes = mem::take(&mut self.scopes);
+    let saved_key = mem::replace(&mut self.tmpl_key, tmpl_key);
+    let saved_assign = self.is_assign;
+    let saved_escape = self.auto_escape;
+    let saved_loops = mem::take(&mut self.loop_stack);
+    self.is_assign = false;
+    let result = f(self);
+    if let Some(data) = saved_data {
+      self.data = data;
+    }
+    self.pipe = saved_pipe;
+    self.scopes = saved_scopes;
+    self.tmpl_key = saved_key;
+    self.is_assign = saved_assign;
+    self.auto_escape = saved_escape;
+    self.loop_stack = saved_loops;
+    result
+  }
+  pub(crate) fn enter_template(
+    &mut self,
+    key: TmplKey,
+    pos: CodeRange,
+  ) -> GenResult<()> {
+    if self.include_stack.iter().any(|k| k == &key) {
+      let mut circles: Vec<String> = self.include_stack.iter().map(|k| k.to_string()).collect();
+      circles.push(key.to_string());
+      return Err(RuntimeError::CircleInclude(pos, circles).into());
+    }
+    self.include_stack.push(key);
+    Ok(())
+  }
+  pub(crate) fn leave_template(&mut self) {
+    self.include_stack.pop();
+  }
+  pub(crate) fn include_tmpl_key(&self, name: &str) -> TmplKey {
+    if self.engine.has_named_template(name) {
+      TmplKey::Ident(RofStr::from(name))
+    } else {
+      let inc_file_path = match &self.tmpl_key {
+        TmplKey::Path(parent_tmpl_path) => {
+          let parent = parent_tmpl_path
+            .parent()
+            .unwrap_or_else(|| parent_tmpl_path.as_path());
+          get_absolute_path(name, parent)
+        }
+        TmplKey::Ident(_) => get_absolute_path(name, &self.rof_options.template_dir),
+      };
+      TmplKey::from(inc_file_path)
+    }
+  }
+  pub(crate) fn render_include<W: std::io::Write>(
+    &mut self,
+    name: &str,
+    data: Option<RofValue>,
+    location: CodeRange,
+    writer: &mut W,
+  ) -> GenResult<()> {
+    let cur_tmpl_key = self.include_tmpl_key(name);
+    self.enter_template(cur_tmpl_key.clone(), location)?;
+    let cur_template = match self.resolve_template(cur_tmpl_key.clone()) {
+      Ok(template) => template,
+      Err(mut e) => {
+        self.leave_template();
+        if let Some(RuntimeError::OpenTemplateFail(code_range, _)) =
+          e.downcast_mut::<RuntimeError>()
+        {
+          *code_range = location;
+        }
+        return Err(e);
+      }
+    };
+    let result = self.run_isolated(cur_tmpl_key, data, |child| {
+      cur_template.render(child, writer)
+    });
+    self.leave_template();
+    result
+  }
+
+  pub(crate) fn render_include_tmpl<W: std::io::Write>(
+    &mut self,
+    name: &RofStr,
+    template: &Template,
+    data: Option<RofValue>,
+    location: CodeRange,
+    writer: &mut W,
+  ) -> GenResult<()> {
+    let key = TmplKey::Ident(name.clone());
+    self.enter_template(key.clone(), location)?;
+    let result = self.run_isolated(key, data, |child| template.render(child, writer));
+    self.leave_template();
+    result
+  }
+  pub(crate) fn resolve_template(&self, key: TmplKey) -> GenResult<Arc<Template>> {
+    if let Some(template) = self.engine.get_named_template(&key) {
+      return Ok(template);
+    }
+    if let Some(template) = self.local_tmpls.borrow().get(&key).cloned() {
+      return Ok(template);
+    }
+    let template = self.engine.get_or_compile_file(&key)?;
+    self
+      .local_tmpls
+      .borrow_mut()
+      .insert(key, template.clone());
+    Ok(template)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::escape::AutoEscape;
+
+  #[test]
+  fn ident_and_loop_lookups() {
+    let mut ctx = RofContext::from(RofValue::from_str("{n:1, name:'Ada'}", None).unwrap());
+    ctx.set("local", RofValue::from(9i64));
+    assert!(ctx.ident_value("local").is_some());
+    assert!(ctx.ident_value("$").is_some());
+    assert!(ctx.get("ROF_LD").is_some());
+    assert!(ctx.get("ROF_RD").is_some());
+    assert!(ctx.get("$").is_some());
+    let mut buf = vec![];
+    assert!(ctx.write_ident("local", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("$", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("ROF_LD", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("ROF_RD", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx
+      .write_ident_field("local", "x", true, &mut buf, AutoEscape::None)
+      .unwrap());
+    assert!(ctx
+      .write_ident_field("$", "name", false, &mut buf, AutoEscape::Html)
+      .unwrap());
+    ctx.data = RofValue::null();
+    assert!(ctx
+      .write_ident_field("$", "name", true, &mut buf, AutoEscape::None)
+      .unwrap());
+
+    let item = RofValue::from_str("{name:'Ada'}", None).unwrap();
+    ctx.loop_stack.push(LoopState {
+      names: Arc::from(vec![
+        RofStr::from("v"),
+        RofStr::from("k"),
+        RofStr::from("i"),
+      ]),
+      iter: item.iter_entries().unwrap_or_else(|| {
+        RofValue::from(vec![1i64]).iter_entries().unwrap()
+      }),
+      value: item.clone(),
+      key: RofValue::from("0"),
+      index_val: RofValue::from(0i64),
+    });
+    assert!(ctx.ident_value("v").is_some());
+    assert!(ctx.ident_value("k").is_some());
+    assert!(ctx.ident_value("i").is_some());
+    assert!(ctx.get("v").is_some());
+    assert!(ctx.get("k").is_some());
+    assert!(ctx.get("i").is_some());
+    assert!(ctx.write_ident("v", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("k", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("i", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx
+      .write_ident_field("v", "name", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    let _ = ctx.write_ident_field("k", "x", true, &mut buf, AutoEscape::None);
+    let _ = ctx.write_ident("now", &mut buf, AutoEscape::None);
+    ctx.set_position((1, 2));
+    assert_eq!(ctx.get_position(), &(1, 2));
   }
 }
 
@@ -249,7 +644,7 @@ macro_rules! rof_value_object_key {
     let count = kvs.len() / 2;
     let mut object = ::std::collections::BTreeMap::new();
     for _ in 0..count{
-      let key = kvs.remove(0).to_string();
+      let key = kvs.remove(0).to_key();
       let value = kvs.remove(0);
       object.insert(key, value);
     }
