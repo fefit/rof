@@ -1,5 +1,24 @@
 # Contributing
 
+## Editing docs
+
+`docs/en` and `docs/zh` are 1:1. Change a capability on both sides. Each file owns one job:
+
+| File | Job |
+|---|---|
+| `README.md` | Navigation |
+| `goals.md` | Positioning, non-goals, comparison |
+| `features.md` | Capability checklist |
+| `syntax.md` | Language rules |
+| `data.md` | `$`, types, escape, cache, engine APIs |
+| `functions.md` | Builtin signatures |
+| `examples.md` | Cases with output (add one when you add a capability) |
+| `custom.md` | Extension API |
+| `integrations.md` | Web / threads |
+| `contributing.md` | This page |
+
+Repo-root `README.md` / `README.zh-CN.md` are landing pages. Do not copy the full syntax tables back there.
+
 ## Tests
 
 ```bash
@@ -21,8 +40,6 @@ cargo llvm-cov --all-features --fail-under-lines 90
 cargo llvm-cov --all-features --html   # report: target/llvm-cov/html/index.html
 ```
 
-Doctests are compiled (`//!` examples in `src/lib.rs`). Prefer adding a failing case in `tests/` over widening `--ignore-filename-regex`.
+Doctests compile (`//!` examples in `src/lib.rs`). Prefer a failing case in `tests/` over widening ignore regexes.
 
-## Docs
-
-English and Chinese guides are under `docs/en` and `docs/zh`. Keep them in sync when you change syntax, APIs, or examples.
+The default `dev` feature pulls in `notify` 9, which needs **Rust 1.91+**.

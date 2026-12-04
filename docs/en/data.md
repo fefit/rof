@@ -1,8 +1,10 @@
-# Data, auto-escape, and cache
+# Data and engine
+
+How `$` is built, what values look like, escaping / cache / render APIs. Tag syntax: [Syntax](syntax.md). Web wiring: [Integrations](integrations.md).
 
 ## Building `$`
 
-Three equivalent ways to build `RofContext`:
+Three equivalent constructors:
 
 ```rust
 use rof::{rof_ctx, RofContext};
@@ -15,10 +17,10 @@ let page = Page { title: "ROF".into() };
 let ctx = RofContext::from_ser(&page)?;
 let ctx = RofContext::from_str("{ title: 'ROF' }", None)?;
 let ctx = rof_ctx!(page);
-let ctx = rof_ctx!({ title: "ROF", n: 1 + 2 });
+let ctx = rof_ctx!({ title: "ROF", n: 1 + 2, ok: true, items: ["a", "b"] });
 ```
 
-`rof_ctx!` accepts literals, arrays, objects, `null` / `true` / `false`, and identifiers that implement `Serialize`.
+`rof_ctx!` accepts numbers, strings, booleans, `null`, arrays, objects, and identifiers that implement `Serialize`. Prefer the macro over hand-written `from_ser` in most code.
 
 `RofContext` is `Clone` (root `$` is a cheap `Rc` bump). To skip serde on later renders:
 
@@ -29,11 +31,29 @@ rof.render("page", ctx.clone(), &mut buf)?;
 rof.render_value("page", data, &mut buf)?;
 ```
 
+## Runtime types
+
+| `typeof(x)` | Value |
+|---|---|
+| `undefined` | missing field, unset name, failed `find` |
+| `null` | JSON / literal `null` |
+| `boolean` | `true` / `false` |
+| `number` | `i64` or `f64` (including `Infinity`) |
+| `string` | Unicode; `.length` = `.chars().count()` |
+| `array` | ordered list |
+| `object` | `BTreeMap` key order |
+| `date` | chrono datetime |
+| `regexp` | `re(...)` |
+| `range` | `range(...)` |
+| `function` | arrow or a bound method |
+
+Printing a value uses `Display`: arrays join with commas, objects print `[object Object]`, functions print `function(){ [native code] }`. For structured text use `json_stringify` (object keys whose value is `undefined` are dropped).
+
 ## Auto-escape
 
-Static template text is never escaped. `{% expr %}` follows the template's `AutoEscape`.
+Static template text is never escaped. `{% expr %}` follows that template’s `AutoEscape`.
 
-Default is `AutoEscape::None`. Enable HTML escaping on the engine or per template:
+Default is `AutoEscape::None`. Turn HTML escaping on for the engine or one template:
 
 ```rust
 use rof::{AutoEscape, Rof, RofOptions, TemplateOptions, rof_ctx};
@@ -47,32 +67,72 @@ rof.add_template_with(
   "Hello {%$.name%}",
   TemplateOptions::new().auto_escape(AutoEscape::None),
 )?;
-// Trusted HTML: {%safe($.html)%}
+// in the template: {%safe($.html)%}
 ```
 
-## Named vs file templates
+`Html` escapes `& < > " '`. `set_template_options` can change a registered template later (cached files are dropped and recompiled on next use).
+
+## Named vs file vs one-shot code
 
 ```rust
+// Named (stored on the engine, frozen with Arc<Rof>)
 rof.add_template("home", "<h1>{%$.title%}</h1>")?;
 rof.render("home", ctx, &mut buf)?;
 
+// File (relative to template_dir; compiled on first render by default)
 let rof = Rof::new(RofOptions {
   template_dir: "views".into(),
-  preload: false, // default; do not walk cwd
+  preload: false,
   ..Default::default()
 });
-rof.render("home.rof", ctx, &mut buf)?; // compiled on first use
-rof.add_file_template("home.rof")?;     // compile now
+rof.render("home.rof", ctx, &mut buf)?;
+rof.add_file_template("home.rof")?;
 rof.clear_file_cache();
 rof.preload()?;
+
+// One-shot source (cached by source hash)
+rof.render_code("Hi {%$.name%}", ctx, &mut buf)?;
+rof.render_code_with(code, ctx, &mut buf, TemplateOptions::new().auto_escape(AutoEscape::Html))?;
 ```
 
-Relative file names resolve against `template_dir`. Includes inside a file template resolve against that file's directory.
+`include` inside a file template resolves against **that file’s directory**. Named-template includes look up other named templates first, then a file path.
 
-With the `dev` feature (on by default), `watch` marks matching file-cache entries stale so the next render recompiles:
+## watch (`dev` feature, on by default)
+
+`watch` marks matching paths stale; the **next render** recompiles from disk. Other cached files stay. Call it on `&mut self` **before** sharing `Arc<Rof>`.
 
 ```rust
-rof.watch(&WatchOptions::builder().add_exclude("*.tmp").build())?;
+rof.watch(&WatchOptions::builder().add_exclude("*.tmp").add_exclude("*.swp").build())?;
 ```
 
-Call `watch` on `&mut self` before sharing `Arc<Rof>`.
+Exclude patterns are globs relative to `template_dir`.
+
+## Render APIs
+
+| Method | Role |
+|---|---|
+| `render(key, ctx, &mut W)` | named or file |
+| `render_value(key, RofValue, &mut W)` | existing `$` |
+| `render_code(src, ctx, &mut W)` | string source |
+| `render_code_with(..., TemplateOptions)` | with this render’s escape |
+| `render_code_value(src, RofValue, &mut W)` | source + existing `$` |
+
+`W: std::io::Write`. `Vec<u8>` is the usual sink; a file or custom writer works too.
+
+## `RofOptions`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `template_dir` | process cwd | file-template root |
+| `left_delimiter` | `"{%"` | left delimiter |
+| `right_delimiter` | `"%}"` | right delimiter |
+| `auto_escape` | `None` | output escape when not overridden |
+| `preload` | `false` | compile the directory at construction |
+
+## Cargo features
+
+| Feature | Default | Contents |
+|---|---|---|
+| `dev` | on | `notify` watching + `glob` excludes |
+
+Disable with `rof = { version = "0.1", default-features = false }`. No `watch`.

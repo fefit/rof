@@ -1,6 +1,11 @@
-# Web framework examples
+# Web and concurrency
 
-Run:
+Same pattern on every stack (full contract: [docs home](README.md#threading-contract-shared-by-every-integration) and [Goals](goals.md#3-concurrent-frozen-ir--per-request-data)):
+
+1. On the main thread: `Rof::new` → `add_template` / `register_*` / `watch`
+2. Put `Arc<Rof>` in app state
+3. Do **not** put `RofContext` in shared state
+4. Each request builds `rof_ctx!(…)` and writes a local `Vec<u8>`
 
 ```bash
 cargo run --example basic
@@ -9,11 +14,11 @@ cargo run --example actix
 cargo run --example concurrent
 ```
 
-The pattern is the same everywhere: build `Rof` on the main thread, wrap it in `Arc`, clone that handle into the app state. Do **not** put `RofContext` in shared state.
+Page-level template text: [Examples](examples.md).
 
 ## Axum
 
-See [`examples/axum.rs`](../../examples/axum.rs). Handler sketch:
+Source: [`examples/axum.rs`](../../examples/axum.rs).
 
 ```rust
 use axum::{extract::State, response::Html, routing::get, Router};
@@ -32,7 +37,7 @@ async fn home(State(state): State<AppState>) -> Html<String> {
 
 ## Actix-web
 
-See [`examples/actix.rs`](../../examples/actix.rs):
+Source: [`examples/actix.rs`](../../examples/actix.rs).
 
 ```rust
 use actix_web::{web, HttpResponse};
@@ -46,12 +51,11 @@ async fn home(engine: web::Data<Arc<Rof>>) -> HttpResponse {
 }
 ```
 
-## Other `tower` / Hyper stacks (Warp, Hyper)
+## Other tower / Hyper stacks (Warp, Hyper)
 
-Any service that can hold `Arc<Rof>` works the same way as Axum. Render into a `Vec<u8>` (it implements `std::io::Write`) and wrap the bytes as `text/html`.
+Anything that can hold `Arc<Rof>` works: render into `Vec<u8>` and return `text/html`.
 
 ```rust
-// Warp: clone Arc<Rof> into a Filter, render in the handler.
 let rof = warp::any().map(move || Arc::clone(&engine));
 let routes = warp::path::end().and(rof).map(|rof: Arc<Rof>| {
   let mut buf = Vec::new();
@@ -62,12 +66,12 @@ let routes = warp::path::end().and(rof).map(|rof: Arc<Rof>| {
 
 ## Rocket
 
-Store `Arc<Rof>` as Rocket managed state (`rocket::State<Arc<Rof>>`), then `render` into a `Vec<u8>` and return `content::RawHtml`.
+Store `Arc<Rof>` as managed state (`rocket::State<Arc<Rof>>`), render into `Vec<u8>`, return `content::RawHtml`.
 
 ## Threads / Tokio tasks
 
-See [`examples/concurrent.rs`](../../examples/concurrent.rs). `Arc<Rof>` is `Send + Sync`. Spawn threads or tasks that each create a fresh `rof_ctx!(...)` and write to a local buffer.
+See [`examples/concurrent.rs`](../../examples/concurrent.rs). `Arc<Rof>` is `Send + Sync`. Each thread or task builds its own `rof_ctx!(...)` and writes a local buffer.
 
 ## Tests
 
-`tests/web.rs` uses Axum `oneshot` and Actix `init_service` so the same templates are exercised without binding a port.
+`tests/web.rs` drives Axum `oneshot` and Actix `init_service` on the same templates without binding a port.

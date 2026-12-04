@@ -1,8 +1,6 @@
-# 自定义函数与并发
+# 自定义函数
 
-编译后的模板和函数表是冻结的 `Send + Sync`。用 `&mut self` 注册（`register_*`、`add_template`），再共享 `Arc<Rof>`。每个请求/线程持有自己的 `RofContext`。
-
-自定义函数属于单个引擎实例（及其 clone），查找顺序优先于同名内置函数。
+给**某一个** `Rof` 实例加全局函数或原型方法。查找顺序：自定义 → 内置（同名覆盖）。编译后的函数表随模板一起冻结；配完再 `Arc<Rof>`。带输出的片段见 [用例 §14](examples.md#14-自定义函数与方法)。
 
 ## 闭包
 
@@ -24,9 +22,18 @@ rof.register_method(FuncType::StringProto, "reverse", |this, _, _| {
 
 `FuncType`：`Global`、`StringProto`、`ArrayProto`、`ObjectProto`、`DateProto`。
 
+全局：`{%concat_all(1, "x")%}`。方法：`{%"rof".reverse()%}`。
+
+闭包签名：
+
+- 全局：`Fn(&[RofValue], &mut RofContext) -> Result<RofValue, _>`
+- 方法：`Fn(&RofValue, &[RofValue], &mut RofContext) -> Result<RofValue, _>`（第一个是 `this`）
+
+需要 `Send + Sync + 'static`（会进冻结表）。
+
 ## 过程宏
 
-由 `Rof::new()` / `discover()` 收集：
+`Rof::new()` / `discover()` 收集当前二进制里登记的函数：
 
 ```rust
 #[rof::function]
@@ -53,6 +60,6 @@ fn sum(this: Vec<i64>) -> i64 {
 struct Point { x: i64, y: i64 }
 ```
 
-`FromRofArg` / `IntoRofRet` 在模板值与 Rust 类型之间转换（`String`、`i64`、`f64`、`bool`、`Option<T>`、`Vec<T>`、`BTreeMap<String, T>` 等）。
+`FromRofArg` / `IntoRofRet` 已实现：`RofValue`、`String`、`&str` 风格、`bool`、`i64` / `f64` / `usize`、`Option<T>`、`Vec<T>`、`BTreeMap<String, T>`、`()`、`Result`。第一个方法参数是 `this`；`&RofContext` / `&mut RofContext` 可插在参数列表里；`&[RofValue]` 吃剩余参数。
 
-clone 引擎后再注册函数是写时复制：原来的快照不变。
+clone 引擎后再 `register_*` 是写时复制：旧 `Arc<Rof>` 不变。

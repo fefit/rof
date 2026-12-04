@@ -3,7 +3,10 @@
 //! Configure a [`Rof`] with `&mut self`, then share `Arc<Rof>` across threads.
 //! Each render owns its [`RofContext`] / [`RofValue`] tree (`!Send`).
 //!
-//! Guides: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
+//! Docs: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
+//! ([goals](https://github.com/fefit/rof/blob/main/docs/en/goals.md),
+//! [features](https://github.com/fefit/rof/blob/main/docs/en/features.md),
+//! [examples](https://github.com/fefit/rof/blob/main/docs/en/examples.md))
 //! · [中文](https://github.com/fefit/rof/blob/main/docs/zh/README.md)
 //!
 //! ```no_run

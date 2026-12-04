@@ -1,107 +1,114 @@
-# Feature tour
+# Feature checklist
 
-A short map of what ROF can do. Full rules: [syntax](syntax.md), [functions](functions.md), [data](data.md).
+What the crate **already supports**. Language details → [Syntax](syntax.md). Every method → [Functions](functions.md). Snippets with output → [Examples](examples.md).
 
-## 1. JavaScript-shaped expressions
+## Engine and rendering
 
-```
-Hello {%$.user.name%}
-{%n = 0x2a%}{%n++%}{%++n%}
-{%$.gone?.email ?? "n/a"%}
-{%flag ? "yes" : "no"%}
-{%[1,2,3] |> ((xs) => xs.map(x => x * 2).join("-"))(%)%}
-```
+| Capability | Entry |
+|---|---|
+| Named string templates | `add_template` / `add_template_with` → `render` |
+| File templates (compile on first use) | `RofOptions.template_dir` + `render("home.rof", …)` |
+| Compile a file now | `add_file_template` / `add_file_template_with` |
+| One-shot source | `render_code` / `render_code_with` |
+| Reuse an existing `RofValue` (skip serde) | `render_value` / `render_code_value` |
+| Custom delimiters | `left_delimiter` / `right_delimiter` |
+| Per-template escape | `TemplateOptions` / `set_template_options` |
+| Precompile a directory | `preload()` or `RofOptions.preload` |
+| Drop file cache | `clear_file_cache()` |
+| File watch (`dev` feature, on by default) | `watch(&WatchOptions::builder()…)` |
+| Proc-macro discovery | `Rof::new` collects them; or `discover()` |
 
-Root data is `$`. Optional chaining (`?.`), nullish coalescing (`??`), strict equality (`===` / `!==`), bitwise ops, `**`, template strings, and object/array literals work like JS (no statement blocks).
+## Data
 
-`%}` closes a tag, so remainder uses a space or grouping: `{% n % 3 %}` not `{%n%3%}`.
+| Capability | Notes |
+|---|---|
+| `rof_ctx!(…)` | literals, arrays, objects, `Serialize` identifiers |
+| `RofContext::from_ser` | any `Serialize` |
+| `RofContext::from_str` | same expressions as templates; optional outer ctx |
+| `$` | root object; missing fields are `undefined` |
+| Assigned names | `{%name = …%}` inside the template, separate from `$` |
+| `Clone` context | root `$` is a cheap `Rc` bump |
+| Types | `undefined` `null` bool int float string array object date regexp range function |
 
-## 2. Control flow
+## Syntax
 
-```
-{%if($.n > 10)%}large{%elseif($.n > 0)%}small{%else%}empty{%/if%}
-{%for(item in $.items)%}{%item%}{%/for%}
-{%for((value, key, index) in $.map)%}{%index%}:{%key%}={%value%}{%/for%}
-{%for(n in range(1, 5))%}{%if(n === 3)%}{%break%}{%/if%}{%n%}{%/for%}
-```
+| Capability | Example |
+|---|---|
+| Output | `{%$.title%}` |
+| Comments | `{%* … *%}` |
+| raw (unparsed) | `{%raw%}{% 1+2 %}{%/raw%}` |
+| Assignment / property write | `{%n = 1%}` `{%obj.x = 2%}` `{%arr[0] = 3%}` |
+| Increment / decrement | `{%n++%}` `{%++n%}` `{%n--%}` `{%--n%}` |
+| if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` |
+| for-in, 1–3 bindings | `item` / `(value, key)` / `(value, key, index)` |
+| break / continue | inside the loop |
+| Iterate arrays, objects, strings, ranges | objects follow `BTreeMap` key order |
+| include statement | `{%include("card", { title })%}` |
+| Captured include | `{%html = include("card")%}` |
+| Dynamic include name | `{%include(name)%}` |
+| Pass `$` to share parent data | `{%include("header", $)%}` |
+| Circular include errors | cycle detection |
 
-Object `for-in` follows `BTreeMap` key order.
+## Expressions (JS-like)
 
-## 3. Include and capture
+| Capability | Tokens |
+|---|---|
+| Numbers | `1_000` `0x2a` `0b11` `0o7` `1.25e2` `Infinity` |
+| Strings | `"…"` `'…'` `` `hi ${x}` `` `\n` `\t` `\x63` `\u0041` `\u{1F600}` |
+| Array / object literals | `[1, x]` `{ a: 1, [k]: v, x }` (shorthand) |
+| Member / computed | `obj.a` `arr[0]` `obj['a']` |
+| Optional chaining | `$.user?.email` |
+| Call | `fn(1, 2)` `str.trim()` |
+| Arithmetic | `+ - * / % **` (unary `+` `-`) |
+| Bitwise | `<< >> >>> & \| ^ ~` |
+| Compare | `< <= > >= == != === !==` |
+| Logic | `! && \|\|` |
+| Nullish coalescing | `??` (skips only `null` / `undefined`) |
+| Ternary | `cond ? a : b` |
+| Arrow functions | `x => x + 1` `(a, b) => a + b` |
+| Pipeline | `[1,2] \|> ((xs) => xs.join("-"))(%)` |
+| Comma sequence | `(a = 1, a + 2)` |
 
-```
-{%include("header", $)%}
-{%card = include("card", { title: $.name })%}
-{%include(dynName)%}
-```
+`%}` closes a tag. Remainder must be `{% n % 3 %}`, never `{%n%3%}`.
 
-The child gets its own `$` unless you pass `$`. Captured include output is a string (safe if the child used HTML escape). Circular includes error.
+## String methods
 
-## 4. Auto-escape
+Property `length`, plus `includes` `startsWith` `endsWith` `trim` `trimStart` `trimEnd` `indexOf` `codePointAt` `split` `slice` `padStart` `padEnd` `repeat` `replace` `replaceAll` `match`.
 
-Default is off. For HTML templates:
+Length is Unicode scalars. `split` / `replace` / `replaceAll` / `match` accept regex; regex replace may take a function as the replacement.
 
-```rust
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
-```
+## Array methods
 
-Static text is never escaped. `{%safe($.html)%}` marks a value trusted. Per-template override: `add_template_with(..., TemplateOptions::new().auto_escape(AutoEscape::None))`.
+`length`, `slice` `concat` `join` `includes` `indexOf` `lastIndexOf` `map` `filter` `reduce` `some` `every` `find` `findLast` `findIndex` `findLastIndex` `toReversed` `chunk`.
 
-## 5. Methods and builtins
+Callbacks receive `(item, index, array)`. `find` returns `undefined` when missing; `*Index` returns `-1`.
 
-```
-{%"  Ada  ".trim().toUpperCase && "Ada"%}
-{%"ab".padStart(5, ".")%}
-{%[1,2,3].filter(x => x > 1).map(x => x * 10).join(",")%}
-{%date("2024-01-01T00:00:00Z").format("%Y-%m")%}
-{%re("a+").test("aaa")%}
-{%json_stringify({ a: 1, b: [true, null] })%}
-{%typeof($.items)%}
-```
+## Object / date / regex / range
 
-See [functions](functions.md) for the full table. String length is Unicode scalars, not UTF-16.
+| Type | Capabilities |
+|---|---|
+| object | `hasOwnProperty(key)`; `object_keys` / `object_values` / `object_parse` |
+| date | `date()` now; timestamp + `"local"` / `"utc"` / `"+0800"`; RFC2822 / RFC3339 strings; `.format(chrono)` `.now()` |
+| regexp | `re(pattern).test(str)`; string `.match` / `.split` / `.replace` |
+| range | `range(start, end[, step])` is `for-in`-able; `.toArray()` |
 
-## 6. Custom functions
+## Globals
 
-Closures on one engine, or `#[rof::function]` / `#[rof::method]` discovered at `Rof::new()`:
+`typeof` `re` `date` `range` `object_keys` `object_values` `object_parse` `json_stringify` `default` `safe` `include`.
 
-```rust
-rof.register_fn("upper", |args, _| {
-  Ok(RofValue::from(args.first().map(|v| v.to_string()).unwrap_or_default().to_uppercase()))
-});
-rof.register_method(FuncType::StringProto, "shout", |this, _, _| {
-  Ok(RofValue::from(format!("{}!", this.as_str().unwrap_or_default())))
-});
-```
+`typeof` results: `string` `number` `boolean` `array` `object` `date` `regexp` `range` `function` `null` `undefined`.
 
-Details: [custom](custom.md).
+## Escaping
 
-## 7. Threads and web servers
+- Static text is never escaped.
+- `{% expr %}` follows that template’s `AutoEscape` (default `None`).
+- `AutoEscape::Html` escapes `< > & " '`.
+- `{%safe(x)%}` skips escaping. A captured HTML include is marked safe so the parent does not escape twice.
 
-Configure with `&mut self`, then share `Arc<Rof>` (`Send + Sync`). Each request owns a `RofContext` (`!Send`).
+## Extension and concurrency
 
-```bash
-cargo run --example axum
-cargo run --example actix
-cargo run --example concurrent
-```
-
-[Integrations](integrations.md) covers Axum, Actix-web, Warp/Hyper, Rocket, and Tokio tasks.
-
-## 8. Files, cache, watch
-
-```rust
-let mut rof = Rof::new(RofOptions {
-  template_dir: PathBuf::from("views"),
-  preload: false,
-  ..Default::default()
-});
-rof.render("home.rof", ctx, &mut buf)?;
-rof.preload()?;
-rof.watch(&WatchOptions::builder().add_exclude("*.tmp").build())?;
-```
-
-`dev` (default) enables `notify` watching. File templates compile on first use unless `preload` is true.
+- Per-engine `register_fn` / `register_method` (same name shadows builtins).
+- `#[rof::function]` / `#[rof::method(string\|array\|object\|date)]` / `#[derive(RofType)]`.
+- `FuncType`: `Global` `StringProto` `ArrayProto` `ObjectProto` `DateProto`.
+- Cloning then registering is copy-on-write.
+- `Arc<Rof>` is shareable; see [Web and concurrency](integrations.md).

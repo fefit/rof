@@ -1,107 +1,114 @@
-# 特性一览
+# 特性清单
 
-ROF 能做什么的短地图。细则见 [语法](syntax.md)、[函数](functions.md)、[数据](data.md)。
+对照表：库**已经支持**的能力。写法细则 → [语法](syntax.md)；每个方法 → [函数](functions.md)；带输出的片段 → [用例](examples.md)。
 
-## 1. 类 JavaScript 表达式
+## 引擎与渲染
 
-```
-Hello {%$.user.name%}
-{%n = 0x2a%}{%n++%}{%++n%}
-{%$.gone?.email ?? "n/a"%}
-{%flag ? "yes" : "no"%}
-{%[1,2,3] |> ((xs) => xs.map(x => x * 2).join("-"))(%)%}
-```
+| 能力 | 入口 |
+|---|---|
+| 命名字符串模板 | `add_template` / `add_template_with` → `render` |
+| 文件模板（首次渲染编译） | `RofOptions.template_dir` + `render("home.rof", …)` |
+| 立即编译文件 | `add_file_template` / `add_file_template_with` |
+| 一次性代码 | `render_code` / `render_code_with` |
+| 复用已有 `RofValue`（跳过 serde） | `render_value` / `render_code_value` |
+| 自定义定界符 | `left_delimiter` / `right_delimiter` |
+| 单模板转义覆盖 | `TemplateOptions` / `set_template_options` |
+| 预编译目录 | `preload()` 或 `RofOptions.preload` |
+| 清文件缓存 | `clear_file_cache()` |
+| 文件监听（`dev` 特性，默认开） | `watch(&WatchOptions::builder()…)` |
+| 过程宏函数发现 | `Rof::new` 自动收集；也可 `discover()` |
 
-根数据是 `$`。可选链 `?.`、空值合并 `??`、严格相等 `===` / `!==`、位运算、`**`、模板字符串、对象/数组字面量都按 JS 习惯（不支持语句块）。
+## 数据
 
-`%}` 会结束标签，取余请加空格或括号：`{% n % 3 %}`，不要写 `{%n%3%}`。
+| 能力 | 说明 |
+|---|---|
+| `rof_ctx!(…)` | 字面量、数组、对象、标识符（`Serialize`） |
+| `RofContext::from_ser` | 任意 `Serialize` |
+| `RofContext::from_str` | 模板同款表达式；可带外层 ctx |
+| `$` | 根对象；缺字段是 `undefined` |
+| 赋值变量 | 模板内 `{%name = …%}`，与 `$` 分开 |
+| `Clone` 上下文 | 根 `$` 是廉价 `Rc` 计数 |
+| 类型 | `undefined` `null` bool int float string array object date regexp range function |
 
-## 2. 控制流
+## 语法
 
-```
-{%if($.n > 10)%}large{%elseif($.n > 0)%}small{%else%}empty{%/if%}
-{%for(item in $.items)%}{%item%}{%/for%}
-{%for((value, key, index) in $.map)%}{%index%}:{%key%}={%value%}{%/for%}
-{%for(n in range(1, 5))%}{%if(n === 3)%}{%break%}{%/if%}{%n%}{%/for%}
-```
+| 能力 | 例子 |
+|---|---|
+| 输出 | `{%$.title%}` |
+| 注释 | `{%* … *%}` |
+| raw（不解析） | `{%raw%}{% 1+2 %}{%/raw%}` |
+| 赋值 / 属性写 | `{%n = 1%}` `{%obj.x = 2%}` `{%arr[0] = 3%}` |
+| 自增自减 | `{%n++%}` `{%++n%}` `{%n--%}` `{%--n%}` |
+| if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` |
+| for-in 1～3 绑定 | `item` / `(value, key)` / `(value, key, index)` |
+| break / continue | 循环体内 |
+| 遍历数组、对象、字符串、range | 对象按 `BTreeMap` 键序 |
+| include 语句 | `{%include("card", { title })%}` |
+| include 捕获 | `{%html = include("card")%}` |
+| 动态 include 名 | `{%include(name)%}` |
+| 传 `$` 共享父数据 | `{%include("header", $)%}` |
+| 循环 include 报错 | 检测环 |
 
-对象 `for-in` 按 `BTreeMap` 键序。
+## 表达式（类 JS）
 
-## 3. include 与捕获
+| 能力 | 记号 |
+|---|---|
+| 数字 | `1_000` `0x2a` `0b11` `0o7` `1.25e2` `Infinity` |
+| 字符串 | `"…"` `'…'` `` `hi ${x}` `` `\n` `\t` `\x63` `\u0041` `\u{1F600}` |
+| 数组 / 对象字面量 | `[1, x]` `{ a: 1, [k]: v, x }`（简写属性） |
+| 成员 / 计算成员 | `obj.a` `arr[0]` `obj['a']` |
+| 可选链 | `$.user?.email` |
+| 调用 | `fn(1, 2)` `str.trim()` |
+| 算术 | `+ - * / % **`（一元 `+` `-`） |
+| 位运算 | `<< >> >>> & \| ^ ~` |
+| 比较 | `< <= > >= == != === !==` |
+| 逻辑 | `! && \|\|` |
+| 空值合并 | `??`（只跳过 `null` / `undefined`） |
+| 三元 | `cond ? a : b` |
+| 箭头函数 | `x => x + 1` `(a, b) => a + b` |
+| 管道 | `[1,2] \|> ((xs) => xs.join("-"))(%)` |
+| 逗号序列 | `(a = 1, a + 2)` |
 
-```
-{%include("header", $)%}
-{%card = include("card", { title: $.name })%}
-{%include(dynName)%}
-```
+`%}` 会结束标签，取余必须写成 `{% n % 3 %}`，不能 `{%n%3%}`。
 
-子模板有自己的 `$`，除非传入 `$`。捕获 include 得到字符串（子模板若开了 HTML 转义则标为 safe）。循环 include 会报错。
+## 字符串方法
 
-## 4. 自动转义
+`length`（属性）、`includes` `startsWith` `endsWith` `trim` `trimStart` `trimEnd` `indexOf` `codePointAt` `split` `slice` `padStart` `padEnd` `repeat` `replace` `replaceAll` `match`。
 
-默认关闭。HTML 模板：
+长度按 Unicode 标量。`split` / `replace` / `replaceAll` / `match` 可吃正则；正则替换的第二参数可以是函数。
 
-```rust
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
-```
+## 数组方法
 
-静态文本永不转义。`{%safe($.html)%}` 标记可信 HTML。单模板覆盖：`add_template_with(..., TemplateOptions::new().auto_escape(AutoEscape::None))`。
+`length`、`slice` `concat` `join` `includes` `indexOf` `lastIndexOf` `map` `filter` `reduce` `some` `every` `find` `findLast` `findIndex` `findLastIndex` `toReversed` `chunk`。
 
-## 5. 方法与内置函数
+回调参数是 `(item, index, array)`。`find` 找不到返回 `undefined`，`*Index` 找不到返回 `-1`。
 
-```
-{%"  Ada  ".trim()%}
-{%"ab".padStart(5, ".")%}
-{%[1,2,3].filter(x => x > 1).map(x => x * 10).join(",")%}
-{%date("2024-01-01T00:00:00Z").format("%Y-%m")%}
-{%re("a+").test("aaa")%}
-{%json_stringify({ a: 1, b: [true, null] })%}
-{%typeof($.items)%}
-```
+## 对象 / 日期 / 正则 / range
 
-完整表见 [functions](functions.md)。字符串 `length` 按 Unicode 标量，不是 UTF-16。
+| 类型 | 能力 |
+|---|---|
+| object | `hasOwnProperty(key)`；`object_keys` / `object_values` / `object_parse` |
+| date | `date()` 现在；时间戳 + `"local"`/`"utc"`/`"+0800"`；RFC2822 / RFC3339 字符串；`.format(chrono)` `.now()` |
+| regexp | `re(pattern).test(str)`；字符串 `.match` / `.split` / `.replace` |
+| range | `range(start, end[, step])` 可 `for-in`，`.toArray()` |
 
-## 6. 自定义函数
+## 全局函数
 
-闭包挂在单个引擎上，或用 `#[rof::function]` / `#[rof::method]`，在 `Rof::new()` 时发现：
+`typeof` `re` `date` `range` `object_keys` `object_values` `object_parse` `json_stringify` `default` `safe` `include`。
 
-```rust
-rof.register_fn("upper", |args, _| {
-  Ok(RofValue::from(args.first().map(|v| v.to_string()).unwrap_or_default().to_uppercase()))
-});
-rof.register_method(FuncType::StringProto, "shout", |this, _, _| {
-  Ok(RofValue::from(format!("{}!", this.as_str().unwrap_or_default())))
-});
-```
+`typeof` 结果：`string` `number` `boolean` `array` `object` `date` `regexp` `range` `function` `null` `undefined`。
 
-细节见 [custom](custom.md)。
+## 转义
 
-## 7. 线程与 Web
+- 静态文本永不转义。
+- `{% expr %}` 跟随该模板的 `AutoEscape`（默认 `None`）。
+- `AutoEscape::Html` 转 `< > & " '`。
+- `{%safe(x)%}` 跳过转义。捕获的 HTML include 会标成 safe，避免二次转义。
 
-`&mut self` 配置完成后共享 `Arc<Rof>`（`Send + Sync`）。每次请求自己的 `RofContext`（`!Send`）。
+## 扩展与并发
 
-```bash
-cargo run --example axum
-cargo run --example actix
-cargo run --example concurrent
-```
-
-[Integrations](integrations.md) 覆盖 Axum、Actix-web、Warp/Hyper、Rocket、Tokio 任务。
-
-## 8. 文件、缓存、watch
-
-```rust
-let mut rof = Rof::new(RofOptions {
-  template_dir: PathBuf::from("views"),
-  preload: false,
-  ..Default::default()
-});
-rof.render("home.rof", ctx, &mut buf)?;
-rof.preload()?;
-rof.watch(&WatchOptions::builder().add_exclude("*.tmp").build())?;
-```
-
-默认 `dev` 特性打开 `notify` 监听。文件模板首次渲染时编译，除非 `preload: true`。
+- 每引擎 `register_fn` / `register_method`（同名覆盖内置）。
+- `#[rof::function]` / `#[rof::method(string\|array\|object\|date)]` / `#[derive(RofType)]`。
+- `FuncType`：`Global` `StringProto` `ArrayProto` `ObjectProto` `DateProto`。
+- clone 后再注册是写时复制。
+- `Arc<Rof>` 可跨线程；见 [Web 与并发](integrations.md)。

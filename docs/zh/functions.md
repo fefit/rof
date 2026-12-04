@@ -1,57 +1,96 @@
 # 内置函数
 
-字符串长度按 Unicode 标量（`.chars().count()`）计算，与 JavaScript 的 UTF-16 不同。
+字符串长度按 Unicode 标量（`.chars().count()`），不是 JavaScript 的 UTF-16。带完整输出的场景见 [用例](examples.md)。
 
 ## string
 
-| 成员 | 结果 |
-|---|---|
-| `length` | number |
-| `includes(substr)` | boolean |
-| `startsWith(str)` / `endsWith(str)` | boolean |
-| `trim()` / `trimStart()` / `trimEnd()` | string |
-| `indexOf(substr)` | number（找不到为 `-1`） |
-| `codePointAt(i)` | number 或 `undefined` |
-| `split(sep\|regex)` | array |
-| `slice(start, end?)` | string |
-| `padStart(n, fill?)` / `padEnd(n, fill?)` | string |
-| `repeat(n)` | string |
-| `replace(str\|regex, rep)` / `replaceAll(...)` | string |
-| `match(regex)` | array 或 `null` |
+| 成员 | 结果 | 例子 |
+|---|---|---|
+| `length` | number | `"你好".length` → `2` |
+| `includes(substr)` | boolean | `"abc".includes("b")` |
+| `startsWith(str)` | boolean | `"abc".startsWith("ab")` |
+| `endsWith(str)` | boolean | `"abc".endsWith("bc")` |
+| `trim()` / `trimStart()` / `trimEnd()` | string | `" a ".trim()` → `"a"` |
+| `indexOf(substr)` | number | 找不到为 `-1`；按字符下标 |
+| `codePointAt(i)` | number / `undefined` | `"A".codePointAt(0)` → `65` |
+| `split(sep\|regex)` | array | `"a\|b".split("\|")` |
+| `slice(start, end?)` | string | 负下标从末尾算 |
+| `padStart(n, fill?)` / `padEnd(n, fill?)` | string | fill 默认空格 |
+| `repeat(n)` | string | `"ab".repeat(2)` → `"abab"` |
+| `replace(from, to)` | string | 字符串只换第一处；正则可换函数 |
+| `replaceAll(from, to)` | string | 全部替换 |
+| `match(regex)` | array / `null` | 捕获组在 `[1]`… |
 
-用正则替换时，`rep` 可以是函数。
+正则替换回调参数接近 JS：` (match, …groups, offset, origin) => string `。
 
 ## array
 
-`length`、`slice`、`concat`、`join`、`includes`、`indexOf`、`lastIndexOf`、`map`、`filter`、`reduce`、`some`、`every`、`find`、`findLast`、`findIndex`、`findLastIndex`、`toReversed`、`chunk`。
+回调一律 `(item, index, array)`。
 
-回调参数为 `(item, index, array)`。`join()` 默认 `","`；非字符串分隔符会先转成字符串。空数组 join 得到 `""`。
+| 成员 | 结果 | 例子 |
+|---|---|---|
+| `length` | number | `[1,2].length` → `2` |
+| `slice(start, end?)` | array | 不改原数组；无参返回自身 |
+| `concat(…)` | array | 参数若是数组则展开 |
+| `join(sep?)` | string | 默认 `","`；空数组 → `""` |
+| `includes(item)` | boolean | 严格相等 |
+| `indexOf` / `lastIndexOf` | number | 找不到 `-1` |
+| `map(fn)` | array | `[1,2].map(x => x*2)` |
+| `filter(fn)` | array | 保留真值 |
+| `reduce(fn, init?)` | 任意 | 无 `init` 时初值为 `undefined` |
+| `some(fn)` / `every(fn)` | boolean | 空数组 `some`→false，`every`→true |
+| `find` / `findLast` | 元素 / `undefined` | |
+| `findIndex` / `findLastIndex` | number | 找不到 `-1` |
+| `toReversed()` | array | 不改原数组 |
+| `chunk(n)` | array&lt;array&gt; | `[1,2,3,4].chunk(2)` → `[[1,2],[3,4]]` |
 
 ## object
 
-`hasOwnProperty(key)`
+| 成员 | 结果 |
+|---|---|
+| `hasOwnProperty(key)` | 自有键（字符串 / 数字 / 布尔会先转成字符串） |
+
+遍历对象请用 `for-in` 或 `object_keys` / `object_values`（键序 = `BTreeMap`）。
 
 ## date
 
-`format(fmt)`（chrono 格式）、`now()`（unix 毫秒）。
+| 成员 | 结果 |
+|---|---|
+| `format(fmt)` | chrono `strftime` 文本，如 `"%Y-%m-%d %H:%M:%S"` |
+| `now()` | unix 毫秒 |
 
-## regex / range
+构造见下面的全局 `date`。
 
-`re(pattern).test(str)`，`range(start, end[, step]).toArray()`。
+## regexp / range
+
+| 成员 | 结果 |
+|---|---|
+| `re(pattern).test(str)` | boolean |
+| `range(a, b[, step]).toArray()` | 数组；`for-in` 可直接走 range |
+
+`range` 不含终点。`step` 可为负：`range(4, 1, -1)` → 4,3,2。
 
 ## 全局函数
 
 | 函数 | 说明 |
 |---|---|
-| `typeof(x)` | `string` / `number` / `boolean` / `array` / `object` / `date` / `regexp` / `range` / `function` / `null` / `undefined` |
-| `re(pattern)` | 正则 |
-| `date([ts\|string][, "local"\|"utc"\|"+0800"])` | 日期 |
-| `object_parse(str)` | 解析类 JS 对象/数组字面量 |
-| `json_stringify(value)` | JSON 文本 |
+| `typeof(x)` | 见 [数据](data.md) 类型表；无参 → `"undefined"` |
+| `re(pattern)` | 构造正则（`regex` crate 语法） |
+| `date()` | 本地现在 |
+| `date(ms)` | 本地时区的时间戳（毫秒） |
+| `date(ms, "utc")` | UTC |
+| `date(ms, "+0800")` | 固定偏移 |
+| `date(ms, "local")` | 与单参相同 |
+| `date(rfc2822\|rfc3339)` | 解析字符串 |
+| `date(str, chronoFmt)` | 按格式解析 |
+| `object_parse(str[, fallback])` | 解析类 JS 字面量；失败则 fallback 或报错 |
+| `json_stringify(value)` | JSON 文本；对象 `undefined` 键丢弃，数组槽位变 `null` |
 | `object_keys(obj)` / `object_values(obj)` | 数组 |
 | `range(start, end[, step])` | 可迭代 |
-| `default(a, b, ...)` | 第一个非空参数 |
-| `safe(value)` | 跳过 HTML 自动转义 |
-| `include(name[, data])` | 也可用作语句；赋值会捕获输出 |
+| `default(a, b, …)` | 第一个非 `null`/`undefined` 的参数 |
+| `safe(value)` | 输出时跳过 HTML 转义 |
+| `include(name[, data])` | 语句或表达式；赋值即捕获 |
 
-运算符：`+ - * / % **`、`<< >> >>>`、`& | ^ ~`、`&& \|\| ??`、`== != === !==`、`< <= > >=`、一元 `+ - !`、可选链 `?.`、管道 `\|>`。
+## 控制结构（也是内置名）
+
+`if` / `elseif` / `else` / `for` 是标签，不是随便调用的函数。`include` 既可以是标签也可以是表达式。

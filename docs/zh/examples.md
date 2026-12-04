@@ -1,80 +1,306 @@
-# 示例
+# 详细用例
 
-仓库内可直接运行：
+按**能力**拆开的对照例子：左边是模板（或 Rust），右边是输出。语法规则见 [语法](syntax.md)，方法签名见 [函数](functions.md)。
+
+仓库里可直接跑的程序：
 
 ```bash
-cargo run --example basic       # 命名模板、HTML 转义、include、自定义函数
-cargo run --example axum        # http://127.0.0.1:3000
+cargo run --example basic        # 命名模板、HTML 转义、include、自定义函数
+cargo run --example axum         # http://127.0.0.1:3000
 cargo run --example actix
-cargo run --example concurrent  # 多线程共享 Arc<Rof>
+cargo run --example concurrent   # Arc<Rof> 跨线程
 ```
 
-## 命名模板 + serde 数据
+下面片段等价于：
 
 ```rust
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
-use serde::Serialize;
+let rof = Rof::new(Default::default());
+let mut buf = Vec::new();
+rof.render_code(TEMPLATE, rof_ctx!(DATA), &mut buf)?;
+```
 
-#[derive(Serialize)]
-struct Page<'a> {
-  title: &'a str,
-  items: Vec<&'a str>,
-}
+---
 
+## 1. 三种渲染入口
+
+```rust
+let mut rof = Rof::new(Default::default());
+rof.add_template("hello", "Hi {%$.name%}")?;
+rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
+rof.render_code("Hi {%$.name%}", rof_ctx!({ name: "Ada" }), &mut buf)?;
+// 文件：RofOptions { template_dir: "views".into(), .. }
+// rof.render("hello.rof", ctx, &mut buf)?;
+```
+
+输出：`Hi Ada`
+
+复用已序列化的树：
+
+```rust
+let ctx = rof_ctx!({ name: "Ada" });
+let data = ctx.data().clone();
+rof.render_value("hello", data, &mut buf)?;
+```
+
+---
+
+## 2. 字面量与 `$`
+
+数据：`rof_ctx!({ title: "ROF", n: 2 })`
+
+```
+{%true%} {%false%} {%null%} {%undefined%}
+{%0x2a%} {%0b111%} {%0o10%} {%1_000%}
+{%"A\nB"%} {%`n=${$.n}`%}
+{%[$.n, 3]%}
+{%json_stringify({ a: 1, title: $.title, k: 9 })%}
+```
+
+输出（空白按模板保留）：
+
+```
+true false null undefined
+42 7 8 1000
+A
+B n=2
+2,3
+{"a":1, "k":9, "title":"ROF"}
+```
+
+直接输出对象会得到 `[object Object]`（和 JS 一样）；需要结构时用 `json_stringify`。
+
+---
+
+## 3. 算术、比较、逻辑、位运算
+
+```
+{%1 + 2 * 3%} | {%2 ** 3%} | {% 10 % 3 %} | {%8 >> 1%} | {%~0%}
+{%1 === "1"%} | {%1 == "1"%} | {%0 ?? 5%} | {%null ?? 5%}
+{%"" || "x"%} | {%0 || 5%} | {%default(null, undefined, 7)%}
+```
+
+输出：
+
+```
+7 | 8 | 1 | 4 | -1
+false | true | 0 | 5
+x | 5 | 7
+```
+
+`??` 只跳过 `null` / `undefined`；`||` 跳过所有假值。`default()` 与 `??` 同类，可多个候选。
+
+---
+
+## 4. 赋值、自增、可选链
+
+```
+{%n = 1%}{%n++%}|{%n%}|{%++n%}|{%n%}
+{%obj = {x: 1}%}{%obj.x++%}|{%obj.x%}
+{%$.gone?.email ?? "n/a"%}|{%$.user?.name ?? "-"%}
+```
+
+数据：`rof_ctx!({ user: { name: "Ada" } })`
+
+输出：`1|2|3|3|1|2|n/a|Ada`
+
+未声明的标识符（如单独写 `gone`）会运行时报错；可选链请走 `$.gone?.…`。
+
+三元：`{%$.n > 10 ? "large" : "small"%}`
+
+---
+
+## 5. if / elseif / else
+
+数据：`{ n: 100 }`
+
+```
+{%if($.n > 10)%}large{%elseif($.n > 0)%}small{%else%}empty{%/if%}
+```
+
+输出：`large`
+
+条件可以是路径：`{%if($.user)%}…{%/if%}`。空对象 / 空数组为真，`0` / `""` / `null` / `undefined` 为假。
+
+---
+
+## 6. for-in：数组、对象、字符串、range
+
+```
+{%for(item in [1, 8, 3])%}{%if(item === 8)%}{%continue%}{%/if%}{%item%},{%/for%}
+{%for((v, k, i) in {b: 2, a: 1})%}{%i%}:{%k%}={%v%} {%/for%}
+{%for((ch, idx) in "ab")%}{%idx%}{%ch%}{%/for%}
+{%for(n in range(1, 5, 2))%}{%n%}{%/for%}
+```
+
+输出：
+
+```
+1,3,
+0:a=1 1:b=2
+0a1b
+13
+```
+
+对象键序稳定（`a` 在 `b` 前）。`range(1,5)` 不含 5。`{%break%}` 立刻离开循环。
+
+---
+
+## 7. include：隔离、传 `$`、捕获、动态名
+
+```rust
+let mut rof = Rof::new(Default::default());
+rof.add_template("card", "<b>{%$.title%}</b>")?;
+rof.add_template("header", "H:{%$.title%}")?;
+rof.add_template(
+  "page",
+  r#"{%include("header", $)%}|{%c = include("card", { title: "X" })%}{%c%}|{%include($.which)%}"#,
+)?;
+rof.render("page", rof_ctx!({ title: "T", which: "card" }), &mut buf)?;
+```
+
+输出：`H:T|<b>X</b>|<b></b>`
+
+- `include("header", $)`：子模板看到父根（`title=T`）。
+- `include("card", { title: "X" })`：子模板只有传入对象。
+- 赋值捕获字符串，父模板再输出。
+- `{%include($.which)%}` 动态解析命名模板。
+
+循环 `include("a")` → `include("a")` 会报错。
+
+---
+
+## 8. 字符串方法
+
+```
+{%s = "a|b|c|d|e"%}
+{%s.length%}
+{%s.includes("b|c")%} {%s.startsWith("a")%} {%s.endsWith("e")%}
+{%s.indexOf("c")%} {%s.slice(2, -2)%}
+{%s.split("|").join(",")%}
+{%s.replace("|", "-")%} {%s.replaceAll("|", "-")%}
+{%s.replaceAll(re("\\|"), "/")%}
+{%"  z  ".trim()%} {%"ab".padStart(5, ".")%} {%"ab".repeat(2)%}
+{%"你好".length%} {%"A".codePointAt(0)%}
+{%"abc123".match(re("c(\\d+)"))[1]%}
+```
+
+输出要点：`length` 为 9；`slice(2, -2)` → `b|c|d`；`replace` 只换第一处 → `a-b|c|d|e`；`replaceAll` → `a-b-c-d-e`；`padStart` → `...ab`；`"你好".length` → `2`；捕获组 `123`。
+
+---
+
+## 9. 数组方法
+
+```
+{%a = [1, 2, 3, 5, 8, 13]%}
+{%a.length%} {%a.join("-")%} {%a.includes(8)%}
+{%a.concat([21]).join(",")%}
+{%a.chunk(2).map(xs => xs.join(",")).join("|")%}
+{%a.map((x, i) => x + i).join("|")%}
+{%a.filter(x => x % 2 === 0).join("|")%}
+{%a.reduce((s, x) => s + x, 0)%}
+{%a.find(x => x > 4)%} {%a.findIndex(x => x > 4)%}
+{%a.findLast(x => x > 4)%} {%a.every(x => x > 0)%} {%a.some(x => x > 10)%}
+{%a.toReversed().join(",")%} {%a.slice(1, 4).join("|")%}
+```
+
+输出要点：
+
+```
+6  1-2-3-5-8-13  true
+1,2,3,5,8,13,21
+1,2|3,5|8,13
+1|3|5|8|12|18
+2|8
+32
+5  3
+13  true  true
+13,8,5,3,2,1  2|3|5
+```
+
+`find` 失败 → `undefined`；`findIndex` 失败 → `-1`。
+
+---
+
+## 10. 对象与 JSON
+
+```
+{%o = object_parse("{a:1, b:2}")%}
+{%object_keys(o).join("|")%} {%object_values(o).join("|")%}
+{%o.hasOwnProperty("a")%} {%o.hasOwnProperty("z")%}
+{%json_stringify({ a: 1, b: undefined, c: null })%}
+{%json_stringify([1, undefined, "a\"b"])%}
+```
+
+输出：
+
+```
+a|b  1|2
+true false
+{"a":1, "c":null}
+[1, null, "a\"b"]
+```
+
+`object_parse(str, fallback)` 解析失败时返回 fallback。
+
+---
+
+## 11. 日期、正则、range
+
+```
+{%date(1725467509603, "utc").format("%Y-%m-%d %H:%M:%S")%}
+{%date("Thu, 05 Sep 2024 22:52:01 +0800").format("%Y-%m-%d %H:%M:%S")%}
+{%re("a+").test("aaa")%} {%re("a+").test("bbb")%}
+{%range(1, 4).toArray().join(",")%}
+{%range(4, 1, -1).toArray().join(",")%}
+```
+
+输出：
+
+```
+2024-09-04 16:31:49
+2024-09-05 22:52:01
+true false
+1,2,3
+4,3,2
+```
+
+`date()` 无参是本地现在。时区参数：`"local"` / `"utc"` / `"+0800"`。
+
+---
+
+## 12. typeof 与管道
+
+```
+{%typeof(1)%} {%typeof("a")%} {%typeof([1])%} {%typeof({a:1})%}
+{%typeof(date())%} {%typeof(re("x"))%} {%typeof(range(1,2))%}
+{%typeof(null)%} {%typeof(undefined)%} {%typeof(x => x)%}
+{%[1, 2, 3] |> ((xs) => xs.map(n => n * 2).join("-"))(%)%}
+```
+
+输出：`number string array object date regexp range null undefined function` 以及 `2-4-6`。
+
+---
+
+## 13. HTML 转义与 `safe`
+
+```rust
 let mut rof = Rof::new(RofOptions {
   auto_escape: AutoEscape::Html,
   ..Default::default()
 });
-rof.add_template(
-  "page",
-  "<h1>{%$.title%}</h1><ul>{%for(item in $.items)%}<li>{%item%}</li>{%/for%}</ul>",
-)?;
-let mut html = Vec::new();
-rof.render(
-  "page",
-  rof_ctx!(Page { title: "ROF", items: vec!["a", "b"] }),
-  &mut html,
-)?;
+rof.add_template("t", "{%$.x%}|{%safe($.x)%}")?;
+rof.render("t", rof_ctx!({ x: "<em>ok</em>" }), &mut buf)?;
 ```
 
-## 文件模板
+输出：`&lt;em&gt;ok&lt;/em&gt;|<em>ok</em>`
 
-```rust
-use rof::{rof_ctx, Rof, RofOptions};
-use std::path::PathBuf;
+静态 HTML 不会被转义。邮件 / CSV 用 `add_template_with(..., TemplateOptions::new().auto_escape(AutoEscape::None))`。
 
-let rof = Rof::new(RofOptions {
-  template_dir: PathBuf::from("views"),
-  ..Default::default()
-});
-let mut buf = Vec::new();
-rof.render("home.rof", rof_ctx!({ title: "Hi" }), &mut buf)?;
-```
+捕获 include：子模板若已按 HTML 转义渲染，捕获字符串带 safe 标记，父模板不会再转一次。
 
-根对象字段用 `$.title`。缺失字段为 `undefined`。
+---
 
-## include、捕获与 `safe`
-
-```
-{%include("header", $)%}
-{%card = include("card", { title: $.name })%}
-<div>{%card%}</div>
-<p>trusted: {%safe($.html)%}</p>
-```
-
-`h = include(...)` 会把子模板输出捕获成字符串。若子模板开启了 HTML 转义，捕获结果会标成 safe，父模板不会再转义一次。
-
-## 不是 Jinja 过滤器
-
-请写 `{%safe($.html)%}`、`{%$.items.join(',')%}`，不要写 `{% $.html | safe %}`。管道是 JS 风格：
-
-```
-{%[1, 2, 3] |> ((xs) => xs.join("-"))(%)%}
-```
-
-右侧的 `%` 代表管道传入的值。
-
-## 自定义函数（闭包）
+## 14. 自定义函数与方法
 
 ```rust
 use rof::{func::FuncType, value::RofValue, Rof};
@@ -86,22 +312,76 @@ rof.register_fn("upper", |args, _| {
   ))
 });
 rof.register_method(FuncType::StringProto, "shout", |this, _, _| {
-  Ok(RofValue::from(format!(
-    "{}!",
-    this.as_str().unwrap_or_default()
-  )))
+  Ok(RofValue::from(format!("{}!", this.as_str().unwrap_or_default())))
 });
 ```
 
-过程宏见 [custom.md](custom.md)。Web 接入见 [integrations.md](integrations.md)。
+```
+{%upper("ada")%} {%"ok".shout()%}
+```
 
-## 多线程共享
+输出：`ADA ok!`
+
+过程宏（`Rof::new` 时发现）：
 
 ```rust
-use rof::{rof_ctx, Rof};
-use std::sync::Arc;
-use std::thread;
+#[rof::function]
+fn concat_all(args: &[RofValue]) -> String {
+  args.iter().map(|v| v.to_string()).collect()
+}
 
+#[rof::method(array, name = "sum")]
+fn sum(this: Vec<i64>) -> i64 {
+  this.iter().sum()
+}
+```
+
+同名自定义函数优先于内置。细节：[自定义](custom.md)。
+
+---
+
+## 15. 自定义定界符、raw、注释
+
+```rust
+let rof = Rof::new(RofOptions {
+  left_delimiter: "{{".into(),
+  right_delimiter: "}}".into(),
+  ..Default::default()
+});
+rof.render_code("{{$.n}} {{/* skip */}} {{{{raw}}}}{{ 1 }}{{{{/raw}}}}", ctx, &mut buf)?;
+```
+
+默认定界符下：
+
+```
+{%* 整段丢掉 *%}{%raw%}{% 1+2 %}{%/raw%}
+```
+
+输出：`{% 1+2 %}`
+
+---
+
+## 16. 文件、preload、watch
+
+```rust
+let mut rof = Rof::new(RofOptions {
+  template_dir: PathBuf::from("views"),
+  preload: false,
+  ..Default::default()
+});
+rof.preload()?; // 可选：启动时编完
+rof.watch(&WatchOptions::builder().add_exclude("*.tmp").build())?;
+let rof = Arc::new(rof);
+rof.render("home.rof", rof_ctx!({ title: "Hi" }), &mut buf)?;
+```
+
+相对路径相对 `template_dir`。改文件后，下一次 `render` 重编译该路径。
+
+---
+
+## 17. 多线程 / Web
+
+```rust
 let mut rof = Rof::new(Default::default());
 rof.add_template("hello", "hi {%$.name%}")?;
 let rof = Arc::new(rof);
@@ -113,5 +393,28 @@ let handle = thread::spawn({
     buf
   }
 });
-handle.join().unwrap();
 ```
+
+Axum / Actix 把 `Arc<Rof>` 放进 State，**不要**放 `RofContext`。完整 handler：[集成](integrations.md)，源码 `examples/axum.rs`、`examples/actix.rs`。
+
+---
+
+## 18. 典型页面（把能力串起来）
+
+```
+<!doctype html>
+{%include("header", $)%}
+<h1>{%$.title%}</h1>
+<ul>
+{%for((item, _, i) in $.items)%}
+  {%if(item.ok)%}
+    <li>{%i%}. {%item.name.trim()%} — {%item.tags.join(", ")%}</li>
+  {%/if%}
+{%/for%}
+</ul>
+<p>{%$.gone?.email ?? "no email"%}</p>
+<p>{%date($.ts, "utc").format("%Y-%m")%}</p>
+<footer>{%safe($.footer)%}</footer>
+```
+
+数据：`{ title, items: [{ name, ok, tags }], ts, footer }`。引擎 `AutoEscape::Html`：`item.name` 转义，`footer` 因 `safe` 原样输出。

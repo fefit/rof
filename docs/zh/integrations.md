@@ -1,6 +1,11 @@
-# Web 框架示例
+# Web 与并发
 
-运行：
+所有框架同一模式（完整约定见 [文档首页](README.md#线程约定所有接入文档共用) 和 [目标](goals.md#3-能并发冻结-ir--请求级数据)）：
+
+1. 主线程 `Rof::new` → `add_template` / `register_*` / `watch`
+2. `Arc<Rof>` 放进应用状态
+3. **不要**把 `RofContext` 放进共享状态
+4. 每个请求 `rof_ctx!(…)`，写入本地 `Vec<u8>`
 
 ```bash
 cargo run --example basic
@@ -9,11 +14,11 @@ cargo run --example actix
 cargo run --example concurrent
 ```
 
-所有框架同一模式：在主线程构造 `Rof`，包进 `Arc`，再把这个句柄放进应用状态。**不要**把 `RofContext` 放进共享状态。
+页面级模板写法见 [用例](examples.md)。
 
 ## Axum
 
-见 [`examples/axum.rs`](../../examples/axum.rs)：
+源码 [`examples/axum.rs`](../../examples/axum.rs)：
 
 ```rust
 use axum::{extract::State, response::Html, routing::get, Router};
@@ -32,7 +37,7 @@ async fn home(State(state): State<AppState>) -> Html<String> {
 
 ## Actix-web
 
-见 [`examples/actix.rs`](../../examples/actix.rs)：
+源码 [`examples/actix.rs`](../../examples/actix.rs)：
 
 ```rust
 use actix_web::{web, HttpResponse};
@@ -46,9 +51,9 @@ async fn home(engine: web::Data<Arc<Rof>>) -> HttpResponse {
 }
 ```
 
-## 其它 tower / Hyper 栈（Warp、Hyper）
+## 其它 tower / Hyper（Warp、Hyper）
 
-能持有 `Arc<Rof>` 的服务与 Axum 相同：写入 `Vec<u8>`（实现了 `std::io::Write`），再作为 `text/html` 返回。
+能持有 `Arc<Rof>` 即可：渲染到 `Vec<u8>`，再当 `text/html` 返回。
 
 ```rust
 let rof = warp::any().map(move || Arc::clone(&engine));
@@ -61,11 +66,11 @@ let routes = warp::path::end().and(rof).map(|rof: Arc<Rof>| {
 
 ## Rocket
 
-把 `Arc<Rof>` 放进 Rocket managed state（`rocket::State<Arc<Rof>>`），渲染到 `Vec<u8>` 后返回 `content::RawHtml`。
+`Arc<Rof>` 放进 managed state（`rocket::State<Arc<Rof>>`），渲染后返回 `content::RawHtml`。
 
 ## 线程 / Tokio 任务
 
-见 [`examples/concurrent.rs`](../../examples/concurrent.rs)。`Arc<Rof>` 是 `Send + Sync`。每个线程或任务自己建 `rof_ctx!(...)`，写到本地 buffer。
+[`examples/concurrent.rs`](../../examples/concurrent.rs)。`Arc<Rof>` 是 `Send + Sync`。每个线程或任务自己建 `rof_ctx!(...)`，写到本地 buffer。
 
 ## 测试
 

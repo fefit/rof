@@ -1,8 +1,6 @@
-# Custom functions and concurrency
+# Custom functions
 
-Compiled templates and function tables are frozen `Send + Sync`. Configure with `&mut self` (`register_*`, `add_template`), then share `Arc<Rof>`. Each request/thread owns its `RofContext`.
-
-Custom functions belong to one engine (and its clones). They are looked up before builtins of the same name.
+Add globals or prototype methods on **one** `Rof` instance. Lookup order: custom → builtin (same name wins). The function table is frozen with the templates; share `Arc<Rof>` afterwards. Snippets with output: [Examples §14](examples.md#14-custom-functions-and-methods).
 
 ## Closures
 
@@ -24,9 +22,18 @@ rof.register_method(FuncType::StringProto, "reverse", |this, _, _| {
 
 `FuncType`: `Global`, `StringProto`, `ArrayProto`, `ObjectProto`, `DateProto`.
 
+Global: `{%concat_all(1, "x")%}`. Method: `{%"rof".reverse()%}`.
+
+Signatures:
+
+- Global: `Fn(&[RofValue], &mut RofContext) -> Result<RofValue, _>`
+- Method: `Fn(&RofValue, &[RofValue], &mut RofContext) -> Result<RofValue, _>` (first value is `this`)
+
+Closures must be `Send + Sync + 'static` (they go into the frozen table).
+
 ## Process macros
 
-Discovered by `Rof::new()` / `discover()`:
+`Rof::new()` / `discover()` collect functions registered in this binary:
 
 ```rust
 #[rof::function]
@@ -53,6 +60,6 @@ fn sum(this: Vec<i64>) -> i64 {
 struct Point { x: i64, y: i64 }
 ```
 
-`FromRofArg` / `IntoRofRet` convert between template values and Rust types (`String`, `i64`, `f64`, `bool`, `Option<T>`, `Vec<T>`, `BTreeMap<String, T>`, …).
+`FromRofArg` / `IntoRofRet` exist for `RofValue`, `String`, `bool`, `i64` / `f64` / `usize`, `Option<T>`, `Vec<T>`, `BTreeMap<String, T>`, `()`, and `Result`. The first method argument is `this`; `&RofContext` / `&mut RofContext` may appear in the list; `&[RofValue]` takes the remaining args.
 
-Cloning an engine then registering more functions is copy-on-write: the original snapshot is unchanged.
+Cloning an engine then calling `register_*` is copy-on-write: the old `Arc<Rof>` is unchanged.

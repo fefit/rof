@@ -1,5 +1,24 @@
 # 贡献说明
 
+## 文档怎么改
+
+`docs/zh` 与 `docs/en` 一一对应，改能力必须两边一起改。每篇只承担一类问题：
+
+| 文件 | 职责 |
+|---|---|
+| `README.md` | 导航 |
+| `goals.md` | 定位、非目标、和同类库的差异 |
+| `features.md` | 能力对照表 |
+| `syntax.md` | 语言规则 |
+| `data.md` | `$`、类型、转义、缓存、引擎 API |
+| `functions.md` | 内置方法签名 |
+| `examples.md` | 带输出的用例（改能力时同步补例子） |
+| `custom.md` | 扩展 API |
+| `integrations.md` | Web / 线程 |
+| `contributing.md` | 本页 |
+
+仓库根 `README.md` / `README.zh-CN.md` 只做 landing page，不要把完整语法表搬回去。
+
 ## 测试
 
 ```bash
@@ -21,8 +40,6 @@ cargo llvm-cov --all-features --fail-under-lines 90
 cargo llvm-cov --all-features --html   # 报告：target/llvm-cov/html/index.html
 ```
 
-`src/lib.rs` 里的 `//!` 示例会作为 doctest 编译。优先在 `tests/` 补失败用例，而不是扩大 `--ignore-filename-regex`。
+`src/lib.rs` 里的 `//!` 示例会作为 doctest 编译。优先在 `tests/` 补失败用例。
 
-## 文档
-
-英文、中文指南分别在 `docs/en` 与 `docs/zh`。改语法、API 或示例时请两边同步。
+默认 `dev` 特性依赖 `notify` 9，需要 **Rust 1.91+**。

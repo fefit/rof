@@ -1,14 +1,44 @@
 # ROF documentation
 
-ROF is a JavaScript-like template engine for Rust. Compiled templates are frozen `Send + Sync` snapshots. Configure an engine with `&mut self`, then share `Arc<Rof>` across threads. Each render uses its own `RofContext` / `RofValue` data (`!Send`).
+ROF is a JavaScript-like template engine for Rust. This page is **navigation only**: each guide answers one class of questions, so the same syntax is not copied across README, features, syntax, and examples.
 
-- [Feature tour](features.md)
-- [Syntax](syntax.md)
-- [Data, escape, cache](data.md)
-- [Built-in functions](functions.md)
-- [Custom functions and concurrency](custom.md)
-- [Usage examples](examples.md)
-- [Web framework examples](integrations.md)
-- [Contributing, tests, coverage](contributing.md)
+Chinese mirrors this tree: [docs/zh](../zh/README.md). Keep both sides in sync when a capability changes.
 
-Chinese docs: [docs/zh](../zh/README.md)
+## What to read
+
+| You want to… | Open |
+|---|---|
+| Decide whether ROF fits | [Goals](goals.md) |
+| See everything the crate supports | [Features](features.md) |
+| Check if a construct is legal | [Syntax](syntax.md) |
+| Look up `$`, escape, cache, APIs | [Data and engine](data.md) |
+| Look up a builtin method | [Functions](functions.md) |
+| Copy a complete snippet with output | [Examples](examples.md) |
+| Add your own functions | [Custom functions](custom.md) |
+| Plug into Axum / Actix / threads | [Web and concurrency](integrations.md) |
+| Run tests, coverage, doc edits | [Contributing](contributing.md) |
+
+The repo-root [README.md](../../README.md) is the public landing page (positioning, 30-second start, pointers here). It does **not** duplicate the full syntax tables.
+
+## One-line pitch
+
+Write templates in a JavaScript dialect; render them from Rust. Compile once, share the engine across threads, give each request its own data tree.
+
+```rust
+use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+
+let mut rof = Rof::new(RofOptions {
+  auto_escape: AutoEscape::Html,
+  ..Default::default()
+});
+rof.add_template("hello", "Hi {%$.name%}")?;
+let mut buf = Vec::new();
+rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
+```
+
+## Threading contract (shared by every integration)
+
+1. Configure with `&mut self`: `add_template`, `register_*`, `watch`.
+2. Then put `Arc<Rof>` in web state or a thread pool (`Send + Sync`).
+3. Do **not** share `RofContext` / `RofValue` (`!Send`).
+4. Each request or task builds a fresh `rof_ctx!(...)` and writes to a local `Vec<u8>`.
