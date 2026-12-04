@@ -1,0 +1,5 @@
+{%true%} {%false%} {%null%} {%undefined%}
+{%0x2a%} {%0b111%} {%0o10%} {%1_000%} {%1.25e2%} {%+"Infinity"%}
+{%"\x63"%} {%"\u0041"%} {%'q'%} {%`n=${$.n}`%}
+{%[$.n, 3].join(",")%}
+{%json_stringify({ a: 1, title: $.title, k: 9 })%}

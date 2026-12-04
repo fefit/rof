@@ -6,10 +6,28 @@
 
 ```bash
 cargo run --example basic        # 命名模板、HTML 转义、include、自定义函数
+cargo run --example main         # 渲染 examples/template/*.rof
 cargo run --example axum         # http://127.0.0.1:3000
 cargo run --example actix
 cargo run --example concurrent   # Arc<Rof> 跨线程
+cargo test --test templates      # 锁定上述文件模板的输出
 ```
+
+[`examples/template/`](../../examples/template/) 是文件模板总集。输出由 [`tests/templates.rs`](../../tests/templates.rs) 锁定。
+
+| 文件 | 能力 |
+|---|---|
+| `literals.rof` | 字面量、进制、模板字符串、`json_stringify` |
+| `operators.rof` | 算术 / 位运算 / 比较 / `??` `\|\|` 三元 / 逗号 |
+| `assign.rof` | 赋值、`++` `--`、属性与下标写入 |
+| `optional.rof` | 可选链与 `??` |
+| `control.rof` | if/elseif/else、for-in（数组/对象/字符串/range）、break/continue、嵌套 |
+| `strings.rof` / `arrays.rof` / `objects.rof` | 全部内置方法 |
+| `dates.rof` / `regex.rof` | `date` `re` `range` |
+| `typeof_pipe.rof` | `typeof`、管道、箭头函数 |
+| `includes.rof` | 传 `$`、捕获、动态名、隔离 |
+| `escape.rof` / `page.rof` | HTML 转义、`safe`、整页组合 |
+| `comment.rof` `raw.rof` `constants.rof` `serialize.rof` | 注释、raw、定界符常量、serde 结构体 |
 
 下面片段等价于：
 

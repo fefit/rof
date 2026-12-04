@@ -1,0 +1,6 @@
+test:{%re("a+").test("aaa")%} {%re("a+").test("bbb")%}
+match:{%"ab".match(re("(a)|(z)"))%}
+split:{%"a1b1c".split(re("\\d")).join("-")%}
+replace:{%"ab".replace(re("."), (m) => m + m)%}
+replaceAll:{%"aa".replaceAll(re("a"), "b")%}
+range:{%range(1, 4).toArray().join(",")%} {%range(4, 1, -1).toArray().join(",")%} {%range(1, 5, 2).toArray().join(",")%}

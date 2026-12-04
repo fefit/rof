@@ -6,10 +6,28 @@ Runnable programs in this repo:
 
 ```bash
 cargo run --example basic        # named templates, HTML escape, include, custom fn
+cargo run --example main         # render examples/template/*.rof
 cargo run --example axum         # http://127.0.0.1:3000
 cargo run --example actix
 cargo run --example concurrent   # Arc<Rof> across threads
+cargo test --test templates      # lock output of those file templates
 ```
+
+[`examples/template/`](../../examples/template/) is the file-template suite. Output is locked by [`tests/templates.rs`](../../tests/templates.rs).
+
+| File | Capability |
+|---|---|
+| `literals.rof` | literals, bases, template strings, `json_stringify` |
+| `operators.rof` | arithmetic / bitwise / compare / `??` `\|\|` ternary / comma |
+| `assign.rof` | assignment, `++` `--`, property and index writes |
+| `optional.rof` | optional chaining and `??` |
+| `control.rof` | if/elseif/else, for-in (array/object/string/range), break/continue, nesting |
+| `strings.rof` / `arrays.rof` / `objects.rof` | every builtin method |
+| `dates.rof` / `regex.rof` | `date` `re` `range` |
+| `typeof_pipe.rof` | `typeof`, pipe, arrow functions |
+| `includes.rof` | pass `$`, capture, dynamic name, isolation |
+| `escape.rof` / `page.rof` | HTML escape, `safe`, a full page |
+| `comment.rof` `raw.rof` `constants.rof` `serialize.rof` | comments, raw, delimiter constants, serde structs |
 
 Snippets below are equivalent to:
 

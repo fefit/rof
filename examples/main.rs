@@ -1,22 +1,13 @@
-use chrono::{FixedOffset, TimeZone, Utc};
+//! File templates under `examples/template/`. Exact output: `tests/templates.rs`.
+//!
+//! [docs/en/examples.md](../docs/en/examples.md) · [docs/zh/examples.md](../docs/zh/examples.md).
+
+use chrono::{FixedOffset, TimeZone};
 use rof::{
-  context::RofContext,
-  error::RuntimeError,
-  expr::Expr,
-  rof_ctx, rof_value,
-  types::GenResult,
-  value::{ContextValueExecutor, RofDateTime, RofValue, Value},
-  Rof, RofOptions,
+  error::RuntimeError, rof_ctx, types::GenResult, value::RofValue, AutoEscape, Rof, RofOptions,
 };
 use serde::Serialize;
-use std::{
-  cell::RefCell,
-  collections::{BTreeMap, HashMap},
-  path::PathBuf,
-  rc::Rc,
-  str::FromStr,
-  time::Instant,
-};
+use std::path::PathBuf;
 
 fn buf_to_string(buf: &[u8]) -> &str {
   std::str::from_utf8(buf).unwrap()
@@ -145,6 +136,47 @@ fn main() -> GenResult<()> {
   };
   rof.render("serialize.rof", rof_ctx!(person), &mut buf)?;
   assert!(buf_to_string(&buf).contains("Jack has 1 friends."));
-  // return
+
+  let empty_tags: Vec<String> = vec![];
+  let showcase = rof_ctx!({
+    title: "T",
+    n: 2,
+    user: { name: "Ada", email: null, tags: empty_tags },
+    which: "inc/card.rof",
+    x: "<em>ok</em>",
+    items: [{ name: " Ada ", ok: true, tags: ["x", "y"] }],
+    ts: 1725467509603i64,
+    footer: "<i>f</i>"
+  });
+  for name in [
+    "literals.rof",
+    "operators.rof",
+    "assign.rof",
+    "optional.rof",
+    "strings.rof",
+    "arrays.rof",
+    "objects.rof",
+    "dates.rof",
+    "regex.rof",
+    "typeof_pipe.rof",
+    "control.rof",
+    "includes.rof",
+  ] {
+    buf.clear();
+    rof.render(name, showcase.clone(), &mut buf)?;
+    assert!(!buf.is_empty(), "{}", name);
+  }
+
+  let html_rof = Rof::new(RofOptions {
+    template_dir: PathBuf::from("./examples/template"),
+    auto_escape: AutoEscape::Html,
+    ..Default::default()
+  });
+  buf.clear();
+  html_rof.render("escape.rof", showcase.clone(), &mut buf)?;
+  assert!(buf_to_string(&buf).contains("&lt;em&gt;"));
+  buf.clear();
+  html_rof.render("page.rof", showcase, &mut buf)?;
+  assert!(buf_to_string(&buf).contains("no email"));
   Ok(())
 }

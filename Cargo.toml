@@ -47,6 +47,10 @@ name = "compare"
 harness = false
 
 [[example]]
+name = "main"
+path = "examples/main.rs"
+
+[[example]]
 name = "basic"
 path = "examples/basic.rs"
 

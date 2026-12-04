@@ -1,0 +1,13 @@
+{%a = [1, 2, 3, 5, 8, 13]%}
+length:{%a.length%} join:{%a.join("-")%} includes:{%a.includes(8)%}
+concat:{%a.concat([21]).join(",")%}
+chunk:{%a.chunk(2).map(xs => xs.join(",")).join("|")%}
+map:{%a.map((x, i) => x + i).join("|")%}
+filter:{%a.filter(x => x % 2 === 0).join("|")%}
+reduce:{%a.reduce((s, x) => s + x, 0)%}
+find:{%a.find(x => x > 4)%} findIndex:{%a.findIndex(x => x > 4)%} findMiss:{%a.find(x => x > 100)%} findIndexMiss:{%a.findIndex(x => x > 100)%}
+findLast:{%a.findLast(x => x > 4)%} findLastIndex:{%a.findLastIndex(x => x > 4)%}
+every:{%a.every(x => x > 0)%} some:{%a.some(x => x > 10)%}
+indexOf:{%a.indexOf(1)%} lastIndexOf:{%a.concat([1]).lastIndexOf(1)%}
+toReversed:{%a.toReversed().join(",")%} slice:{%a.slice(1, 4).join("|")%}
+emptyEvery:{%[].every(x => false)%} emptySome:{%[].some(x => true)%}

@@ -1,0 +1,1 @@
+{%$.gone?.email ?? "n/a"%}|{%$.user?.name ?? "-"%}|{%$.user?.email ?? "none"%}|{%$.user?.tags[0] ?? "no-tag"%}

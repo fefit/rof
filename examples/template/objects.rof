@@ -1,0 +1,8 @@
+{%o = object_parse("{a:1, b:2}")%}
+keys:{%object_keys(o).join("|")%} values:{%object_values(o).join("|")%}
+hasA:{%o.hasOwnProperty("a")%} hasZ:{%o.hasOwnProperty("z")%}
+jsonObj:{%json_stringify({ a: 1, b: undefined, c: null })%}
+jsonArr:{%json_stringify([1, undefined, "a\"b"])%}
+{%arr = [9]%}shorthand:{%json_stringify({ arr, b: 2 })%}
+quoted:{%json_stringify({ a: 1, "dyn": 2 })%}
+fallback:{%object_parse("not json", { ok: 1 }).ok%}

@@ -1,0 +1,8 @@
+if:{%if(false)%}A{%elseif(false)%}B{%elseif(true)%}C{%else%}D{%/if%}
+str:{%for((ch, idx) in "ab")%}{%idx%}{%ch%}{%/for%}
+range:{%for(n in range(1, 5, 2))%}{%n%}{%/for%}
+obj:{%for((v, k, i) in {b: 2, a: 1})%}{%i%}:{%k%}={%v%} {%/for%}
+skip:{%for(item in [1, 8, 3])%}{%if(item === 8)%}{%continue%}{%/if%}{%item%},{%/for%}
+stop:{%for(item in [1, 8, 3])%}{%if(item === 8)%}{%break%}{%/if%}{%item%},{%/for%}
+nested:{%for(g in [[1, 2], [3]])%}[{%for(n in g)%}{%n%}{%/for%}]{%/for%}
+truthy:{%if([])%}emptyArr{%/if%}{%if({})%}emptyObj{%/if%}{%if(0)%}zero{%else%}notZero{%/if%}

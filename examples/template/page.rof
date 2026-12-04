@@ -1,0 +1,6 @@
+{%include("inc/header.rof", $)%}
+<h1>{%$.title%}</h1>
+<ul>{%for((item, _, i) in $.items)%}{%if(item.ok)%}<li>{%i%}. {%item.name.trim()%} — {%item.tags.join(", ")%}</li>{%/if%}{%/for%}</ul>
+<p>{%$.gone?.email ?? "no email"%}</p>
+<p>{%date($.ts, "utc").format("%Y-%m")%}</p>
+<footer>{%safe($.footer)%}</footer>

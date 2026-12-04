@@ -66,6 +66,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 |---|---|
 | [`tests/expr.rs`](../../tests/expr.rs) | 表达式词法 / 运算 |
 | [`tests/tmpl.rs`](../../tests/tmpl.rs) | 标签、if/for、字符串/数组/对象/日期方法 |
+| [`tests/templates.rs`](../../tests/templates.rs) | [`examples/template/*.rof`](../../examples/template/) 文件模板，锁定全部能力输出 |
 | [`tests/runtime.rs`](../../tests/runtime.rs) | 运行时赋值、切片、作用域 |
 | [`tests/custom_fn.rs`](../../tests/custom_fn.rs) | `register_fn` / `register_method` / 过程宏 |
 | [`tests/web.rs`](../../tests/web.rs) | Axum `oneshot`、Actix `init_service`（不绑端口） |
@@ -75,7 +76,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 | [`tests/pub_surface.rs`](../../tests/pub_surface.rs) | 对外类型 / 选项 |
 | [`tests/coverage.rs`](../../tests/coverage.rs) / [`gap.rs`](../../tests/gap.rs) / [`more_cover.rs`](../../tests/more_cover.rs) / [`deep_cover.rs`](../../tests/deep_cover.rs) / [`cov_gaps.rs`](../../tests/cov_gaps.rs) | 补行覆盖的路径（错误分支、watch、serde、builtin / `RofStr`） |
 
-可运行示例（不算进 llvm-cov 的 lib 行，但 CI `examples` job 会编过）：[`examples/basic.rs`](../../examples/basic.rs)、[`axum.rs`](../../examples/axum.rs)、[`actix.rs`](../../examples/actix.rs)、[`concurrent.rs`](../../examples/concurrent.rs)。写法对照 [用例](examples.md)、[Web 接入](integrations.md)。
+可运行示例（不算进 llvm-cov 的 lib 行，但 CI `examples` job 会编过）：[`examples/main.rs`](../../examples/main.rs)（文件模板）、[`basic.rs`](../../examples/basic.rs)、[`axum.rs`](../../examples/axum.rs)、[`actix.rs`](../../examples/actix.rs)、[`concurrent.rs`](../../examples/concurrent.rs)。写法对照 [用例](examples.md)、[Web 接入](integrations.md)。
 
 ## 补覆盖率时注意
 

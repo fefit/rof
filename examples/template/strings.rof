@@ -1,0 +1,15 @@
+{%s = "a|b|c|d|e"%}
+length:{%s.length%}
+includes:{%s.includes("b|c")%} startsWith:{%s.startsWith("a")%} endsWith:{%s.endsWith("e")%}
+indexOf:{%s.indexOf("c")%} indexMissing:{%s.indexOf("z")%}
+slice:{%s.slice(2, -2)%}
+split:{%s.split("|").join(",")%}
+replace:{%s.replace("|", "-")%} replaceAll:{%s.replaceAll("|", "-")%}
+replaceRe:{%s.replaceAll(re("\\|"), "/")%}
+replaceFn:{%"ab".replace(re("."), (m) => m + m)%}
+trim:{%"  z  ".trim()%} trimStart:{%"  z".trimStart()%} trimEnd:{%"z  ".trimEnd()%}
+padStart:{%"ab".padStart(5, ".")%} padEnd:{%"ab".padEnd(5, ".")%}
+repeat:{%"ab".repeat(2)%}
+unicode:{%"你好".length%} codePoint:{%"A".codePointAt(0)%}
+match:{%"abc123".match(re("c(\\d+)"))[1]%}
+splitRe:{%"a1b1c".split(re("\\d")).join("-")%}

@@ -1,0 +1,3 @@
+expr:{%$.x%}
+safe:{%safe($.x)%}
+static:<em>ok</em>

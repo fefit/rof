@@ -1,0 +1,4 @@
+utc:{%date(1725467509603, "utc").format("%Y-%m-%d %H:%M:%S")%}
+offset:{%date(1725467509603, "+0800").format("%Y-%m-%d %H:%M:%S")%}
+rfc:{%date("Thu, 05 Sep 2024 22:52:01 +0800").format("%Y-%m-%d %H:%M:%S")%}
+nowType:{%typeof(date(0).now())%}

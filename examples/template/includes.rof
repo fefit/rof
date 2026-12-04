@@ -1,0 +1,4 @@
+share:{%include("inc/header.rof", $)%}
+capture:{%c = include("inc/card.rof", { title: "X" })%}{%c%}
+dyn:{%include($.which)%}
+iso:{%secret = "leak"%}{%include("inc/card.rof")%}

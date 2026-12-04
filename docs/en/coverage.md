@@ -66,6 +66,7 @@ Integration tests live in `tests/`. Add a failing case there; do not widen `--ig
 |---|---|
 | [`tests/expr.rs`](../../tests/expr.rs) | Expression lexer / operators |
 | [`tests/tmpl.rs`](../../tests/tmpl.rs) | Tags, if/for, string/array/object/date methods |
+| [`tests/templates.rs`](../../tests/templates.rs) | [`examples/template/*.rof`](../../examples/template/) file templates; locks every capability’s output |
 | [`tests/runtime.rs`](../../tests/runtime.rs) | Assignment, slice, scope |
 | [`tests/custom_fn.rs`](../../tests/custom_fn.rs) | `register_fn` / `register_method` / proc macros |
 | [`tests/web.rs`](../../tests/web.rs) | Axum `oneshot`, Actix `init_service` (no bound port) |
@@ -75,7 +76,7 @@ Integration tests live in `tests/`. Add a failing case there; do not widen `--ig
 | [`tests/pub_surface.rs`](../../tests/pub_surface.rs) | Public types / options |
 | [`tests/coverage.rs`](../../tests/coverage.rs) / [`gap.rs`](../../tests/gap.rs) / [`more_cover.rs`](../../tests/more_cover.rs) / [`deep_cover.rs`](../../tests/deep_cover.rs) / [`cov_gaps.rs`](../../tests/cov_gaps.rs) | Extra line paths (errors, watch, serde, builtins / `RofStr`) |
 
-Runnable examples are not lib-line coverage, but the CI `examples` job builds them: [`examples/basic.rs`](../../examples/basic.rs), [`axum.rs`](../../examples/axum.rs), [`actix.rs`](../../examples/actix.rs), [`concurrent.rs`](../../examples/concurrent.rs). Template text: [Examples](examples.md), [Web](integrations.md).
+Runnable examples are not lib-line coverage, but the CI `examples` job builds them: [`examples/main.rs`](../../examples/main.rs) (file templates), [`basic.rs`](../../examples/basic.rs), [`axum.rs`](../../examples/axum.rs), [`actix.rs`](../../examples/actix.rs), [`concurrent.rs`](../../examples/concurrent.rs). Template text: [Examples](examples.md), [Web](integrations.md).
 
 ## When filling gaps
 
