@@ -30,6 +30,65 @@ def relpath(filename: str) -> str:
     return Path(path).name
 
 
+def badge_color(percent: float) -> tuple[str, str]:
+    if percent + 1e-9 >= GATE:
+        return "#4c1", "brightgreen"
+    if percent >= 80:
+        return "#dfb317", "yellow"
+    return "#e05d44", "red"
+
+
+def text_width(text: str) -> int:
+    return 10 + int(round(sum(6.6 if ch.isascii() else 11.0 for ch in text))) + 10
+
+
+def write_badge(percent: float) -> None:
+    label = "coverage"
+    message = f"{percent:.2f}%"
+    fill, named = badge_color(percent)
+    left = text_width(label)
+    right = text_width(message)
+    total = left + right
+    left_center = left * 5
+    right_center = (left + total) * 5
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total}" height="20" role="img" aria-label="{label}: {message}">
+  <title>{label}: {message}</title>
+  <linearGradient id="s" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r"><rect width="{total}" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="{left}" height="20" fill="#555"/>
+    <rect x="{left}" width="{right}" height="20" fill="{fill}"/>
+    <rect width="{total}" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="110">
+    <text aria-hidden="true" x="{left_center}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{label}</text>
+    <text x="{left_center}" y="140" transform="scale(.1)">{label}</text>
+    <text aria-hidden="true" x="{right_center}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{message}</text>
+    <text x="{right_center}" y="140" transform="scale(.1)">{message}</text>
+  </g>
+</svg>
+"""
+    docs = ROOT / "docs"
+    docs.mkdir(exist_ok=True)
+    (docs / "coverage-badge.svg").write_text(svg, encoding="utf-8")
+    (docs / "coverage-badge.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "label": label,
+                "message": message,
+                "color": named,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def load_export() -> dict:
     payload = json.loads(JSON_PATH.read_text(encoding="utf-8"))
     data = payload.get("data") or []
@@ -97,6 +156,7 @@ def main() -> None:
 
     body = "\n".join(lines)
     (ROOT / "coverage-comment.md").write_text(body, encoding="utf-8")
+    write_badge(lines_p)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:

@@ -1,6 +1,7 @@
 # ROF
 
 [![CI](https://github.com/fefit/rof/actions/workflows/ci.yml/badge.svg)](https://github.com/fefit/rof/actions/workflows/ci.yml)
+[![coverage](docs/coverage-badge.svg)](docs/zh/coverage.md)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [完整文档](docs/zh/README.md)
 

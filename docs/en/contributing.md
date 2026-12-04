@@ -33,7 +33,7 @@ Integration tests live in `tests/`. `tests/web.rs` drives Axum and Actix handler
 
 ## Coverage
 
-Commands, the CI job, and the test-file map: **[Coverage](coverage.md)**. Merge gate: **line coverage ≥ 90%** ([cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)). Job Summary, the HTML artifact, and same-repo PR comments are produced by Actions itself; Codecov is optional.
+Commands, the CI job, and the test-file map: **[Coverage](coverage.md)**. Merge gate: **line coverage ≥ 90%** ([cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)). Job Summary, the HTML artifact, and same-repo PR comments are produced by Actions itself. The root README badge is [`docs/coverage-badge.svg`](../coverage-badge.svg), written back to the current branch by CI — do not edit it by hand.
 
 ```bash
 cargo llvm-cov --all-features --fail-under-lines 90

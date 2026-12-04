@@ -45,10 +45,13 @@ jobs:
     name: coverage
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Same-repo PRs: the branch itself, so the README badge can be committed back.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
@@ -77,6 +80,21 @@ jobs:
             coverage.json
             coverage-summary.txt
             coverage-comment.md
+            docs/coverage-badge.svg
+            docs/coverage-badge.json
+      - name: Publish README badge
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/coverage-badge.svg docs/coverage-badge.json
+          if git diff --staged --quiet; then
+            echo "coverage badge unchanged"
+            exit 0
+          fi
+          git commit -m "chore: update coverage badge [skip ci]"
+          git push
       - name: Comment on pull request
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v7

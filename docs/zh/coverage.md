@@ -36,6 +36,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 | 产出 | 在哪看 | 怎么实现 |
 |---|---|---|
 | 门禁 | job 红/绿 | `cargo llvm-cov report --fail-under-lines 90` |
+| README 徽章 | 根 README 上的 **coverage** 图 | CI 把本次行覆盖率写成 [`docs/coverage-badge.svg`](../coverage-badge.svg) 并提交回**当前分支**；相对路径图片跟着你正在看的分支走 |
 | 摘要表 | 该次 run 的 **Job Summary** | `$GITHUB_STEP_SUMMARY`（[`.github/scripts/coverage_summary.py`](../../.github/scripts/coverage_summary.py)） |
 | HTML | Actions **Artifacts** → `coverage-report` | `cargo llvm-cov report --html`，`actions/upload-artifact` |
 | PR 数字 | 同源 PR 评论（会更新同一条） | `GITHUB_TOKEN` + `pull-requests: write`；fork PR 跳过 |
@@ -46,10 +47,11 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 1. `dtolnay/rust-toolchain@stable` + `llvm-tools-preview`
 2. `taiki-e/install-action` 安装 `cargo-llvm-cov`
 3. `cargo llvm-cov --all-features --no-report` 跑测试
-4. 写出 HTML / lcov / JSON，写入 Job Summary，上传 `coverage-report`
-5. 同源 PR 评论覆盖率表
-6. 若配置了 `CODECOV_TOKEN`，再尝试 Codecov（`continue-on-error`，失败不阻断）
-7. 最后 `report --fail-under-lines 90`（先上传报告，门禁失败也能下载 HTML）
+4. 写出 HTML / lcov / JSON，写入 Job Summary，生成 README 徽章
+5. 同源 push / PR 把 `docs/coverage-badge.svg` 提交回该分支（fork PR 跳过；`[skip ci]`）
+6. 同源 PR 评论覆盖率表
+7. 若配置了 `CODECOV_TOKEN`，再尝试 Codecov（`continue-on-error`，失败不阻断）
+8. 最后 `report --fail-under-lines 90`（先上传报告，门禁失败也能下载 HTML）
 
 同一 workflow 里还有：
 

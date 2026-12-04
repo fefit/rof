@@ -36,6 +36,7 @@ GitHub has **no** first-party Codecov-style file viewer. The same `cargo llvm-co
 | Output | Where | How |
 |---|---|---|
 | Gate | job red/green | `cargo llvm-cov report --fail-under-lines 90` |
+| README badge | **coverage** image on the root README | CI writes [`docs/coverage-badge.svg`](../coverage-badge.svg) and commits it to **this branch**; the relative image follows the branch you are viewing |
 | Totals table | that run's **Job Summary** | `$GITHUB_STEP_SUMMARY` ([`.github/scripts/coverage_summary.py`](../../.github/scripts/coverage_summary.py)) |
 | HTML | Actions **Artifacts** → `coverage-report` | `cargo llvm-cov report --html` + `actions/upload-artifact` |
 | PR numbers | same-repo PR comment (updated in place) | `GITHUB_TOKEN` + `pull-requests: write`; skipped on fork PRs |
@@ -46,10 +47,11 @@ The `coverage` job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.ym
 1. `dtolnay/rust-toolchain@stable` + `llvm-tools-preview`
 2. `taiki-e/install-action` installs `cargo-llvm-cov`
 3. `cargo llvm-cov --all-features --no-report` runs tests
-4. Writes HTML / lcov / JSON, appends the Job Summary, uploads `coverage-report`
-5. Comments the table on same-repo PRs
-6. If `CODECOV_TOKEN` is set, Codecov is attempted (`continue-on-error`)
-7. `report --fail-under-lines 90` last so a failed gate still has a downloadable HTML report
+4. Writes HTML / lcov / JSON, appends the Job Summary, writes the README badge
+5. Same-repo push / PR commits `docs/coverage-badge.svg` to that branch (skipped on fork PRs; `[skip ci]`)
+6. Comments the table on same-repo PRs
+7. If `CODECOV_TOKEN` is set, Codecov is attempted (`continue-on-error`)
+8. `report --fail-under-lines 90` last so a failed gate still has a downloadable HTML report
 
 The same workflow also runs:
 

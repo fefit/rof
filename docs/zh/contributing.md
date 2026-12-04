@@ -33,7 +33,7 @@ cargo build --examples --all-features
 
 ## 覆盖率
 
-细则（命令、CI job、测试文件分工）见 **[覆盖率](coverage.md)**。合并门槛：**行覆盖率 ≥ 90%**（[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)）。CI 的 Job Summary、HTML artifact、同源 PR 评论由 Actions 直接生成，不必先配 Codecov。
+细则（命令、CI job、测试文件分工）见 **[覆盖率](coverage.md)**。合并门槛：**行覆盖率 ≥ 90%**（[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)）。CI 的 Job Summary、HTML artifact、同源 PR 评论由 Actions 直接生成；根 README 的覆盖率徽章是 CI 写回当前分支的 [`docs/coverage-badge.svg`](../coverage-badge.svg)，不要手改。
 
 ```bash
 cargo llvm-cov --all-features --fail-under-lines 90
