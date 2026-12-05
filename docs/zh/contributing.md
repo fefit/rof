@@ -19,7 +19,7 @@
 | `benchmarks.md` | Criterion 组别、读法、本机对比快照 |
 | `contributing.md` | 本页 |
 
-仓库根 `README.md` / `README.zh-CN.md` 只做 landing page，不要把完整语法表搬回去。
+仓库根 `README.md` / `README.zh-CN.md` 只做 landing page（定位、30 秒上手、高级用法），不要把完整语法表搬回去。
 
 ## 测试
 

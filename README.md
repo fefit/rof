@@ -51,6 +51,114 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
+## Advanced usage
+
+The hello-world above is the floor. Templates run JavaScript-shaped expressions; one `Rof` can grow **host functions**, **prototype methods**, and **native Rust types**.
+
+### Custom functions and type methods
+
+`register_fn` adds a global. `register_method` adds a method on `String` / `Array` / `Object` / `Date` (`FuncType::{String,Array,Object,Date}Proto`). Same name shadows the builtin. The cart below also uses `filter` / `map` / `reduce`, optional chaining, `include`, and `for-in`:
+
+```rust
+use rof::{func::FuncType, rof_ctx, value::RofValue, Rof};
+
+fn main() -> anyhow::Result<()> {
+  let mut rof = Rof::html();
+  rof
+    .register_fn("money", |args, _| {
+      let n = args.first().and_then(|v| v.as_f64()).unwrap_or(0.0);
+      Ok(RofValue::from(format!("${:.2}", n)))
+    })
+    .register_method(FuncType::StringProto, "slug", |this, _, _| {
+      Ok(RofValue::from(
+        this
+          .as_str()
+          .map(|s| s.trim().to_lowercase().replace(' ', "-"))
+          .unwrap_or_default(),
+      ))
+    })
+    .add_template("row", "{%$.name%} × {%$.qty%} = {%money($.qty * $.price)%}")?
+    .add_template(
+      "cart",
+      r#"<h1>{%$.title.slug()%}</h1>
+{%for((item, i) in $.items.filter(x => x.ok))%}{%i%}. {%include("row", item)%}
+{%/for%}<p>{%$.items.filter(x => x.ok).map(x => x.name).join(" · ")%}</p>
+<p>{%money($.items.filter(x => x.ok).map(x => x.qty * x.price).reduce((a, b) => a + b, 0))%}</p>
+<p>{%$.user?.city ?? "n/a"%}</p>"#,
+    )?;
+
+  let mut buf = Vec::new();
+  rof.render(
+    "cart",
+    rof_ctx!({
+      title: "Ada Lovelace",
+      user: { city: "Paris" },
+      items: [
+        { name: "pen", qty: 2, price: 3, ok: true },
+        { name: "skip", qty: 9, price: 1, ok: false },
+        { name: "ink", qty: 1, price: 4, ok: true },
+      ],
+    }),
+    &mut buf,
+  )?;
+  print!("{}", std::str::from_utf8(&buf)?);
+  Ok(())
+}
+```
+
+Output:
+
+```
+<h1>ada-lovelace</h1>
+0. pen × 2 = $6.00
+1. ink × 1 = $4.00
+<p>pen · ink</p>
+<p>$10.00</p>
+<p>Paris</p>
+```
+
+### Proc macros and `RofType`
+
+`Rof::new()` / `Rof::html()` collect `#[rof::function]` / `#[rof::method]` from this binary. `#[derive(RofType)]` maps a Rust struct to a template object so it can be a function argument or return value:
+
+```rust
+use rof::value::RofValue;
+
+#[rof::function]
+fn concat_all(args: &[RofValue]) -> String {
+  args.iter().map(|v| v.to_string()).collect()
+}
+
+#[rof::method(array, name = "sum")]
+fn sum(this: Vec<i64>) -> i64 {
+  this.iter().sum()
+}
+
+#[derive(rof::RofType)]
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+#[rof::function]
+fn hypot(p: Point) -> i64 {
+  p.x * p.x + p.y * p.y
+}
+
+#[rof::function]
+fn origin() -> Point {
+  Point { x: 0, y: 0 }
+}
+```
+
+```
+{%concat_all(1, "x")%} {%hypot({ x: 3, y: 4 })%} {%[2, 3].sum()%} {%origin().x%}
+```
+
+Output: `1x 25 5 0`
+
+Signatures, `FromRofArg` / `IntoRofRet`, and copy-on-write `register_*`: [Custom functions](docs/en/custom.md). More snippets: [Examples §14](docs/en/examples.md#14-custom-functions-and-methods).
+
 ## Where to read what
 
 The root README is the landing page only. Details live under `docs/en`:

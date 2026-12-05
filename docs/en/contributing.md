@@ -19,7 +19,7 @@
 | `benchmarks.md` | Criterion groups, how to read them, and the local comparison snapshot |
 | `contributing.md` | This page |
 
-Repo-root `README.md` / `README.zh-CN.md` are landing pages. Do not copy the full syntax tables back there.
+Repo-root `README.md` / `README.zh-CN.md` are landing pages (positioning, 30-second start, advanced usage). Do not copy the full syntax tables back there.
 
 ## Tests
 

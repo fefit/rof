@@ -28,6 +28,26 @@ struct Point {
   y: i64,
 }
 
+#[rof::function]
+fn concat_all(args: &[RofValue]) -> String {
+  args.iter().map(|v| v.to_string()).collect()
+}
+
+#[rof::function]
+fn hypot(p: Point) -> i64 {
+  p.x * p.x + p.y * p.y
+}
+
+#[rof::function]
+fn origin() -> Point {
+  Point { x: 0, y: 0 }
+}
+
+#[rof::method(array, name = "sum")]
+fn array_sum(this: Vec<i64>) -> i64 {
+  this.iter().sum()
+}
+
 fn buf_to_string(buf: &[u8]) -> &str {
   std::str::from_utf8(buf).unwrap()
 }
@@ -191,6 +211,71 @@ fn rof_type_roundtrip() -> GenResult<()> {
   let value = Point { x: 3, y: 7 }.into_rof_ret(&mut ctx)?;
   let back = Point::from_rof_arg(Some(&value), &ctx)?;
   assert_eq!(back, Point { x: 3, y: 7 });
+  Ok(())
+}
+
+#[test]
+fn rof_type_as_function_arg_and_return() -> GenResult<()> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof.render_code(r#"{%hypot({ x: 3, y: 4 })%}|{%origin().x%}"#, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "25|0");
+  buf.clear();
+  rof.render_code(r#"{%[1, 2, 3].sum()%}"#, rof_ctx!(), &mut buf)?;
+  assert_eq!(buf_to_string(&buf), "6");
+  Ok(())
+}
+
+#[test]
+fn readme_advanced_usage() -> GenResult<()> {
+  let mut rof = Rof::html();
+  rof
+    .register_fn("money", |args, _| {
+      let n = args.first().and_then(|v| v.as_f64()).unwrap_or(0.0);
+      Ok(RofValue::from(format!("${n:.2}")))
+    })
+    .register_method(FuncType::StringProto, "slug", |this, _, _| {
+      Ok(RofValue::from(
+        this
+          .as_str()
+          .map(|s| s.trim().to_lowercase().replace(' ', "-"))
+          .unwrap_or_default(),
+      ))
+    })
+    .add_template("row", "{%$.name%} × {%$.qty%} = {%money($.qty * $.price)%}")?
+    .add_template(
+      "cart",
+      r#"<h1>{%$.title.slug()%}</h1>
+{%for((item, i) in $.items.filter(x => x.ok))%}{%i%}. {%include("row", item)%}
+{%/for%}<p>{%$.items.filter(x => x.ok).map(x => x.name).join(" · ")%}</p>
+<p>{%money($.items.filter(x => x.ok).map(x => x.qty * x.price).reduce((a, b) => a + b, 0))%}</p>
+<p>{%$.user?.city ?? "n/a"%}</p>"#,
+    )?;
+  let mut buf = vec![];
+  rof.render(
+    "cart",
+    rof_ctx!({
+      title: "Ada Lovelace",
+      user: { city: "Paris" },
+      items: [
+        { name: "pen", qty: 2, price: 3, ok: true },
+        { name: "skip", qty: 9, price: 1, ok: false },
+        { name: "ink", qty: 1, price: 4, ok: true },
+      ],
+    }),
+    &mut buf,
+  )?;
+  assert_eq!(
+    buf_to_string(&buf),
+    "<h1>ada-lovelace</h1>\n0. pen × 2 = $6.00\n1. ink × 1 = $4.00\n<p>pen · ink</p>\n<p>$10.00</p>\n<p>Paris</p>"
+  );
+  buf.clear();
+  rof.render_code(
+    r#"{%concat_all(1, "x")%} {%hypot({ x: 3, y: 4 })%} {%[2, 3].sum()%} {%origin().x%}"#,
+    rof_ctx!(),
+    &mut buf,
+  )?;
+  assert_eq!(buf_to_string(&buf), "1x 25 5 0");
   Ok(())
 }
 

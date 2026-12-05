@@ -8,11 +8,36 @@ use crate::{
 };
 
 /// Convert a template argument into a native Rust type.
+///
+/// Implemented for [`RofValue`], [`String`], [`bool`], `i64` / `f64` / `usize`,
+/// [`Option<T>`], [`Vec<T>`], [`BTreeMap<String, T>`], `()`, [`Result`], and
+/// structs that derive [`crate::RofType`].
+///
+/// ```
+/// use rof::{rof_ctx, FromRofArg, IntoRofRet};
+///
+/// #[derive(rof::RofType, Debug, PartialEq)]
+/// struct Point {
+///   x: i64,
+///   y: i64,
+/// }
+///
+/// fn main() -> anyhow::Result<()> {
+///   let mut ctx = rof_ctx!();
+///   let value = Point { x: 3, y: 7 }.into_rof_ret(&mut ctx)?;
+///   let back = Point::from_rof_arg(Some(&value), &ctx)?;
+///   assert_eq!(back, Point { x: 3, y: 7 });
+///   Ok(())
+/// }
+/// ```
 pub trait FromRofArg: Sized {
   fn from_rof_arg(arg: Option<&RofValue>, ctx: &RofContext) -> GenResult<Self>;
 }
 
 /// Convert a native Rust value into a template return value.
+///
+/// Pair of [`FromRofArg`]. `#[rof::function]` / `#[rof::method]` use this for
+/// the return type.
 pub trait IntoRofRet {
   fn into_rof_ret(self, ctx: &mut RofContext) -> GenResult<RofValue>;
 }

@@ -216,6 +216,21 @@ fn expand_fn(item: ItemFn, func_ty: proc_macro2::TokenStream, name: String, is_m
   expanded.into()
 }
 
+/// Register a global template function collected by `Rof::new` / `Rof::html`.
+///
+/// Rename with `#[rof::function(name = "join_all")]`. Argument types implement
+/// `FromRofArg`; the return type implements `IntoRofRet`.
+///
+/// Runnable examples live on the `rof` crate (`cargo doc -p rof --open`).
+///
+/// ```ignore
+/// use rof::value::RofValue;
+///
+/// #[rof::function]
+/// fn concat_all(args: &[RofValue]) -> String {
+///   args.iter().map(|v| v.to_string()).collect()
+/// }
+/// ```
 #[proc_macro_attribute]
 pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
   let args = parse_macro_input!(attr as FunctionArgs);
@@ -224,6 +239,21 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
   expand_fn(item, quote!(::rof::func::FuncType::Global), name, false)
 }
 
+/// Register a prototype method on `string`, `array`, `object`, or `date`.
+///
+/// The first argument is `this`. Optional `name = "..."` renames the method.
+///
+/// ```ignore
+/// #[rof::method(string)]
+/// fn reverse(this: String) -> String {
+///   this.chars().rev().collect()
+/// }
+///
+/// #[rof::method(array, name = "sum")]
+/// fn sum(this: Vec<i64>) -> i64 {
+///   this.iter().sum()
+/// }
+/// ```
 #[proc_macro_attribute]
 pub fn method(attr: TokenStream, item: TokenStream) -> TokenStream {
   let args = parse_macro_input!(attr as MethodArgs);
@@ -232,6 +262,22 @@ pub fn method(attr: TokenStream, item: TokenStream) -> TokenStream {
   expand_fn(item, args.ty, name, true)
 }
 
+/// Map a named-field struct to a template object (`FromRofArg` + `IntoRofRet`).
+///
+/// Use it as a `#[rof::function]` argument or return value.
+///
+/// ```ignore
+/// #[derive(rof::RofType)]
+/// struct Point {
+///   x: i64,
+///   y: i64,
+/// }
+///
+/// #[rof::function]
+/// fn hypot(p: Point) -> i64 {
+///   p.x * p.x + p.y * p.y
+/// }
+/// ```
 #[proc_macro_derive(RofType)]
 pub fn derive_rof_type(input: TokenStream) -> TokenStream {
   let input = parse_macro_input!(input as DeriveInput);

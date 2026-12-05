@@ -1,24 +1,110 @@
 //! JavaScript-like template engine for Rust.
 //!
-//! Configure a [`Rof`] with `&mut self`, then share `Arc<Rof>` across threads.
-//! Each render owns its [`RofContext`] / [`RofValue`] tree (`!Send`).
+//! Configure a [`Rof`] with `&mut self`, then share [`std::sync::Arc<Rof>`] across
+//! threads. Each render owns its [`RofContext`] / [`RofValue`] tree (`!Send`).
 //!
-//! Docs: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
-//! ([goals](https://github.com/fefit/rof/blob/main/docs/en/goals.md),
-//! [features](https://github.com/fefit/rof/blob/main/docs/en/features.md),
-//! [examples](https://github.com/fefit/rof/blob/main/docs/en/examples.md),
-//! [coverage](https://github.com/fefit/rof/blob/main/docs/en/coverage.md),
-//! [benchmarks](https://github.com/fefit/rof/blob/main/docs/en/benchmarks.md))
+//! Guides: [English](https://github.com/fefit/rof/blob/main/docs/en/README.md)
+//! ([examples](https://github.com/fefit/rof/blob/main/docs/en/examples.md),
+//! [custom functions](https://github.com/fefit/rof/blob/main/docs/en/custom.md))
 //! · [中文](https://github.com/fefit/rof/blob/main/docs/zh/README.md)
 //!
-//! ```no_run
+//! # Quick start
+//!
+//! ```
 //! use rof::{rof_ctx, Rof};
 //!
 //! let mut rof = Rof::html();
-//! rof.add_template("hello", "Hi {%$.name%}")?;
+//! rof.add_template("hello", "Hello {%$.name%}")?;
 //! let mut buf = Vec::new();
 //! rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
+//! assert_eq!(std::str::from_utf8(&buf)?, "Hello Ada");
 //! # Ok::<(), anyhow::Error>(())
+//! ```
+//!
+//! [`rof_ctx!`] builds `$`. [`Rof::render_code`] skips naming a template:
+//!
+//! ```
+//! use rof::{rof_ctx, Rof};
+//!
+//! let rof = Rof::new(Default::default());
+//! let mut buf = Vec::new();
+//! rof.render_code(
+//!   "{%$.items.filter(x => x.ok).map(x => x.name).join(', ')%}",
+//!   rof_ctx!({ items: [{ name: "pen", ok: true }, { name: "skip", ok: false }] }),
+//!   &mut buf,
+//! )?;
+//! assert_eq!(std::str::from_utf8(&buf)?, "pen");
+//! # Ok::<(), anyhow::Error>(())
+//! ```
+//!
+//! # Custom functions and type methods
+//!
+//! [`Rof::register_fn`] adds a global. [`Rof::register_method`] adds a method on
+//! [`func::FuncType::StringProto`], [`func::FuncType::ArrayProto`],
+//! [`func::FuncType::ObjectProto`], or [`func::FuncType::DateProto`]. Same name
+//! shadows the builtin. Registrations stay on this engine (copy-on-write after
+//! [`Clone`]).
+//!
+//! ```
+//! use rof::{func::FuncType, rof_ctx, value::RofValue, Rof};
+//!
+//! let mut rof = Rof::new(Default::default());
+//! rof
+//!   .register_fn("upper", |args, _| {
+//!     Ok(RofValue::from(
+//!       args.first().map(|v| v.to_string().to_uppercase()).unwrap_or_default(),
+//!     ))
+//!   })
+//!   .register_method(FuncType::StringProto, "shout", |this, _, _| {
+//!     Ok(RofValue::from(format!("{}!", this.as_str().unwrap_or_default())))
+//!   });
+//! let mut buf = Vec::new();
+//! rof.render_code(r#"{%upper("ada")%} {%"ok".shout()%}"#, rof_ctx!(), &mut buf)?;
+//! assert_eq!(std::str::from_utf8(&buf)?, "ADA ok!");
+//! # Ok::<(), anyhow::Error>(())
+//! ```
+//!
+//! # Proc macros and `RofType`
+//!
+//! [`function`] / [`method`] are collected by [`Rof::new`] / [`Rof::html`].
+//! [`RofType`] maps a named-field struct to a template object so it can be a
+//! function argument or return value.
+//!
+//! ```
+//! use rof::value::RofValue;
+//!
+//! #[rof::function]
+//! fn concat_all(args: &[RofValue]) -> String {
+//!   args.iter().map(|v| v.to_string()).collect()
+//! }
+//!
+//! #[rof::method(array, name = "sum")]
+//! fn sum(this: Vec<i64>) -> i64 {
+//!   this.iter().sum()
+//! }
+//!
+//! #[derive(rof::RofType)]
+//! struct Point {
+//!   x: i64,
+//!   y: i64,
+//! }
+//!
+//! #[rof::function]
+//! fn hypot(p: Point) -> i64 {
+//!   p.x * p.x + p.y * p.y
+//! }
+//!
+//! fn main() -> anyhow::Result<()> {
+//!   let rof = rof::Rof::new(Default::default());
+//!   let mut buf = Vec::new();
+//!   rof.render_code(
+//!     r#"{%concat_all(1, "x")%} {%[2, 3].sum()%} {%hypot({ x: 3, y: 4 })%}"#,
+//!     rof::rof_ctx!(),
+//!     &mut buf,
+//!   )?;
+//!   assert_eq!(std::str::from_utf8(&buf)?, "1x 5 25");
+//!   Ok(())
+//! }
 //! ```
 
 use std::{
@@ -73,6 +159,7 @@ pub use inventory as __inventory;
 pub use convert::{FromRofArg, IntoRofRet};
 pub use escape::{AutoEscape, TemplateOptions};
 pub use func::registry::RegisteredFn;
+#[doc(inline)]
 pub use rof_macros::{function, method, RofType};
 
 #[derive(Debug, PartialEq, Eq, Hash, Clone)]
@@ -200,6 +287,21 @@ fn apply_watch_event(
   }
 }
 
+/// Compiled template engine.
+///
+/// Configure with `&mut self` (`add_template`, `register_*`, `watch`), then share
+/// [`std::sync::Arc<Rof>`]. Do not share [`RofContext`] / [`RofValue`] (`!Send`).
+///
+/// ```
+/// use rof::{rof_ctx, Rof};
+///
+/// let mut rof = Rof::html();
+/// rof.add_template("hi", "Hi {%$.name%}")?;
+/// let mut buf = Vec::new();
+/// rof.render("hi", rof_ctx!({ name: "Ada" }), &mut buf)?;
+/// assert_eq!(&buf, b"Hi Ada");
+/// # Ok::<(), anyhow::Error>(())
+/// ```
 #[derive(Clone)]
 pub struct Rof {
   pub options: Arc<RofOptions>,
@@ -273,7 +375,10 @@ impl RofOptions {
 }
 
 impl Rof {
-  /// Create a new Rof Template Engine
+  /// Create an engine. Default [`RofOptions::auto_escape`] is [`AutoEscape::None`].
+  ///
+  /// HTML apps should use [`Rof::html`] instead. `#[rof::function]` / `#[rof::method]`
+  /// in this binary are collected here.
   pub fn new(mut options: RofOptions) -> Self {
     if !options.template_dir.is_absolute() {
       options.template_dir = get_absolute_path(options.template_dir, &get_work_dir());
@@ -294,7 +399,19 @@ impl Rof {
   }
   /// HTML-oriented engine: [`AutoEscape::Html`] with otherwise default options.
   ///
-  /// [`Rof::new`] still defaults to [`AutoEscape::None`].
+  /// [`Rof::new`] still defaults to [`AutoEscape::None`]. Static text is never
+  /// escaped; `{%safe(html)%}` marks trusted markup.
+  ///
+  /// ```
+  /// use rof::{rof_ctx, Rof};
+  ///
+  /// let mut rof = Rof::html();
+  /// rof.add_template("t", "{%$.x%}|{%safe($.x)%}")?;
+  /// let mut buf = Vec::new();
+  /// rof.render("t", rof_ctx!({ x: "<em>" }), &mut buf)?;
+  /// assert_eq!(std::str::from_utf8(&buf)?, "&lt;em&gt;|<em>");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn html() -> Self {
     Self::new(RofOptions::html())
   }
@@ -327,9 +444,26 @@ impl Rof {
     self.funcs.discover();
     self
   }
-  /// Register a global function, e.g. `{%concat_all(1, 2)%}`.
+  /// Register a global function, e.g. `{%upper("ada")%}`.
   ///
-  /// Registrations belong to this engine instance (and its clones), not the process.
+  /// Closures must be `Send + Sync + 'static`. They live in this engine's frozen
+  /// table; clone then `register_*` copy-on-writes and leaves the old `Arc<Rof>`
+  /// unchanged. Same name shadows a builtin.
+  ///
+  /// ```
+  /// use rof::{rof_ctx, value::RofValue, Rof};
+  ///
+  /// let mut rof = Rof::new(Default::default());
+  /// rof.register_fn("upper", |args, _| {
+  ///   Ok(RofValue::from(
+  ///     args.first().map(|v| v.to_string().to_uppercase()).unwrap_or_default(),
+  ///   ))
+  /// });
+  /// let mut buf = Vec::new();
+  /// rof.render_code(r#"{%upper("ada")%}"#, rof_ctx!(), &mut buf)?;
+  /// assert_eq!(&buf, b"ADA");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn register_fn<N, F>(&mut self, name: N, func: F) -> &mut Self
   where
     N: Into<String>,
@@ -343,7 +477,23 @@ impl Rof {
   /// Register a prototype method, e.g. `{%"abc".reverse()%}`.
   ///
   /// Use [`FuncType::StringProto`], [`FuncType::ArrayProto`],
-  /// [`FuncType::ObjectProto`] or [`FuncType::DateProto`].
+  /// [`FuncType::ObjectProto`] or [`FuncType::DateProto`]. The first closure
+  /// argument is `this`.
+  ///
+  /// ```
+  /// use rof::{func::FuncType, rof_ctx, value::RofValue, Rof};
+  ///
+  /// let mut rof = Rof::new(Default::default());
+  /// rof.register_method(FuncType::StringProto, "reverse", |this, _, _| {
+  ///   Ok(RofValue::from(
+  ///     this.as_str().map(|s| s.chars().rev().collect::<String>()).unwrap_or_default(),
+  ///   ))
+  /// });
+  /// let mut buf = Vec::new();
+  /// rof.render_code(r#"{%"rof".reverse()%}"#, rof_ctx!(), &mut buf)?;
+  /// assert_eq!(&buf, b"for");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn register_method<N, F>(&mut self, ty: FuncType, name: N, func: F) -> &mut Self
   where
     N: Into<String>,
@@ -353,6 +503,17 @@ impl Rof {
     self
   }
   /// Register a named code template using the engine default escape mode.
+  ///
+  /// ```
+  /// use rof::{rof_ctx, Rof};
+  ///
+  /// let mut rof = Rof::new(Default::default());
+  /// rof.add_template("hi", "Hi {%$.name%}")?;
+  /// let mut buf = Vec::new();
+  /// rof.render("hi", rof_ctx!({ name: "Ada" }), &mut buf)?;
+  /// assert_eq!(&buf, b"Hi Ada");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn add_template<C: AsRef<[Byte]> + ?Sized>(
     &mut self,
     tmpl_name: &str,
@@ -362,6 +523,8 @@ impl Rof {
   }
 
   /// Register a named code template with per-template options (e.g. HTML escape).
+  ///
+  /// See [`AutoEscape`] and [`TemplateOptions`] for a mail-vs-HTML example.
   pub fn add_template_with<C: AsRef<[Byte]> + ?Sized>(
     &mut self,
     tmpl_name: &str,
@@ -441,7 +604,22 @@ impl Rof {
     Ok(())
   }
 
-  /// render a template file
+  /// Render a named template or a file path.
+  ///
+  /// Named keys come from [`Rof::add_template`]. Paths resolve against
+  /// [`RofOptions::template_dir`]. Bind data with [`crate::rof_ctx`] (or reuse a tree
+  /// via [`Rof::render_value`]).
+  ///
+  /// ```
+  /// use rof::{rof_ctx, Rof};
+  ///
+  /// let mut rof = Rof::new(Default::default());
+  /// rof.add_template("sum", "{%$.a + $.b%}")?;
+  /// let mut buf = Vec::new();
+  /// rof.render("sum", rof_ctx!({ a: 1, b: 2 }), &mut buf)?;
+  /// assert_eq!(&buf, b"3");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn render<T: Into<TmplKey>, W: Write>(
     &self,
     tmpl_key: T,
@@ -492,8 +670,21 @@ impl Rof {
     template.render(&mut ctx, buffer)
   }
 
-  /// Render using an existing `RofValue` as `$`, without serde reconstruction.
+  /// Render using an existing [`RofValue`] as `$`, without serde reconstruction.
   /// Clone the value (cheap `Rc` bump) to render the same tree more than once.
+  ///
+  /// ```
+  /// use rof::{rof_ctx, Rof};
+  ///
+  /// let mut rof = Rof::new(Default::default());
+  /// rof.add_template("hi", "Hi {%$.name%}")?;
+  /// let ctx = rof_ctx!({ name: "Ada" });
+  /// let data = ctx.data().clone();
+  /// let mut buf = Vec::new();
+  /// rof.render_value("hi", data, &mut buf)?;
+  /// assert_eq!(&buf, b"Hi Ada");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn render_value<T: Into<TmplKey>, W: Write>(
     &self,
     tmpl_key: T,
@@ -504,6 +695,16 @@ impl Rof {
   }
 
   /// Render a code string using the engine default escape mode.
+  ///
+  /// ```
+  /// use rof::{rof_ctx, Rof};
+  ///
+  /// let rof = Rof::new(Default::default());
+  /// let mut buf = Vec::new();
+  /// rof.render_code("{%1 + 2%} {%$.name%}", rof_ctx!({ name: "Ada" }), &mut buf)?;
+  /// assert_eq!(std::str::from_utf8(&buf)?, "3 Ada");
+  /// # Ok::<(), anyhow::Error>(())
+  /// ```
   pub fn render_code<C: AsRef<[Byte]> + ?Sized, W: Write>(
     &self,
     code: &C,

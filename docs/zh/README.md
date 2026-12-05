@@ -20,7 +20,7 @@ ROF 是面向 Rust 的类 JavaScript 模板引擎。这篇首页只做**导航**
 | 跑 / 解读 `cargo bench` | [基准](benchmarks.md) |
 | 改测试、同步文档 | [贡献](contributing.md) |
 
-仓库根目录的 [README.zh-CN.md](../../README.zh-CN.md) 是对外 landing page（定位 + 30 秒上手 + 指向这里），**不**再展开完整语法表。
+仓库根目录的 [README.zh-CN.md](../../README.zh-CN.md) 是对外 landing page（定位 + 30 秒上手 + 高级用法 + 指向这里），**不**再展开完整语法表。
 
 ## 一句话定位
 

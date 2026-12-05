@@ -51,6 +51,114 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
+## 高级用法
+
+上面的 Hello World 只是下限。模板里可以直接写类 JS 表达式；一个 `Rof` 还可以挂 **宿主函数**、**类型方法** 和 **Rust 原生类型**。
+
+### 自定义函数与类型方法
+
+`register_fn` 加全局函数；`register_method` 给 `String` / `Array` / `Object` / `Date` 加方法（`FuncType::{String,Array,Object,Date}Proto`）。同名覆盖内置。下面这个购物车还用了 `filter` / `map` / `reduce`、可选链、`include` 和 `for-in`：
+
+```rust
+use rof::{func::FuncType, rof_ctx, value::RofValue, Rof};
+
+fn main() -> anyhow::Result<()> {
+  let mut rof = Rof::html();
+  rof
+    .register_fn("money", |args, _| {
+      let n = args.first().and_then(|v| v.as_f64()).unwrap_or(0.0);
+      Ok(RofValue::from(format!("${:.2}", n)))
+    })
+    .register_method(FuncType::StringProto, "slug", |this, _, _| {
+      Ok(RofValue::from(
+        this
+          .as_str()
+          .map(|s| s.trim().to_lowercase().replace(' ', "-"))
+          .unwrap_or_default(),
+      ))
+    })
+    .add_template("row", "{%$.name%} × {%$.qty%} = {%money($.qty * $.price)%}")?
+    .add_template(
+      "cart",
+      r#"<h1>{%$.title.slug()%}</h1>
+{%for((item, i) in $.items.filter(x => x.ok))%}{%i%}. {%include("row", item)%}
+{%/for%}<p>{%$.items.filter(x => x.ok).map(x => x.name).join(" · ")%}</p>
+<p>{%money($.items.filter(x => x.ok).map(x => x.qty * x.price).reduce((a, b) => a + b, 0))%}</p>
+<p>{%$.user?.city ?? "n/a"%}</p>"#,
+    )?;
+
+  let mut buf = Vec::new();
+  rof.render(
+    "cart",
+    rof_ctx!({
+      title: "Ada Lovelace",
+      user: { city: "Paris" },
+      items: [
+        { name: "pen", qty: 2, price: 3, ok: true },
+        { name: "skip", qty: 9, price: 1, ok: false },
+        { name: "ink", qty: 1, price: 4, ok: true },
+      ],
+    }),
+    &mut buf,
+  )?;
+  print!("{}", std::str::from_utf8(&buf)?);
+  Ok(())
+}
+```
+
+输出：
+
+```
+<h1>ada-lovelace</h1>
+0. pen × 2 = $6.00
+1. ink × 1 = $4.00
+<p>pen · ink</p>
+<p>$10.00</p>
+<p>Paris</p>
+```
+
+### 过程宏与 `RofType`
+
+`Rof::new()` / `Rof::html()` 会收集当前二进制里的 `#[rof::function]` / `#[rof::method]`。`#[derive(RofType)]` 把 Rust 结构体映射成模板对象，可作函数参数或返回值：
+
+```rust
+use rof::value::RofValue;
+
+#[rof::function]
+fn concat_all(args: &[RofValue]) -> String {
+  args.iter().map(|v| v.to_string()).collect()
+}
+
+#[rof::method(array, name = "sum")]
+fn sum(this: Vec<i64>) -> i64 {
+  this.iter().sum()
+}
+
+#[derive(rof::RofType)]
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+#[rof::function]
+fn hypot(p: Point) -> i64 {
+  p.x * p.x + p.y * p.y
+}
+
+#[rof::function]
+fn origin() -> Point {
+  Point { x: 0, y: 0 }
+}
+```
+
+```
+{%concat_all(1, "x")%} {%hypot({ x: 3, y: 4 })%} {%[2, 3].sum()%} {%origin().x%}
+```
+
+输出：`1x 25 5 0`
+
+签名、`FromRofArg` / `IntoRofRet`、以及 clone 后再 `register_*` 的写时复制：[自定义函数](docs/zh/custom.md)。更多片段：[用例 §14](docs/zh/examples.md#14-自定义函数与方法)。
+
 ## 文档分工
 
 根目录 README 只负责定位和入口。细则全部在 `docs/zh`：

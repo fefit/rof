@@ -27,7 +27,7 @@ cargo llvm-cov --all-features --lcov --output-path lcov.info
 cargo test --no-default-features
 ```
 
-`src/lib.rs` 顶部的 `//!` 示例是 doctest，`cargo test --doc` 会编过；llvm-cov 默认也会带上它们。
+Rustdoc 用例（crate 顶部的 `//!`，以及 [`Rof`](../../src/lib.rs)、`register_fn` / `register_method`、[`rof_ctx!`](../../src/context/mod.rs)、`RofType` 上的 `///`）是 doctest，`cargo test --doc` 会编过；llvm-cov 默认也会带上它们。
 
 ## CI
 

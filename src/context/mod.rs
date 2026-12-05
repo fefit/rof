@@ -561,6 +561,13 @@ impl RofContext {
   }
 }
 
+/// Build a [`RofValue`] from a JS-like literal. Prefer [`crate::rof_ctx`] when you
+/// need a render context.
+///
+/// ```
+/// let v = rof::rof_value!({ n: 1, items: ["a", "b"] });
+/// assert_eq!(v.to_string(), "[object Object]");
+/// ```
 #[macro_export]
 macro_rules! rof_value {
   // array
@@ -601,6 +608,7 @@ macro_rules! rof_value {
   };
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_array {
   // all items extracted
@@ -641,6 +649,7 @@ macro_rules! rof_value_array {
   }};
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_array_comma {
   // must have a comma after array element
@@ -657,6 +666,7 @@ macro_rules! rof_value_array_comma {
   };
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_object_key {
   // end of the object
@@ -683,6 +693,7 @@ macro_rules! rof_value_object_key {
   };
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_object_comma {
   // must have a comma after key value pair in object
@@ -699,6 +710,7 @@ macro_rules! rof_value_object_comma {
   };
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_object_value {
   // 'null' element
@@ -735,11 +747,26 @@ macro_rules! rof_value_object_value {
   }};
 }
 
+#[doc(hidden)]
 #[macro_export]
 macro_rules! rof_value_unexpected {
   ($unexpected:tt) => {};
 }
 
+/// Build a [`RofContext`] from a JS-like literal. `rof_ctx!()` is an empty object.
+///
+/// Accepts numbers, strings, booleans, `null`, arrays, objects, and identifiers
+/// that implement [`serde::Serialize`].
+///
+/// ```
+/// use rof::{rof_ctx, Rof};
+///
+/// let rof = Rof::new(Default::default());
+/// let mut buf = Vec::new();
+/// rof.render_code("{%$.n + 1%} {%$.title%}", rof_ctx!({ title: "ROF", n: 2 }), &mut buf)?;
+/// assert_eq!(std::str::from_utf8(&buf)?, "3 ROF");
+/// # Ok::<(), anyhow::Error>(())
+/// ```
 #[macro_export]
 macro_rules! rof_ctx {
   ($($tt: tt)*) => {

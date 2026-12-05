@@ -27,7 +27,7 @@ cargo llvm-cov --all-features --lcov --output-path lcov.info
 cargo test --no-default-features
 ```
 
-The `//!` examples at the top of `src/lib.rs` are doctests (`cargo test --doc`). llvm-cov includes them by default.
+Rustdoc examples (`//!` on the crate, `///` on [`Rof`](../../src/lib.rs), `register_fn` / `register_method`, [`rof_ctx!`](../../src/context/mod.rs), `RofType`) are doctests (`cargo test --doc`). llvm-cov includes them by default.
 
 ## CI
 

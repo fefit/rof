@@ -20,7 +20,7 @@ Chinese mirrors this tree: [docs/zh](../zh/README.md). Keep both sides in sync w
 | Run / read `cargo bench` | [Benchmarks](benchmarks.md) |
 | Change tests, keep docs in sync | [Contributing](contributing.md) |
 
-The repo-root [README.md](../../README.md) is the public landing page (positioning, 30-second start, pointers here). It does **not** duplicate the full syntax tables.
+The repo-root [README.md](../../README.md) is the public landing page (positioning, 30-second start, advanced usage, pointers here). It does **not** duplicate the full syntax tables.
 
 ## One-line pitch
 

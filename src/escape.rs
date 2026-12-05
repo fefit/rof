@@ -5,6 +5,21 @@ use std::io::{self, Write};
 /// Engine-wide default is [`AutoEscape::None`]: not every template is HTML.
 /// Set [`crate::RofOptions::auto_escape`] or per-template [`TemplateOptions`]
 /// to enable HTML escaping.
+///
+/// ```
+/// use rof::{escape::{AutoEscape, TemplateOptions}, rof_ctx, Rof};
+///
+/// let mut rof = Rof::new(Default::default());
+/// rof.add_template_with(
+///   "t",
+///   "{%$.x%}",
+///   TemplateOptions::new().auto_escape(AutoEscape::Html),
+/// )?;
+/// let mut buf = Vec::new();
+/// rof.render("t", rof_ctx!({ x: "<em>" }), &mut buf)?;
+/// assert_eq!(std::str::from_utf8(&buf)?, "&lt;em&gt;");
+/// # Ok::<(), anyhow::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum AutoEscape {
   #[default]
@@ -15,6 +30,21 @@ pub enum AutoEscape {
 /// Options applied when registering or compiling one template.
 ///
 /// `None` on a field means inherit the engine default.
+///
+/// ```
+/// use rof::{escape::{AutoEscape, TemplateOptions}, rof_ctx, Rof};
+///
+/// let mut rof = Rof::html();
+/// rof.add_template_with(
+///   "mail.txt",
+///   "Hello {%$.user%}",
+///   TemplateOptions::new().auto_escape(AutoEscape::None),
+/// )?;
+/// let mut buf = Vec::new();
+/// rof.render("mail.txt", rof_ctx!({ user: "<Ada>" }), &mut buf)?;
+/// assert_eq!(std::str::from_utf8(&buf)?, "Hello <Ada>");
+/// # Ok::<(), anyhow::Error>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct TemplateOptions {
   pub auto_escape: Option<AutoEscape>,
