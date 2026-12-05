@@ -20,7 +20,7 @@ pub struct RegExp {
 
 impl ToNumber for RegExp {
   fn to_number(&self) -> RofValue {
-    RofValue::from(f64::NAN)
+    RofValue::from(<f64>::NAN)
   }
 }
 
@@ -203,7 +203,7 @@ impl TypeOf for ForRange {
 
 impl ToNumber for ForRange {
   fn to_number(&self) -> RofValue {
-    RofValue::from(f64::NAN)
+    RofValue::from(<f64>::NAN)
   }
 }
 

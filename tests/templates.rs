@@ -52,6 +52,8 @@ fn render(rof: &Rof, name: &str, ctx: RofContext) -> String {
 }
 
 fn eq(name: &str, got: &str, expected: &str) {
+  let got = got.replace("\r\n", "\n");
+  let expected = expected.replace("\r\n", "\n");
   if got != expected {
     panic!(
       "template {}\n--- got ---\n{:?}\n{}\n--- expected ---\n{:?}\n{}",

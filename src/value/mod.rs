@@ -1176,7 +1176,7 @@ impl RofValue {
     let kind: Result<i64, f64> = match n.borrow().deref() {
       Value::Int(a) => Ok(*a),
       Value::Float(a) => Err(*a),
-      _ => Err(f64::NAN),
+      _ => Err(<f64>::NAN),
     };
     match kind {
       Ok(a) => match a.checked_add(delta) {
@@ -2748,14 +2748,14 @@ mod tests {
       "[object Object]"
     );
     assert!(Value::Int(0).is_false());
-    assert!(Value::Float(f64::NAN).is_false());
+    assert!(Value::Float(<f64>::NAN).is_false());
     assert!(Value::from("").is_false());
     assert!(!Value::from(vec![RofValue::from(1i64)]).is_false());
     assert_eq!(Value::Int(3).as_f64(), Some(3.0));
     let c = ConstValue::String(RofStr::from("ok"));
     assert!(c.is_true());
     assert!(ConstValue::Int(0).is_false());
-    assert!(ConstValue::Float(f64::NAN).is_false());
+    assert!(ConstValue::Float(<f64>::NAN).is_false());
     assert!(ConstValue::Undefined.is_false());
     let mut out = vec![];
     c.write_raw(&mut out).unwrap();
@@ -2835,7 +2835,7 @@ mod tests {
       ConstValue::Int(0),
       ConstValue::Int(4),
       ConstValue::Float(0.0),
-      ConstValue::Float(f64::NAN),
+      ConstValue::Float(<f64>::NAN),
       ConstValue::String(RofStr::from("")),
       ConstValue::String(RofStr::from("<x>")),
     ] {

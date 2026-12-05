@@ -79,7 +79,7 @@ fn utils_and_tokens_are_exercised() -> GenResult<()> {
   assert_eq!(fix_array_index(&RofValue::from(-1i64), 4), 3);
   assert_eq!(fix_array_index(&RofValue::from(-10i64), 4), 0);
   assert_eq!(fix_array_index(&RofValue::from(99i64), 4), 4);
-  assert_eq!(fix_array_index(&RofValue::from(f64::NAN), 4), 0);
+  assert_eq!(fix_array_index(&RofValue::from(<f64>::NAN), 4), 0);
   assert_eq!(fix_array_index(&RofValue::from(1.9), 4), 1);
   assert_eq!(fix_array_index(&RofValue::from("x"), 4), 0);
   let region = get_code_line_col(b"a\r\nb\nc", 6);

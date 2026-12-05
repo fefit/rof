@@ -551,7 +551,7 @@ mod tests {
     let this = Some(RofValue::from("aba"));
     let mut ctx = RofContext::new();
     let mut out = vec![];
-    let nan = RofValue::from(f64::NAN);
+    let nan = RofValue::from(<f64>::NAN);
     let inf = RofValue::from(f64::INFINITY);
     let _ = fns.get("endsWith").unwrap()(&this, vec![RofValue::from(1i64)], &mut ctx, &mut out);
     let _ = fns.get("repeat").unwrap()(&this, vec![nan.clone()], &mut ctx, &mut out);

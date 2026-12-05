@@ -98,13 +98,13 @@ impl ToPrimitive for RofValue {
     match self.borrow().deref() {
       Value::Int(_) | Value::Float(_) | Value::String(_) | Value::Bool(_) => self.clone(),
       Value::Null => 0.into(),
-      Value::Undefined => f64::NAN.into(),
+      Value::Undefined => <f64>::NAN.into(),
       Value::Object(_)
       | Value::Array(_)
       | Value::Function(_)
       | Value::Extend(_)
       | Value::Date(_) => self.to_string().into(),
-      Value::Keyword(_) => f64::NAN.into(),
+      Value::Keyword(_) => <f64>::NAN.into(),
     }
   }
 }
@@ -118,11 +118,11 @@ impl ToNumber for RofValue {
   fn to_number(&self) -> RofValue {
     match self.borrow().deref() {
       Value::Int(_) | Value::Float(_) => self.clone(),
-      Value::Undefined => f64::NAN.into(),
+      Value::Undefined => <f64>::NAN.into(),
       Value::Null => 0.into(),
       Value::Bool(bl) => (if *bl { 1 } else { 0 }).into(),
       Value::String(cur_str) => str_to_number_value(cur_str),
-      Value::Keyword(_) => f64::NAN.into(),
+      Value::Keyword(_) => <f64>::NAN.into(),
       Value::Date(date) => date.timestamp_millis().into(),
       Value::Extend(ext_value) => ext_value.to_number(),
       _ => str_to_number_value(&self.to_string()),
@@ -366,7 +366,7 @@ impl Rem for RofValue {
     if let (Some(a), Some(b)) = (num_i64(&left), num_i64(&right)) {
       a.checked_rem(b)
         .map(RofValue::from)
-        .unwrap_or_else(|| f64::NAN.into())
+        .unwrap_or_else(|| <f64>::NAN.into())
     } else {
       (num_f64(&left) % num_f64(&right)).into()
     }

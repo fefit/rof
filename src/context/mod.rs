@@ -240,7 +240,7 @@ impl RofContext {
       return Some(RofValue::from(f64::INFINITY));
     }
     if name == "NaN" {
-      return Some(RofValue::from(f64::NAN));
+      return Some(RofValue::from(<f64>::NAN));
     }
     for scope in self.scopes.iter().rev() {
       if let Some(value) = scope.get(name) {
@@ -378,7 +378,7 @@ impl RofContext {
       return Ok(true);
     }
     if name == "NaN" {
-      RofValue::from(f64::NAN).write_rendered(writer, mode)?;
+      RofValue::from(<f64>::NAN).write_rendered(writer, mode)?;
       return Ok(true);
     }
     if let Some(func) = self.funcs.get(FuncType::Global, name) {

@@ -336,7 +336,7 @@ fn emit(ops: &mut Vec<ExprOp>, expr: TypedExpr<'_>) -> GenResult<()> {
       } else if ident.value.as_ref() == b"Infinity" {
         ops.push(ExprOp::Const(ConstValue::Float(f64::INFINITY)));
       } else if ident.value.as_ref() == b"NaN" {
-        ops.push(ExprOp::Const(ConstValue::Float(f64::NAN)));
+        ops.push(ExprOp::Const(ConstValue::Float(<f64>::NAN)));
       } else {
         ops.push(ExprOp::Ident(ident_to_str(&ident)));
       }

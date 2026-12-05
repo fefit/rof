@@ -168,7 +168,7 @@ pub fn get_work_dir() -> PathBuf {
 
 fn parse_hex_number(hex: &str, neg: bool) -> RofValue {
   if hex.is_empty() || hex.len() > 256 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-    return f64::NAN.into();
+    return <f64>::NAN.into();
   }
   if let Ok(n) = i64::from_str_radix(hex, 16) {
     if neg {
@@ -185,7 +185,7 @@ fn parse_hex_number(hex: &str, neg: bool) -> RofValue {
       b'0'..=b'9' => (b - b'0') as f64,
       b'a'..=b'f' => (b - b'a' + 10) as f64,
       b'A'..=b'F' => (b - b'A' + 10) as f64,
-      _ => return f64::NAN.into(),
+      _ => return <f64>::NAN.into(),
     };
     acc = acc.mul_add(16.0, d);
   }
@@ -227,7 +227,7 @@ pub fn str_to_number_value(cur_str: &str) -> RofValue {
       num.into()
     }
   } else {
-    f64::NAN.into()
+    <f64>::NAN.into()
   }
 }
 
@@ -361,7 +361,7 @@ mod tests {
     assert_eq!(fix_array_index(&RofValue::from(-1i64), 4), 3);
     assert_eq!(fix_array_index(&RofValue::from(-10i64), 4), 0);
     assert_eq!(fix_array_index(&RofValue::from(99i64), 4), 4);
-    assert_eq!(fix_array_index(&RofValue::from(f64::NAN), 4), 0);
+    assert_eq!(fix_array_index(&RofValue::from(<f64>::NAN), 4), 0);
     assert_eq!(fix_array_index(&RofValue::from(1.9), 4), 1);
     assert_eq!(fix_array_index(&RofValue::from("x"), 4), 0);
     let region = get_code_line_col(b"a\r\nb\nc", 6);

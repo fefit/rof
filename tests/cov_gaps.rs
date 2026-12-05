@@ -295,7 +295,7 @@ fn string_proto_edge_args() -> GenResult<()> {
     "false"
   );
   assert_eq!(
-    call("repeat", vec![RofValue::from(f64::NAN)])?.to_string(),
+    call("repeat", vec![RofValue::from(<f64>::NAN)])?.to_string(),
     ""
   );
   assert!(call("repeat", vec![RofValue::from(f64::INFINITY)]).is_err());
@@ -308,11 +308,11 @@ fn string_proto_edge_args() -> GenResult<()> {
     "-1"
   );
   assert!(call("codePointAt", vec![RofValue::from(-1i64)])?.is_undefined());
-  assert!(call("codePointAt", vec![RofValue::from(f64::NAN)])?.is_undefined());
+  assert!(call("codePointAt", vec![RofValue::from(<f64>::NAN)])?.is_undefined());
   assert!(call("codePointAt", vec![RofValue::from(f64::INFINITY)])?.is_undefined());
   assert!(!call("codePointAt", vec![RofValue::from(1.2)])?.is_undefined());
   assert!(call("padStart", vec![RofValue::from(f64::INFINITY)]).is_err());
-  let _ = call("padStart", vec![RofValue::from(f64::NAN)])?;
+  let _ = call("padStart", vec![RofValue::from(<f64>::NAN)])?;
   let _ = call("padStart", vec![RofValue::from("z")])?;
   let _ = call("padStart", vec![RofValue::from(8i64)])?;
   let _ = call(
@@ -327,7 +327,7 @@ fn string_proto_edge_args() -> GenResult<()> {
   assert_eq!(padded.to_string(), "xyxhello");
   let _ = call("padStart", vec![RofValue::from(2i64)])?;
   assert!(call("padEnd", vec![RofValue::from(f64::INFINITY)]).is_err());
-  let _ = call("padEnd", vec![RofValue::from(f64::NAN)])?;
+  let _ = call("padEnd", vec![RofValue::from(<f64>::NAN)])?;
   let _ = call("padEnd", vec![RofValue::from("z")])?;
   let _ = call("padEnd", vec![RofValue::from(8i64)])?;
   let _ = call("padEnd", vec![RofValue::from(8i64), RofValue::undefined()])?;

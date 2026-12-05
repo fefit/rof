@@ -202,7 +202,7 @@ fn value_ops_primitive_eq_json_and_keywords() -> GenResult<()> {
 
   let json = RofValue::from(f64::INFINITY).to_stringify_json()?;
   assert_eq!(json.to_string(), "null");
-  let json = RofValue::from(f64::NAN).to_stringify_json()?;
+  let json = RofValue::from(<f64>::NAN).to_stringify_json()?;
   assert_eq!(json.to_string(), "null");
   let _ = RofValue::undefined().to_stringify_json()?;
   let _ = RofValue::from(true).to_stringify_json()?;
