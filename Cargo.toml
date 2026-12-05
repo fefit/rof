@@ -5,9 +5,20 @@ members = [".", "rof-macros"]
 name = "rof"
 version = "0.1.0"
 edition = "2018"
+rust-version = "1.91"
+license = "MIT"
+description = "JavaScript-like template engine for Rust"
+repository = "https://github.com/fefit/rof"
+homepage = "https://github.com/fefit/rof"
+documentation = "https://docs.rs/rof"
+readme = "README.md"
+keywords = ["template", "engine", "html", "javascript"]
+categories = ["template-engine"]
+exclude = ["benches/"]
 autobenches = false
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 anyhow = "1.0.105"

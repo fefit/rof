@@ -2,6 +2,12 @@
 name = "rof-macros"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.91"
+license = "MIT"
+description = "Proc macros for the rof template engine"
+repository = "https://github.com/fefit/rof"
+homepage = "https://github.com/fefit/rof"
+documentation = "https://docs.rs/rof"
 
 [lib]
 proc-macro = true
