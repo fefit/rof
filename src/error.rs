@@ -71,6 +71,7 @@ impl SerdeSerError for ValueSerializeError {
 pub enum TemplateError {
   UnexpectedLeftDelimiter(String, CodeRange),
   UnclosedCommentBlock(String, CodeRange),
+  UnclosedBlock(&'static str, CodeRange),
   UnkownEndBlock(String, CodeRange),
   EmptyBlock(CodeRange),
   UnexpectedLoopKeyword(LoopKeyword, CodeRange),
@@ -96,6 +97,9 @@ impl TemplateError {
       }
       TemplateError::UnclosedCommentBlock(start_tag, _) => {
         format!("unclosed comment block '{start_tag}'")
+      }
+      TemplateError::UnclosedBlock(kind, _) => {
+        format!("unclosed '{kind}' block")
       }
       TemplateError::EmptyBlock(_) => String::from("empty expression"),
       TemplateError::UnmatchedRawBlock(_) => String::from("unmatched raw block"),
@@ -125,6 +129,7 @@ impl TemplateError {
     match self {
       TemplateError::UnexpectedLeftDelimiter(_, location)
       | TemplateError::UnclosedCommentBlock(_, location)
+      | TemplateError::UnclosedBlock(_, location)
       | TemplateError::UnkownEndBlock(_, location)
       | TemplateError::EmptyBlock(location)
       | TemplateError::UnmatchedRawBlock(location)
@@ -381,6 +386,10 @@ mod tests {
     let compile = TemplateError::DynamicIncludeDisabled((0, 4));
     assert!(!compile.is_runtime());
     assert!(compile.to_string().contains("dynamic include"));
+    let unclosed = TemplateError::UnclosedBlock("if", (0, 8));
+    assert_eq!(unclosed.to_string(), "unclosed 'if' block");
+    assert!(!unclosed.is_runtime());
+    unclosed.report(b"{%if(true)%}x", None);
   }
 
   #[test]

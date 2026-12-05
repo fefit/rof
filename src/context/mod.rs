@@ -236,6 +236,12 @@ impl RofContext {
     if name == "ROF_RD" {
       return Some(RofValue::from(self.delim_rd.clone()));
     }
+    if name == "Infinity" {
+      return Some(RofValue::from(f64::INFINITY));
+    }
+    if name == "NaN" {
+      return Some(RofValue::from(f64::NAN));
+    }
     for scope in self.scopes.iter().rev() {
       if let Some(value) = scope.get(name) {
         return Some(value.clone());
@@ -367,6 +373,14 @@ impl RofContext {
       Value::String(self.delim_rd.clone()).write_raw(writer)?;
       return Ok(true);
     }
+    if name == "Infinity" {
+      RofValue::from(f64::INFINITY).write_rendered(writer, mode)?;
+      return Ok(true);
+    }
+    if name == "NaN" {
+      RofValue::from(f64::NAN).write_rendered(writer, mode)?;
+      return Ok(true);
+    }
     if let Some(func) = self.funcs.get(FuncType::Global, name) {
       bind_custom_func(None, func).write_rendered(writer, mode)?;
       return Ok(true);
@@ -450,6 +464,11 @@ impl RofContext {
       let mut circles: Vec<String> = self.include_stack.iter().map(|k| k.to_string()).collect();
       circles.push(key.to_string());
       return Err(RuntimeError::CircleInclude(pos, circles).into());
+    }
+    if self.include_stack.len() >= 64 {
+      return Err(
+        RuntimeError::InvalidArgument(pos, String::from("include nested too deeply")).into(),
+      );
     }
     self.include_stack.push(key);
     Ok(())
@@ -578,7 +597,7 @@ macro_rules! rof_value {
   };
   // empty
   () => {
-    $crate::value::RofValue::undefined()
+    $crate::value::RofValue::from($crate::value::RofObject::default())
   };
 }
 

@@ -213,7 +213,7 @@ impl Template {
         break;
       }
     }
-    let emitted = emit.finish();
+    let emitted = emit.finish()?;
     Ok(Template {
       file_path: opt_file_path.cloned(),
       source,

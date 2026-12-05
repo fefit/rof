@@ -173,7 +173,7 @@ fn file_templates_showcase_every_capability() -> GenResult<()> {
   eq(
     "operators.rof",
     &render(&rof, "operators.rof", rof_ctx!({ n: 3 })),
-    "7|8|1|16|4|-1|1|7|4\nfalse|true|true|false|true|true|true|true\n0|5|x|5|7|true|3\nsmall|3|3|-4\n",
+    "7|8|1|16|4|4|-1|1|7|4\nfalse|true|true|false|true|true|true|true\n0|5|x|5|7|true|3\nsmall|3|3|-4|0|0|true\n",
   );
   eq(
     "assign.rof",

@@ -83,7 +83,7 @@ fn string_array_object_edges() -> GenResult<()> {
     {% re("a+").test("aaa") %}|
     {% re("a+").test(1) %}|
     {% [1].concat(2).join() %}|
-    {% [1,2,3].chunk().map(x => x.join('-')).join('|') %}|
+    {% [1,2,3].chunk(2).map(x => x.join('-')).join('|') %}|
     {% [1,2].includes() %}|
     {% [1,2].indexOf() %}|
     {% [1,2].lastIndexOf() %}|

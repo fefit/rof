@@ -150,31 +150,42 @@ fn discover_and_date_method() -> GenResult<()> {
   Ok(())
 }
 
+fn assert_err_contains(code: &str, needle: &str) {
+  let msg = render_err(code).to_string();
+  assert!(
+    msg.contains(needle),
+    "{} => {} (expected {:?})",
+    code,
+    msg,
+    needle
+  );
+}
+
 #[test]
 fn syntax_and_runtime_errors() {
   assert!(render_err("{%%}").downcast_ref::<TemplateError>().is_some());
-  let _ = render_err("{%* unclosed");
-  let _ = render_err("{%* comment");
-  let _ = render_err("{%raw%}no end");
-  let _ = render_err("{%/if%}");
-  let _ = render_err("{%/zzz%}");
-  let _ = render_err("{%break%}");
-  let _ = render_err("{%continue%}");
-  let _ = render_err("{%elseif(true)%}x{%/if%}");
-  let _ = render_err("{%1()%}");
-  let _ = render_err("{%null.a%}");
-  let _ = render_err("{%undefined.a = 1%}");
-  let _ = render_err("{%include()%}");
-  let _ = render_err("{%include(1)%}");
-  let _ = render_err("{%[1].map()%}");
-  let _ = render_err("{%[1].map(1)%}");
-  let _ = render_err("{%'ab'.match()%}");
-  let _ = render_err("{%date(0).format()%}");
-  let _ = render_err("{%re()%}");
-  let _ = render_err("{%object_keys()%}");
-  let _ = render_err("{%object_values()%}");
-  let _ = render_err("{%object_parse()%}");
-  let _ = render_err("{%'x'.repeat(-1)%}");
+  assert_err_contains("{%* unclosed", "unclosed comment");
+  assert_err_contains("{%* comment", "unclosed comment");
+  assert_err_contains("{%raw%}no end", "unmatched raw");
+  assert_err_contains("{%/if%}", "end block");
+  assert_err_contains("{%/zzz%}", "unknown end block");
+  assert_err_contains("{%break%}", "for");
+  assert_err_contains("{%continue%}", "for");
+  assert_err_contains("{%elseif(true)%}x{%/if%}", "if");
+  assert_err_contains("{%1()%}", "function");
+  assert_err_contains("{%undefined.a = 1%}", "undefined");
+  assert_err_contains("{%null.a()%}", "function");
+  assert_err_contains("{%include()%}", "include");
+  assert_err_contains("{%include(1)%}", "include");
+  assert_err_contains("{%[1].map()%}", "function");
+  assert_err_contains("{%[1].map(1)%}", "function");
+  assert_err_contains("{%'ab'.match()%}", "regexp");
+  assert_err_contains("{%date(0).format()%}", "format");
+  assert_err_contains("{%re()%}", "pattern");
+  assert_err_contains("{%object_keys()%}", "object");
+  assert_err_contains("{%object_values()%}", "object");
+  assert_err_contains("{%object_parse()%}", "object_parse");
+  assert_err_contains("{%'x'.repeat(-1)%}", "repeat");
 }
 
 #[test]

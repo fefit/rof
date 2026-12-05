@@ -100,21 +100,21 @@ Askama is generated Rust: a lower bound, not the same class. `—` means that en
 
 | Group | ROF | MiniJinja | Tera | Handlebars | Upon | Askama |
 |---|---:|---:|---:|---:|---:|---:|
-| `simple` | 116 ns | 135 ns | **68 ns** | 202 ns | 140 ns | 39 ns |
-| `escape` | 169 ns | 270 ns | 190 ns | 318 ns | 259 ns | 137 ns |
-| `teams` | **3.67 µs** | 9.12 µs | 5.30 µs | 28.90 µs | 10.00 µs | 1.07 µs |
-| `big_table` | **9.80 µs** | 39.08 µs | 15.26 µs | 88.63 µs | 16.77 µs | 4.32 µs |
-| `include` | **3.38 µs** | 9.90 µs | 5.21 µs | 24.52 µs | 7.65 µs | — |
-| `page` | **3.97 µs** | 8.00 µs | 7.02 µs | 38.98 µs | 9.39 µs | — |
-| `page_bind` | **7.11 µs** | 7.92 µs | 9.34 µs | 40.60 µs | 9.52 µs | — |
-| `catalog` | **13.86 µs** | 31.62 µs | 22.78 µs | 112.03 µs | 35.15 µs | 4.83 µs |
-| `deep` | 406 ns | 677 ns | 621 ns | 1.85 µs | 809 ns | 150 ns |
-| `expr` | **3.24 µs** | 9.30 µs | 6.65 µs | 29.44 µs | — | 699 ns |
-| `filters` | **2.69 µs** | 6.59 µs | 4.25 µs | 10.89 µs | 4.90 µs | 1.75 µs |
-| `article` (28.1 KiB) | **33.40 µs** | 65.24 µs | 70.97 µs | 308.59 µs | 68.99 µs | — |
-| `article_bind` | **51.42 µs** | 66.21 µs | 86.70 µs | 330.70 µs | 70.00 µs | — |
-| `listing` (38.3 KiB) | **49.16 µs** | 105.72 µs | 107.64 µs | 449.39 µs | 116.51 µs | — |
-| `listing_bind` | **79.88 µs** | 107.61 µs | 129.96 µs | 448.72 µs | 115.65 µs | — |
+| `simple` | 83 ns | 135 ns | **70 ns** | 198 ns | 134 ns | 38 ns |
+| `escape` | **140 ns** | 279 ns | 184 ns | 305 ns | 261 ns | 141 ns |
+| `teams` | **3.78 µs** | 9.28 µs | 5.54 µs | 29.00 µs | 10.49 µs | 1.09 µs |
+| `big_table` | **10.12 µs** | 39.40 µs | 15.78 µs | 91.09 µs | 17.42 µs | 4.55 µs |
+| `include` | **3.50 µs** | 10.03 µs | 5.45 µs | 27.18 µs | 9.46 µs | — |
+| `page` | **4.07 µs** | 8.18 µs | 7.87 µs | 39.71 µs | 10.14 µs | — |
+| `page_bind` | **7.05 µs** | 8.19 µs | 9.62 µs | 38.93 µs | 9.75 µs | — |
+| `catalog` | **13.96 µs** | 31.92 µs | 23.19 µs | 109.77 µs | 35.42 µs | 4.90 µs |
+| `deep` | **371 ns** | 663 ns | 590 ns | 1.85 µs | 802 ns | 146 ns |
+| `expr` | **3.03 µs** | 9.02 µs | 6.48 µs | 29.03 µs | — | 699 ns |
+| `filters` | **2.64 µs** | 6.44 µs | 4.31 µs | 10.57 µs | 4.80 µs | 1.76 µs |
+| `article` (28.1 KiB) | **35.13 µs** | 68.43 µs | 72.95 µs | 328.99 µs | 74.14 µs | — |
+| `article_bind` | **52.66 µs** | 68.75 µs | 87.59 µs | 334.78 µs | 73.68 µs | — |
+| `listing` (38.3 KiB) | **51.27 µs** | 105.32 µs | 108.75 µs | 465.38 µs | 122.03 µs | — |
+| `listing_bind` | **80.31 µs** | 109.93 µs | 130.72 µs | 460.90 µs | 121.75 µs | — |
 
 Bold = fastest **runtime** engine in that row (Askama excluded). Tera wins `simple`; ROF wins the rest.
 
@@ -122,39 +122,39 @@ Time relative to ROF (lower is faster):
 
 | Group | ROF | MiniJinja | Tera | Handlebars | Upon | Askama |
 |---|---:|---:|---:|---:|---:|---:|
-| `simple` | 1.00× | 1.17× | 0.59× | 1.75× | 1.21× | 0.34× |
-| `escape` | 1.00× | 1.60× | 1.13× | 1.88× | 1.54× | 0.81× |
-| `teams` | 1.00× | 2.49× | 1.44× | 7.87× | 2.72× | 0.29× |
-| `big_table` | 1.00× | 3.99× | 1.56× | 9.04× | 1.71× | 0.44× |
-| `include` | 1.00× | 2.93× | 1.54× | 7.26× | 2.27× | — |
-| `page` | 1.00× | 2.01× | 1.77× | 9.82× | 2.37× | — |
-| `page_bind` | 1.00× | 1.11× | 1.31× | 5.71× | 1.34× | — |
-| `catalog` | 1.00× | 2.28× | 1.64× | 8.08× | 2.54× | 0.35× |
-| `deep` | 1.00× | 1.67× | 1.53× | 4.55× | 1.99× | 0.37× |
-| `expr` | 1.00× | 2.87× | 2.05× | 9.08× | — | 0.22× |
-| `filters` | 1.00× | 2.45× | 1.58× | 4.05× | 1.82× | 0.65× |
-| `article` | 1.00× | 1.95× | 2.12× | 9.24× | 2.07× | — |
-| `article_bind` | 1.00× | 1.29× | 1.69× | 6.43× | 1.36× | — |
-| `listing` | 1.00× | 2.15× | 2.19× | 9.14× | 2.37× | — |
-| `listing_bind` | 1.00× | 1.35× | 1.63× | 5.62× | 1.45× | — |
+| `simple` | 1.00× | 1.63× | 0.84× | 2.39× | 1.62× | 0.46× |
+| `escape` | 1.00× | 1.99× | 1.31× | 2.18× | 1.86× | 1.01× |
+| `teams` | 1.00× | 2.46× | 1.47× | 7.68× | 2.78× | 0.29× |
+| `big_table` | 1.00× | 3.89× | 1.56× | 9.00× | 1.72× | 0.45× |
+| `include` | 1.00× | 2.87× | 1.56× | 7.77× | 2.70× | — |
+| `page` | 1.00× | 2.01× | 1.94× | 9.77× | 2.49× | — |
+| `page_bind` | 1.00× | 1.16× | 1.37× | 5.53× | 1.38× | — |
+| `catalog` | 1.00× | 2.29× | 1.66× | 7.86× | 2.54× | 0.35× |
+| `deep` | 1.00× | 1.79× | 1.59× | 4.98× | 2.16× | 0.39× |
+| `expr` | 1.00× | 2.98× | 2.14× | 9.58× | — | 0.23× |
+| `filters` | 1.00× | 2.44× | 1.63× | 4.01× | 1.82× | 0.67× |
+| `article` | 1.00× | 1.95× | 2.08× | 9.37× | 2.11× | — |
+| `article_bind` | 1.00× | 1.31× | 1.66× | 6.36× | 1.40× | — |
+| `listing` | 1.00× | 2.05× | 2.12× | 9.08× | 2.38× | — |
+| `listing_bind` | 1.00× | 1.37× | 1.63× | 5.74× | 1.52× | — |
 
-`page_bind` vs `page` is the extra cost of serde / `rof_ctx!` (ROF 3.97 µs → 7.11 µs). On the fat pages the bind tax is larger: `article` 33.40 µs → 51.42 µs, `listing` 49.16 µs → 79.88 µs. MiniJinja / Handlebars / Upon already serialize inside `render`, so their bind rows barely move.
+`page_bind` vs `page` is the extra cost of serde / `rof_ctx!` (ROF 4.07 µs → 7.05 µs). On the fat pages the bind tax is larger: `article` 35.13 µs → 52.66 µs, `listing` 51.27 µs → 80.31 µs. MiniJinja / Handlebars / Upon already serialize inside `render`, so their bind rows barely move.
 
 ### Compile (runtime engines only)
 
 | Group | ROF | MiniJinja | Tera | Handlebars | Upon |
 |---|---:|---:|---:|---:|---:|
-| `compile` | 865 ns | 736 ns | 1.86 µs | 5.49 µs | **710 ns** |
-| `compile_page` | 2.22 µs | 2.20 µs | 5.02 µs | 22.98 µs | **2.00 µs** |
-| `compile_expr` | 1.36 µs | **1.21 µs** | 2.69 µs | 10.61 µs | — |
+| `compile` | 868 ns | 760 ns | 1.92 µs | 5.96 µs | **721 ns** |
+| `compile_page` | 2.44 µs | 2.22 µs | 5.12 µs | 25.36 µs | **2.04 µs** |
+| `compile_expr` | 1.40 µs | **1.22 µs** | 2.76 µs | 11.16 µs | — |
 
 Relative to ROF:
 
 | Group | ROF | MiniJinja | Tera | Handlebars | Upon |
 |---|---:|---:|---:|---:|---:|
-| `compile` | 1.00× | 0.85× | 2.15× | 6.34× | 0.82× |
-| `compile_page` | 1.00× | 0.99× | 2.26× | 10.35× | 0.90× |
-| `compile_expr` | 1.00× | 0.89× | 1.97× | 7.79× | — |
+| `compile` | 1.00× | 0.88× | 2.21× | 6.86× | 0.83× |
+| `compile_page` | 1.00× | 0.91× | 2.10× | 10.39× | 0.84× |
+| `compile_expr` | 1.00× | 0.87× | 1.97× | 7.97× | — |
 
 ROF compile sits next to MiniJinja / Upon. Tera is about 2× that; Handlebars is several times slower.
 

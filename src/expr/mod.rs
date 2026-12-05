@@ -141,6 +141,7 @@ pub struct Expr<'s> {
   pub arrow_mark_range: Option<CodeRange>,
   pub nest_expr: Option<(Box<Expr<'s>>, Token<'s>)>,
   pub nest_expr_end_bytes: &'static [Byte],
+  pub nest_depth: u16,
   pub queue: Vec<TypedExpr<'s>>,
   pub op_token_stack: Vec<OperatorToken>,
 }
@@ -171,6 +172,7 @@ impl<'s> Expr<'s> {
       smr_cache_idx: SMR_JUDGE_INITIAL,
       nest_expr: None,
       nest_expr_end_bytes: &GLOBAL_EMPTY_BYTES,
+      nest_depth: 0,
       queue: vec![],
       op_token_stack: vec![],
     }
@@ -242,11 +244,17 @@ impl<'s> Expr<'s> {
   }
 
   #[inline]
-  fn set_nest_expr(&mut self, end_bytes: &'static [Byte], judge_smr_idx: u8) {
-    self.nest_expr = Some((Box::new(Expr::new()), Token::default()));
+  fn set_nest_expr(&mut self, end_bytes: &'static [Byte], judge_smr_idx: u8) -> GenResult<()> {
+    if self.nest_depth >= 32 {
+      return Err(SyntaxError::UnexpectedToken(self.cur_idx, vec![self.cur_byte]).into());
+    }
+    let mut inner = Expr::new();
+    inner.nest_depth = self.nest_depth + 1;
+    self.nest_expr = Some((Box::new(inner), Token::default()));
     self.smr_idx = SMR_NEST_EXPR_PARSE;
     self.smr_cache_idx = judge_smr_idx;
     self.nest_expr_end_bytes = end_bytes;
+    Ok(())
   }
 
   #[inline]
@@ -372,7 +380,26 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_colon(&mut self, code: &'s [Byte]) -> GenResult<()> {
-    if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false, code)? {
+    loop {
+      if !self.pop_op_stack_eles(&OP_COLON_POP_HANDLE, false, code)? {
+        return Err(SyntaxError::UnexpectedToken(self.cur_idx, vec![b':']).into());
+      }
+      let already_colon = self
+        .op_token_stack
+        .last()
+        .map(|op| matches!(op.op.otype, OperatorType::Conditional) && op.flag)
+        .unwrap_or(false);
+      if already_colon {
+        let op_token = self.op_token_stack.pop().unwrap();
+        self.add_op_to_output(op_token, code)?;
+        continue;
+      }
+      if let Some(top) = self.op_token_stack.last_mut() {
+        if matches!(top.op.otype, OperatorType::Conditional) {
+          top.flag = true;
+          break;
+        }
+      }
       return Err(SyntaxError::UnexpectedToken(self.cur_idx, vec![b':']).into());
     }
     self.after_operand = false;
@@ -455,12 +482,18 @@ impl<'s> Expr<'s> {
   }
 
   #[inline]
+  fn is_optional_chaining_pending(&self) -> bool {
+    self
+      .op_token_stack
+      .last()
+      .is_some_and(|op| matches!(op.op.otype, OperatorType::OptionalChaining))
+  }
+
+  #[inline]
   fn is_fixed_optional_op(&mut self) -> bool {
-    if let Some(last_op_token) = self.op_token_stack.last() {
-      if matches!(last_op_token.op.otype, OperatorType::OptionalChaining) {
-        self.op_token_stack.pop();
-        return true;
-      }
+    if self.is_optional_chaining_pending() {
+      self.op_token_stack.pop();
+      return true;
     }
     false
   }
@@ -914,6 +947,11 @@ impl<'s> Expr<'s> {
     self.process_handle(code, token)?;
     // pop all operators
     while let Some(op_token) = self.op_token_stack.pop() {
+      if op_token.op.pair {
+        return Err(
+          SyntaxError::UnexpectedToken(op_token.start_idx, op_token.op.symbols.to_vec()).into(),
+        );
+      }
       self.add_op_to_output(op_token, code)?;
     }
     // check if has empty group
@@ -1033,6 +1071,7 @@ mod tests {
       "foo(1+2)",
       "(1,2,3)",
       "1 ? 2 : 3 ? 4 : 5",
+      "true ? false ? 1 : 2 : 3",
       "[1,2,3]",
       "{[k]:1, a: 2}",
       "{[k] : 1}",
@@ -1118,8 +1157,15 @@ mod tests {
       expr.cache_idx = crate::expr::op::find_operator_index(b'[');
       let _ = expr.push_operator(&OPERATORS[expr.cache_idx.unwrap()], 1, b"a?.[0]");
     }
-    let _ = parse_err("()+1");
-    let _ = parse_ok("xs |> %.x");
+    assert!(parse_err("()+1"));
+    assert!(parse_ok("xs |> %.x"));
+    assert!(parse_err("(1"));
+    assert!(parse_err("a[1"));
+    assert!(parse_err("foo("));
+    assert!(parse_ok("null?.[0]"));
+    assert!(parse_ok("a?.[0]"));
+    assert!(parse_ok(".5"));
+    assert!(parse_ok(".5e2"));
     let _ = Expr::default();
   }
 

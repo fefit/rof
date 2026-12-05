@@ -20,7 +20,7 @@ let ctx = rof_ctx!(page);
 let ctx = rof_ctx!({ title: "ROF", n: 1 + 2, ok: true, items: ["a", "b"] });
 ```
 
-`rof_ctx!` 接受数字、字符串、布尔、`null`、数组、对象，以及实现了 `Serialize` 的标识符。多数情况用宏即可，不必手写 `from_ser`。
+`rof_ctx!` 接受数字、字符串、布尔、`null`、数组、对象，以及实现了 `Serialize` 的标识符。多数情况用宏即可，不必手写 `from_ser`。`rof_ctx!()` 是空对象（`typeof($)` → `"object"`），不是 `undefined`。
 
 `RofContext` / `RofValue` 是 `!Send`（每请求一棵 `Rc` 树）。`RofContext` 可 `Clone`（根 `$` 只加 `Rc` 计数）。后续渲染若要跳过 serde：
 
@@ -47,7 +47,7 @@ rof.render_value("page", data, &mut buf)?;
 | `range` | `range(...)` |
 | `function` | 箭头函数或绑定后的方法 |
 
-输出一个值时走 `Display`：数组用逗号连接，对象是 `[object Object]`，函数是 `function(){ [native code] }`。需要结构文本时用 `json_stringify`（对象里的 `undefined` 字段会被丢掉）。对象 `for-in` / `object_keys` 按插入序：模板字面量和 serde 结构体保持书写顺序；从 `BTreeMap` 转换时用其排序作为插入序；`HashMap` 没有确定顺序。不会像 ES2015 那样把数组下标键提前。
+输出一个值时走 `Display`：数组用逗号连接，对象是 `[object Object]`，range 是 `[object Range]`，函数是 `function(){ [native code] }`。循环或过深的数组在 8 层后打印 `...`。需要结构文本时用 `json_stringify`（对象里的 `undefined` 字段会被丢掉；循环引用或嵌套超过 32 层报错）。对象 `for-in` / `object_keys` 按插入序：模板字面量和 serde 结构体保持书写顺序；从 `BTreeMap` 转换时用其排序作为插入序；`HashMap` 没有确定顺序。不会像 ES2015 那样把数组下标键提前。
 
 ## 自动转义
 

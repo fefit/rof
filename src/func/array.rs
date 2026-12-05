@@ -71,12 +71,20 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
           return match first_arg.borrow().deref(){
             Value::Function(fn_handle) => {
               let this_val = proto_this(this);
-              let mut init_value = if let Some(init_value) = args.get(1){
-                init_value.clone()
+              let (mut init_value, start) = if let Some(init_value) = args.get(1) {
+                (init_value.clone(), 0usize)
+              } else if arr.is_empty() {
+                return Err(
+                  RuntimeError::InvalidArgument(
+                    this.as_ref().map(|value| value.location).unwrap_or((0, 0)),
+                    String::from("reduce() of empty array with no initial value"),
+                  )
+                  .into(),
+                );
               } else {
-                RofValue::undefined()
+                (arr[0].clone(), 1usize)
               };
-              for (index, value) in arr.iter().enumerate(){
+              for (index, value) in arr.iter().enumerate().skip(start) {
                 let args = vec![
                   init_value,
                   value.clone(),
@@ -320,28 +328,39 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
       "chunk",
       Arc::new(|this, args, _, _| -> GenResult<RofValue> {
         let arr = extract_this_array(this)?;
-        if let Some(first_arg) = args.first(){
-          if let &Value::Int(count) = first_arg.borrow().deref(){
-            if count > 0 {
-              let count = count as usize;
-              let total = arr.len();
-              let dec_count = if total % count != 0 { 1 } else { 0 };
-              let group_count = total / count + dec_count;
-              let mut chunks = Vec::with_capacity(group_count);
-              let mut start_idx = 0;
-              if group_count > 1{
-                for _ in 0..(group_count-1){
-                  let end_idx = start_idx + count;
-                  chunks.push(RofValue::from(arr[start_idx .. end_idx].to_vec()));
-                  start_idx = end_idx;
-                }
-              }
-              chunks.push(RofValue::from(arr[start_idx..].to_vec()));
-              return Ok(RofValue::from(chunks));
+        let count = args.first().and_then(|arg| arg.as_i64()).filter(|n| *n > 0);
+        if let Some(count) = count {
+          let count = count as usize;
+          let total = arr.len();
+          let dec_count = if total % count != 0 { 1 } else { 0 };
+          let group_count = total / count + dec_count;
+          let mut chunks = Vec::with_capacity(group_count);
+          let mut start_idx = 0;
+          if group_count > 1 {
+            for _ in 0..(group_count - 1) {
+              let end_idx = start_idx + count;
+              chunks.push(RofValue::from(arr[start_idx..end_idx].to_vec()));
+              start_idx = end_idx;
             }
           }
+          chunks.push(RofValue::from(arr[start_idx..].to_vec()));
+          return Ok(RofValue::from(chunks));
         }
-        Ok(RofValue::from(vec![this.clone().unwrap()]))
+        let (location, reason) = match args.first() {
+          Some(first_arg) => (
+            first_arg.location,
+            if first_arg.as_i64().is_some() {
+              arg_expects("chunk", "a positive integer")
+            } else {
+              arg_expects_got("chunk", "a positive integer", first_arg.type_of())
+            },
+          ),
+          None => (
+            this.as_ref().map(|value| value.location).unwrap_or((0, 0)),
+            arg_expects("chunk", "a positive integer"),
+          ),
+        };
+        Err(RuntimeError::InvalidArgument(location, reason).into())
       }),
     );
     // concat method

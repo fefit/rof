@@ -30,15 +30,6 @@ fn unique_dir() -> PathBuf {
   dir
 }
 
-fn render(code: &str) -> String {
-  let rof = Rof::new(Default::default());
-  let mut buf = vec![];
-  match rof.render_code(code, rof_ctx!(), &mut buf) {
-    Ok(()) => utf8(&buf).to_string(),
-    Err(_) => String::new(),
-  }
-}
-
 fn render_ctx(code: &str, ctx: RofContext) -> String {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
@@ -46,15 +37,38 @@ fn render_ctx(code: &str, ctx: RofContext) -> String {
   utf8(&buf).to_string()
 }
 
-fn try_render(code: &str) {
+fn assert_render_err(code: &str) {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
-  let _ = rof.render_code(code, rof_ctx!(), &mut buf);
+  assert!(
+    rof.render_code(code, rof_ctx!(), &mut buf).is_err(),
+    "expected error for {:?}",
+    code
+  );
 }
 
-fn try_parse(code: &str) {
+fn assert_render_ok(code: &str) {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof
+    .render_code(code, rof_ctx!(), &mut buf)
+    .unwrap_or_else(|e| panic!("{:?} => {}", code, e));
+}
+
+fn assert_parse_err(code: &str) {
   let mut expr = Expr::new();
-  let _ = expr.parse(code);
+  assert!(
+    expr.parse(code).is_err(),
+    "expected parse error for {:?}",
+    code
+  );
+}
+
+fn assert_parse_ok(code: &str) {
+  let mut expr = Expr::new();
+  expr
+    .parse(code)
+    .unwrap_or_else(|e| panic!("{:?} => {}", code, e));
 }
 
 #[test]
@@ -116,13 +130,13 @@ fn mixed_numeric_ops_and_bit_ops() {
     "{%1!==2%}",
   ];
   for code in snippets {
-    let _ = render(code);
+    assert_render_ok(code);
   }
 }
 
 #[test]
 fn parser_errors_and_wait_end() {
-  let snippets = [
+  for code in [
     "{%if%}",
     "{%for%}",
     "{%for x%}",
@@ -145,7 +159,6 @@ fn parser_errors_and_wait_end() {
     "{%a.(1)%}",
     "{% |> 1%}",
     "{%1 |> 2%}",
-    "{%if%}",
     "{%include%}",
     "{%for in x%}",
     "{%1 && && 2%}",
@@ -169,27 +182,31 @@ fn parser_errors_and_wait_end() {
     "{%obj.undefined%}",
     "{%obj.for%}",
     "{%obj.include%}",
-    "{%k='a'%}{%{[k]:1}[k]%}",
     "{%{ [k]: 1 }}",
-    "{% { a : 1 , } %}",
-    "{% { 'a': 1 } %}",
-    "{%if(1, true)%}x{%/if%}",
     "{%elseif(1)%}x{%/if%}",
     "{%/if%}",
     "{%/for%}",
     "{%break%}",
     "{%continue%}",
+    "{%1()%}",
+    "{%null[0]=1%}",
+    "{%a=[1]%}{%a[9]=2%}{%a[true]=3%}{%a%}",
+    "{%missing?.()%}",
+    "{% $.['title'] %}",
+  ] {
+    assert_render_err(code);
+  }
+  for code in [
+    "{%k='a'%}{%{[k]:1}[k]%}",
+    "{% { a : 1 , } %}",
+    "{% { 'a': 1 } %}",
+    "{%if(1, true)%}x{%/if%}",
     "{%for((v,k) in {a:1})%}{%v%}-{%k%}{%/for%}",
     "{%for((v,k,i) in {z:9})%}{%v%}-{%k%}-{%i%}{%/for%}",
     "{%for((item,k,i) in [{name:'Ada'}])%}{%item.name%}-{%k%}-{%i%}{%/for%}",
     "{%((a,b)=>a+b)(1)%}",
-    "{%missing?.()%}",
-    "{%1()%}",
     "{%null[0]%}",
-    "{%null[0]=1%}",
     "{%null?.[0]%}",
-    "{%a=[1]%}{%a[9]=2%}{%a[true]=3%}{%a%}",
-    "{%n=1%}{%n[0]=1%}",
     "{%o={}%}{%o[0]=1%}{%o[0]%}",
     "{%arr=[3]%}{%arr[0]++%}{%arr[0]*2%}",
     "{%arr=[true]%}{%arr[0]++%}{%arr[0]%}",
@@ -203,30 +220,18 @@ fn parser_errors_and_wait_end() {
     r#"{%1e+2%}"#,
     r#"{%1E-1%}"#,
     "{%if($)%}root{%/if%}",
-    "{% $.['title'] %}",
     "{% $['n'] %}",
     "{%a=undefined%}{%a?.x%}",
-  ];
-  for code in snippets {
-    try_render(code);
-  }
-  for code in [
-    "a=1",
-    "1==2",
-    "1?2:3",
-    "a[1,2]",
-    "a[]",
-    "(1)=>x",
-    "1=>2",
-    "()=>1",
-    "a in b",
-    "1 in [1]",
-    "++",
-    "a++ ++",
+    "{%n=1%}{%n[0]=1%}",
   ] {
-    try_parse(code);
+    assert_render_ok(code);
   }
-  try_render("{%'hello%}world%}");
+  for code in ["a[]", "(1)=>x", "1=>2", "++", "a++ ++"] {
+    assert_parse_err(code);
+  }
+  for code in ["a=1", "1==2", "1?2:3", "()=>1", "a in b", "1 in [1]", "a[1,2]"] {
+    assert_parse_ok(code);
+  }
 }
 
 #[test]
@@ -280,14 +285,18 @@ fn include_variants_and_relative_dir() -> GenResult<()> {
     "assign_child",
   ] {
     buf.clear();
-    let _ = rof.render(name, rof_ctx!({ n: 1 }), &mut buf);
+    rof
+      .render(name, rof_ctx!({ n: 1 }), &mut buf)
+      .unwrap_or_else(|e| panic!("{} => {}", name, e));
   }
   buf.clear();
   rof.set_template_options(
     "iffy",
     TemplateOptions::new().auto_escape(AutoEscape::Html),
   );
-  let _ = rof.render("inc_root", rof_ctx!({ n: 1 }), &mut buf);
+  rof
+    .render("inc_root", rof_ctx!({ n: 1 }), &mut buf)
+    .unwrap_or_else(|e| panic!("inc_root after options => {}", e));
 
   let missing = Rof::new(RofOptions {
     template_dir: PathBuf::from("/rof-missing-dir-does-not-exist"),
@@ -406,6 +415,9 @@ fn register_global_write_ident() -> GenResult<()> {
     Ok(RofValue::from("d"))
   });
   buf.clear();
-  let _ = rof.render_code("{%date().tag()%}", rof_ctx!(), &mut buf);
+  rof
+    .render_code("{%date().tag()%}", rof_ctx!(), &mut buf)
+    .unwrap_or_else(|e| panic!("date().tag() => {}", e));
+  assert_eq!(utf8(&buf), "d");
   Ok(())
 }

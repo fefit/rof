@@ -26,10 +26,22 @@ fn unique_dir() -> PathBuf {
   dir
 }
 
-fn try_render(code: &str) {
+fn assert_render_err(code: &str) {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
-  let _ = rof.render_code(code, rof_ctx!(), &mut buf);
+  assert!(
+    rof.render_code(code, rof_ctx!(), &mut buf).is_err(),
+    "expected error for {:?}",
+    code
+  );
+}
+
+fn assert_render_ok(code: &str) {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  rof
+    .render_code(code, rof_ctx!(), &mut buf)
+    .unwrap_or_else(|e| panic!("{:?} => {}", code, e));
 }
 
 #[test]
@@ -99,23 +111,27 @@ fn value_display_bytes_number_and_wrong_this() -> GenResult<()> {
   map.insert("k".into(), RofValue::from(1i64));
   assert!(RofValue::from(map).is_true());
 
-  try_render(r#"{% [1].trim() %}"#);
-  try_render(r#"{% "x".map(x => x) %}"#);
-  try_render(r#"{% 1.join() %}"#);
-  try_render(r#"{% {a:1}.filter(x => x) %}"#);
-  try_render(r#"{% date().map(x => x) %}"#);
-  try_render(r#"{% (1] %}"#);
-  try_render(r#"{% a[1) %}"#);
-  try_render(r#"{% 0.5 %}"#);
-  try_render(r#"{% 1. %}"#);
-  try_render(r#"{% 0e10 %}"#);
-  try_render(r#"{% .5 %}"#);
-  try_render(r#"{% `open ${1 %}"#);
-  try_render(r#"{% for(ch in "ab") %}{% ch %}{% /for %}"#);
-  try_render(r#"{%if($)%}root{%/if%}"#);
-  try_render("{%nope%}");
-  try_render("{%$.nope%}");
-  try_render(r#"{%[1,2] |> % %}"#);
+  for code in [
+    r#"{% [1].trim() %}"#,
+    r#"{% "x".map(x => x) %}"#,
+    r#"{% 1.join() %}"#,
+    r#"{% {a:1}.filter(x => x) %}"#,
+    r#"{% date().map(x => x) %}"#,
+    r#"{% (1] %}"#,
+    r#"{% a[1) %}"#,
+    r#"{% `open ${1 %}"#,
+    "{%nope%}",
+  ] {
+    assert_render_err(code);
+  }
+  assert_render_ok(r#"{%[1,2] |> % %}"#);
+  assert_render_ok(r#"{% 0.5 %}"#);
+  assert_render_ok(r#"{% 0e10 %}"#);
+  assert_render_ok(r#"{% .5 %}"#);
+  assert_render_ok(r#"{% for(ch in "ab") %}{% ch %}{% /for %}"#);
+  assert_render_ok(r#"{%if($)%}root{%/if%}"#);
+  assert_render_ok("{%$.nope%}");
+  assert_render_err(r#"{% 1. %}"#);
 
   assert!(extract_this_string(&None).is_err());
   let type_err = extract_this_string(&Some(RofValue::from(1i64))).unwrap_err();

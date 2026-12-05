@@ -59,6 +59,7 @@ The same workflow also runs:
 |---|---|
 | `test` | Ubuntu / macOS / Windows with `--all-features`; Ubuntu also `--no-default-features` |
 | `examples` | `cargo build --examples --all-features` |
+| `clippy` | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
 
 ## Test map
 
@@ -67,6 +68,7 @@ Integration tests live in `tests/`. Add a failing case there; do not widen `--ig
 | File | What it covers |
 |---|---|
 | [`tests/expr.rs`](../../tests/expr.rs) | Expression lexer / operators |
+| [`tests/design_edges.rs`](../../tests/design_edges.rs) | Real / abnormal expression data vs documented design (not coverage probes) |
 | [`tests/tmpl.rs`](../../tests/tmpl.rs) | Tags, if/for, string/array/object/date methods |
 | [`tests/templates.rs`](../../tests/templates.rs) | [`examples/template/*.rof`](../../examples/template/) file templates; locks every capability’s output |
 | [`tests/runtime.rs`](../../tests/runtime.rs) | Assignment, slice, scope |

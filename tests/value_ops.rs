@@ -71,10 +71,10 @@ fn arithmetic_and_bitwise_ops() {
   assert_eq!(n(8).shr(f(2.0)).to_string(), "2");
   assert_eq!(f(8.0).shr(n(2)).to_string(), "2");
   assert_eq!(f(8.0).shr(f(2.0)).to_string(), "2");
-  assert!(n(8).ushr(n(2)).is_true());
-  assert!(n(8).ushr(f(2.0)).is_true());
-  assert!(f(8.0).ushr(n(2)).is_true());
-  assert!(f(8.0).ushr(f(2.0)).is_true());
+  assert_eq!(n(8).ushr(n(1)).to_string(), "4");
+  assert_eq!(n(8).ushr(f(1.0)).to_string(), "4");
+  assert_eq!(f(8.0).ushr(n(1)).to_string(), "4");
+  assert_eq!(f(8.0).ushr(f(1.0)).to_string(), "4");
   assert_eq!(n(0).bitnot().to_string(), "-1");
   assert_eq!(f(0.0).bitnot().to_string(), "-1");
   assert!(n(1) == n(1));

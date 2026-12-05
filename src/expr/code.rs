@@ -1,6 +1,8 @@
-use std::{io::Write, sync::Arc};
+use std::{cell::Cell, io::Write, ops::Deref, sync::Arc};
 
-use std::ops::Deref;
+thread_local! {
+  static EMIT_DEPTH: Cell<u16> = const { Cell::new(0) };
+}
 
 use crate::{
   error::RuntimeError,
@@ -265,6 +267,27 @@ fn fold_path(ops: &[ExprOp], location: CodeRange) -> Option<ContextValue> {
 }
 
 fn emit(ops: &mut Vec<ExprOp>, expr: TypedExpr<'_>) -> GenResult<()> {
+  struct DepthGuard;
+  impl Drop for DepthGuard {
+    fn drop(&mut self) {
+      EMIT_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+  }
+  let too_deep = EMIT_DEPTH.with(|d| {
+    let n = d.get();
+    if n >= 32 {
+      true
+    } else {
+      d.set(n + 1);
+      false
+    }
+  });
+  if too_deep {
+    return Err(
+      RuntimeError::UnexpectedValue((0, 0), String::from("expression nested too deeply")).into(),
+    );
+  }
+  let _guard = DepthGuard;
   match expr {
     TypedExpr::Bool(bl) => ops.push(ExprOp::Const(ConstValue::Bool(bl.value))),
     TypedExpr::Number(num) => ops.push(ExprOp::Const(match num.value {
@@ -310,6 +333,10 @@ fn emit(ops: &mut Vec<ExprOp>, expr: TypedExpr<'_>) -> GenResult<()> {
     TypedExpr::Ident(ident) => {
       if ident.value.as_ref() == b"$" {
         ops.push(ExprOp::Root);
+      } else if ident.value.as_ref() == b"Infinity" {
+        ops.push(ExprOp::Const(ConstValue::Float(f64::INFINITY)));
+      } else if ident.value.as_ref() == b"NaN" {
+        ops.push(ExprOp::Const(ConstValue::Float(f64::NAN)));
       } else {
         ops.push(ExprOp::Ident(ident_to_str(&ident)));
       }
@@ -645,12 +672,9 @@ pub(crate) fn exec_tape(
           } else {
             obj.share_property(&key)?
           }
+        } else if obj.is_nullish() {
+          RofValue::undefined()
         } else {
-          if obj.is_nullish() {
-            return Err(
-              RuntimeError::GetPropertyNullish(*obj_pos, String::from(obj.type_of())).into(),
-            );
-          }
           obj.get(&key, ctx).unwrap_or_else(RofValue::undefined)
         };
         stack.push(value);

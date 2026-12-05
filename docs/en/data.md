@@ -20,7 +20,7 @@ let ctx = rof_ctx!(page);
 let ctx = rof_ctx!({ title: "ROF", n: 1 + 2, ok: true, items: ["a", "b"] });
 ```
 
-`rof_ctx!` accepts numbers, strings, booleans, `null`, arrays, objects, and identifiers that implement `Serialize`. Prefer the macro over hand-written `from_ser` in most code.
+`rof_ctx!` accepts numbers, strings, booleans, `null`, arrays, objects, and identifiers that implement `Serialize`. Prefer the macro over hand-written `from_ser` in most code. `rof_ctx!()` is an empty object (`typeof($)` → `"object"`), not `undefined`.
 
 `RofContext` / `RofValue` are `!Send` (per-request `Rc` tree). `RofContext` is `Clone` (root `$` is a cheap `Rc` bump). To skip serde on later renders:
 
@@ -47,7 +47,7 @@ rof.render_value("page", data, &mut buf)?;
 | `range` | `range(...)` |
 | `function` | arrow or a bound method |
 
-Printing a value uses `Display`: arrays join with commas, objects print `[object Object]`, functions print `function(){ [native code] }`. For structured text use `json_stringify` (object keys whose value is `undefined` are dropped). Object `for-in` / `object_keys` follow insertion order: template literals and serde structs keep the order they were written; a `BTreeMap` converts in sorted-key order; a `HashMap` has no defined order. Integer-index keys are not pulled to the front the way ES2015 does.
+Printing a value uses `Display`: arrays join with commas, objects print `[object Object]`, ranges print `[object Range]`, functions print `function(){ [native code] }`. Cyclic or very deep arrays stop at 8 levels with `...`. For structured text use `json_stringify` (object keys whose value is `undefined` are dropped; circular structures and nesting deeper than 32 error). Object `for-in` / `object_keys` follow insertion order: template literals and serde structs keep the order they were written; a `BTreeMap` converts in sorted-key order; a `HashMap` has no defined order. Integer-index keys are not pulled to the front the way ES2015 does.
 
 ## Auto-escape
 

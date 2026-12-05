@@ -132,6 +132,7 @@ lazy_static! {
       Operator {
         last: false,
         unary: true,
+        rtl: true,
         amiguity: true,
         otype: OperatorType::UnaryPlus,
         symbols: b"+".to_vec(),
@@ -149,6 +150,7 @@ lazy_static! {
         last: true,
         assign: true,
         unary: true,
+        rtl: true,
         amiguity: true,
         symbols: b"++".to_vec(),
         priority: 14,
@@ -167,6 +169,7 @@ lazy_static! {
       Operator {
         last: false,
         unary: true,
+        rtl: true,
         amiguity: true,
         otype: OperatorType::UnaryNegation,
         symbols: b"-".to_vec(),
@@ -184,6 +187,7 @@ lazy_static! {
         last: true,
         assign: true,
         unary: true,
+        rtl: true,
         amiguity: true,
         symbols: b"--".to_vec(),
         priority: 14,
@@ -232,6 +236,7 @@ lazy_static! {
         last: false,
         symbols: b"!".to_vec(),
         unary: true,
+        rtl: true,
         otype: OperatorType::LogicNot,
         priority: 14,
         ..Default::default()
@@ -289,7 +294,7 @@ lazy_static! {
         ..Default::default()
       },
       Operator {
-        last: true,
+        last: false,
         symbols: b">>".to_vec(),
         priority: 10,
         otype: OperatorType::BitwiseRightShift,
@@ -335,6 +340,7 @@ lazy_static! {
       Operator {
         last: true,
         unary: true,
+        rtl: true,
         symbols: b"~".to_vec(),
         otype: OperatorType::BitNot,
         priority: 14,

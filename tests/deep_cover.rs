@@ -54,10 +54,14 @@ fn render_html(code: &str, ctx: RofContext) -> String {
   utf8(&buf).to_string()
 }
 
-fn try_render(code: &str) {
+fn assert_render_err(code: &str) {
   let rof = Rof::new(Default::default());
   let mut buf = vec![];
-  let _ = rof.render_code(code, rof_ctx!(), &mut buf);
+  assert!(
+    rof.render_code(code, rof_ctx!(), &mut buf).is_err(),
+    "expected error for {:?}",
+    code
+  );
 }
 
 #[test]
@@ -111,7 +115,9 @@ fn value_bytes_display_serialize_and_slots() -> GenResult<()> {
 
   let arr = RofValue::from(vec![1i64, 2, 3]);
   arr.unshift(RofValue::from(0i64));
-  arr.set_property(&RofValue::from("nope"), &RofValue::from(1i64))?;
+  assert!(arr
+    .set_property(&RofValue::from("nope"), &RofValue::from(1i64))
+    .is_err());
   let _ = arr.get(&RofValue::from("length"), &mut ctx);
   let _ = arr.get(&RofValue::from(true), &mut ctx);
   let _ = frozen.get(&RofValue::from(true), &mut ctx);
@@ -234,22 +240,26 @@ fn lexer_literals_objects_and_errors() {
   assert!(out.contains('1'));
   let out = render(r#"{%a=7%}{%{a}%}"#);
   assert!(out.contains("object") || out.contains('7'));
-  try_render(r#"{%"\xZZ"%}"#);
-  try_render(r#"{%"\u12"%}"#);
-  try_render(r#"{%"\uGGGG"%}"#);
-  try_render(r#"{%"\u{GG}"%}"#);
-  try_render(r#"{%"\u{1234567}"%}"#);
-  try_render(r#"{%"\u{"%}"#);
-  try_render("{%@%}");
-  try_render("{%'abc");
-  try_render("{%(1%}");
-  try_render("{%1)%}");
-  try_render("{%a[1%}");
-  try_render("{%true ? 1%}");
-  try_render("{%[1,%}");
-  try_render("{%{a:%}");
-  try_render("{%{a 1}%}");
-  try_render(r#"{%"中\x"#);
+  for code in [
+    r#"{%"\xZZ"%}"#,
+    r#"{%"\u12"%}"#,
+    r#"{%"\uGGGG"%}"#,
+    r#"{%"\u{GG}"%}"#,
+    r#"{%"\u{1234567}"%}"#,
+    r#"{%"\u{"%}"#,
+    "{%@%}",
+    "{%'abc",
+    "{%(1%}",
+    "{%1)%}",
+    "{%a[1%}",
+    "{%true ? 1%}",
+    "{%[1,%}",
+    "{%{a:%}",
+    "{%{a 1}%}",
+    r#"{%"中\x"#,
+  ] {
+    assert_render_err(code);
+  }
 }
 
 #[test]
@@ -289,7 +299,7 @@ fn paths_control_include_inline_and_globals() -> GenResult<()> {
     {%s = "  hi  "%}{%s.trim()%}|{%s.trimStart()%}|{%s.trimEnd()%}|
     {%for(item in $.items)%}{%item.name%}{%/for%}|
     {%for((v,k,i) in {z:1})%}{%k%}:{%i%}{%/for%}|
-    {%for(x in 1)%}no{%/for%}|
+    {%for(x in null)%}no{%/for%}|
     {%for(x in [])%}y{%/for%}|
     {%ROF_LD%}|{%ROF_RD%}|
     {%8 >> 1%}
@@ -375,7 +385,6 @@ fn html_escape_methods_and_runtime_edges() -> GenResult<()> {
     r#"{% [1,2,3].slice(1, 9).join(',') %}"#,
     r#"{% [1,2,3].slice(9, 1).join(',') %}"#,
     r#"{% [1,2,3].chunk(2).map(x => x.join('-')).join('|') %}"#,
-    r#"{% [1,2,3].chunk(0) %}"#,
     r#"{% [1,2].concat([3], 4).join(',') %}"#,
     r#"{% [3,1,2].toReversed().join(',') %}"#,
     r#"{% range(1,4).toArray().join(',') %}"#,
@@ -389,34 +398,39 @@ fn html_escape_methods_and_runtime_edges() -> GenResult<()> {
     r#"{% k='n' %}{% o={} %}{% o[k]=3 %}{% o[k]++ %}|{% ++o[k] %}|{% o[k] %}"#,
   ];
   for code in snippets {
-    try_render(code);
+    render(code);
   }
   assert_eq!(render(r#"{% [1,2,3].map(x => x + 1).join('-') %}"#), "2-3-4");
   assert_eq!(render(r#"{% "  x  ".trim() %}"#), "x");
 
-  try_render(r#"{% "x".repeat(-1) %}"#);
-  try_render(r#"{% "x".repeat(1/0) %}"#);
-  try_render(r#"{% "x".padStart(1/0) %}"#);
-  try_render(r#"{% "x".padEnd(1/0) %}"#);
-  try_render(r#"{% "x".match(1) %}"#);
-  try_render(r#"{% [1].filter() %}"#);
-  try_render(r#"{% [1].filter(1) %}"#);
-  try_render(r#"{% [1].find() %}"#);
-  try_render(r#"{% [1].find(1) %}"#);
-  try_render(r#"{% [1].findLast() %}"#);
-  try_render(r#"{% [1].findLast(1) %}"#);
-  try_render(r#"{% [1].findIndex() %}"#);
-  try_render(r#"{% [1].findIndex(1) %}"#);
-  try_render(r#"{% [1].findLastIndex() %}"#);
-  try_render(r#"{% [1].findLastIndex(1) %}"#);
-  try_render(r#"{% [1].every() %}"#);
-  try_render(r#"{% [1].every(1) %}"#);
-  try_render(r#"{% [1].some() %}"#);
-  try_render(r#"{% [1].some(1) %}"#);
-  try_render(r#"{% [1].reduce() %}"#);
-  try_render(r#"{% [1].reduce(1) %}"#);
-  try_render(r#"{% re("(") %}"#);
-  try_render("{%/for%}");
+  for code in [
+    r#"{% [1,2,3].chunk(0) %}"#,
+    r#"{% "x".repeat(-1) %}"#,
+    r#"{% "x".repeat(1/0) %}"#,
+    r#"{% "x".padStart(1/0) %}"#,
+    r#"{% "x".padEnd(1/0) %}"#,
+    r#"{% "x".match(1) %}"#,
+    r#"{% [1].filter() %}"#,
+    r#"{% [1].filter(1) %}"#,
+    r#"{% [1].find() %}"#,
+    r#"{% [1].find(1) %}"#,
+    r#"{% [1].findLast() %}"#,
+    r#"{% [1].findLast(1) %}"#,
+    r#"{% [1].findIndex() %}"#,
+    r#"{% [1].findIndex(1) %}"#,
+    r#"{% [1].findLastIndex() %}"#,
+    r#"{% [1].findLastIndex(1) %}"#,
+    r#"{% [1].every() %}"#,
+    r#"{% [1].every(1) %}"#,
+    r#"{% [1].some() %}"#,
+    r#"{% [1].some(1) %}"#,
+    r#"{% [1].reduce() %}"#,
+    r#"{% [1].reduce(1) %}"#,
+    r#"{% re("(") %}"#,
+    "{%/for%}",
+  ] {
+    assert_render_err(code);
+  }
   Ok(())
 }
 

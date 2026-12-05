@@ -171,6 +171,23 @@ fn dispatch_initial<'s>(
       expr.smr_idx = SMR_NUM_PROCESS;
       Ok(())
     }
+    b'.'
+      if !expr.after_operand && code.get(cur_idx + 1).is_some_and(|b| b.is_ascii_digit()) =>
+    {
+      expr.stat = NUM_EXIST_DOT;
+      expr.mark_byte = MarkByte::NumberDecimalPart as u8;
+      expr.mark_idx = cur_idx + 1;
+      expr.set_new_token(
+        token,
+        Token::Number(NumberToken {
+          start_idx: cur_idx,
+          ..Default::default()
+        }),
+        code,
+      )?;
+      expr.smr_idx = SMR_NUM_MUST_DIGIT;
+      Ok(())
+    }
     b'0' => {
       expr.stat = 0;
       expr.mark_idx = cur_idx;
@@ -228,16 +245,21 @@ fn dispatch_initial<'s>(
       }
     }
     b'[' if !expr.after_operand => {
-      expr.set_new_token(
-        token,
-        Token::Array(ArrayToken {
-          start_idx: cur_idx,
-          ..Default::default()
-        }),
-        code,
-      )?;
-      expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
-      Ok(())
+      if expr.is_optional_chaining_pending() {
+        expr.smr_idx = SMR_OP_JUDGE;
+        smr_op_judge(expr, code, token)
+      } else {
+        expr.set_new_token(
+          token,
+          Token::Array(ArrayToken {
+            start_idx: cur_idx,
+            ..Default::default()
+          }),
+          code,
+        )?;
+        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END)?;
+        Ok(())
+      }
     }
     b'}' => {
       expr.smr_idx = SMR_JUDGE_ERR;
@@ -453,6 +475,10 @@ fn smr_str_unicode_aware<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut 
             return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
           }
         } else if cur_byte == b'}'{
+          if cur_idx == mark_idx {
+            let start_idx = mark_idx - 3;
+            return Err(SyntaxError::InvalidEncoding(String::from("unicode"), start_idx, code[start_idx..cur_idx+1].to_vec()).into());
+          }
           expr.add_content_to_token(code, token, mark_idx, cur_idx, Some(EscapeCharacter::Unicode as u8))?;
           expr.mark_idx = cur_idx + 1;
           expr.smr_idx = expr.smr_cache_idx;
@@ -494,7 +520,7 @@ fn smr_tem_str_process<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut To
             // add content
             expr.add_content_to_token(code, token, expr.mark_idx, cache_idx, None)?;
             // set nest expr
-            expr.set_nest_expr(&TEMP_STR_END_BYTES, SMR_TEM_STR_PROCESS);
+            expr.set_nest_expr(&TEMP_STR_END_BYTES, SMR_TEM_STR_PROCESS)?;
           }
           expr.cache_idx = None;
         }
@@ -800,11 +826,11 @@ fn smr_obj_wait_key<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token
         let smr_cache_idx = SMR_OBJ_KEY_END;
         if cur_byte == b'['{
           // dynamic key
-          expr.set_nest_expr(&OBJECT_DYNKEY_END_BYTES, smr_cache_idx);
+          expr.set_nest_expr(&OBJECT_DYNKEY_END_BYTES, smr_cache_idx)?;
           Ok(())
         } else {
           // static key
-          expr.set_nest_expr(&OBJECT_STATIC_END_BYTES, smr_cache_idx);
+          expr.set_nest_expr(&OBJECT_STATIC_END_BYTES, smr_cache_idx)?;
           expr.process_handle(code, token)
         }
       }
@@ -821,7 +847,7 @@ fn smr_obj_key_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<
         expr.smr_idx = SMR_JUDGE_INITIAL;
       } else if mark_byte == b':'{
         // object value
-        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
+        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END)?;
       } else {
         return Err(SyntaxError::UnexpectedToken(expr.mark_idx, vec![mark_byte]).into());
       }
@@ -833,7 +859,7 @@ fn smr_obj_key_colon<'s>(expr: &mut Expr<'s>, _code: &'s [Byte], _token: &mut To
       let cur_byte = expr.cur_byte;
       if cur_byte == b':'{
         // the key is end
-        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END);
+        expr.set_nest_expr(&OBJECT_VALUE_END_BYTES, SMR_OBJ_VALUE_END)?;
         // start the value parse
         return Ok(());
       }
@@ -862,7 +888,7 @@ fn smr_arr_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>)
       let mark_byte = expr.mark_byte;
       if mark_byte == b',' {
         // array item end
-        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END);
+        expr.set_nest_expr(&ARRAY_END_BYTES, SMR_ARR_END)?;
       } else if mark_byte == b']' {
         // back to the initial
         expr.smr_idx = SMR_JUDGE_INITIAL;

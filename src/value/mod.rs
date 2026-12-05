@@ -1,7 +1,7 @@
 use core::f64;
 use std::{
   borrow::Cow,
-  cell::{Ref, RefCell, RefMut},
+  cell::{Cell, Ref, RefCell, RefMut},
   collections::{BTreeMap, HashMap},
   convert::TryFrom,
   fmt::{Debug, Display},
@@ -41,6 +41,69 @@ pub mod ser;
 
 pub use object::RofObject;
 pub use rof_str::RofStr;
+
+const MAX_ARRAY_INDEX: i64 = 1_048_576;
+const MAX_JSON_DEPTH: usize = 32;
+const MAX_DISPLAY_DEPTH: u8 = 8;
+
+thread_local! {
+  static VALUE_DISPLAY_DEPTH: Cell<u8> = const { Cell::new(0) };
+}
+
+fn array_read_index(key: &RofValue) -> Option<i64> {
+  match key.borrow().deref() {
+    Value::Int(i) => Some(*i),
+    Value::Float(f) if f.is_finite() && *f == (*f as i64 as f64) => Some(*f as i64),
+    Value::Bool(b) => Some(i64::from(*b)),
+    Value::String(s) => parse_canonical_array_index(s.as_str()),
+    _ => None,
+  }
+}
+
+fn parse_canonical_array_index(s: &str) -> Option<i64> {
+  if s == "0" {
+    return Some(0);
+  }
+  let (neg, digits) = match s.strip_prefix('-') {
+    Some(rest) => (true, rest),
+    None => (false, s),
+  };
+  if digits.is_empty()
+    || digits.as_bytes()[0] == b'0'
+    || !digits.bytes().all(|b| b.is_ascii_digit())
+  {
+    return None;
+  }
+  let n = digits.parse::<i64>().ok()?;
+  if neg {
+    n.checked_neg()
+  } else {
+    Some(n)
+  }
+}
+
+fn array_index_from_key(key: &RofValue) -> GenResult<i64> {
+  let num = key.to_number();
+  let index = match num.borrow().deref() {
+    Value::Int(i) => *i,
+    Value::Float(f) if f.is_finite() && *f == (*f as i64 as f64) => *f as i64,
+    _ => {
+      return Err(
+        RuntimeError::InvalidArgument(
+          key.location,
+          String::from("array index must be an integer"),
+        )
+        .into(),
+      );
+    }
+  };
+  if !(0..=MAX_ARRAY_INDEX).contains(&index) {
+    return Err(
+      RuntimeError::InvalidArgument(key.location, String::from("array index out of range")).into(),
+    );
+  }
+  Ok(index)
+}
 
 lazy_static! {
   static ref JSON_ESCAPE_CHARS: HashMap<u8, Vec<u8>> = HashMap::from([
@@ -178,17 +241,27 @@ impl Value {
       Value::Int(num) => write_i64(writer, *num),
       Value::Float(num) => write!(writer, "{}", num),
       Value::String(s) => writer.write_all(s.as_bytes()),
-      Value::Array(arr) => {
+      Value::Array(arr) => VALUE_DISPLAY_DEPTH.with(|depth| {
+        let n = depth.get();
+        if n >= MAX_DISPLAY_DEPTH {
+          return writer.write_all(b"...");
+        }
         if arr.is_empty() {
           return Ok(());
         }
-        arr[0].write_raw(writer)?;
-        for item in arr.iter().skip(1) {
-          writer.write_all(b",")?;
-          item.write_raw(writer)?;
-        }
-        Ok(())
-      }
+        let items = Rc::clone(arr);
+        depth.set(n + 1);
+        let result = (|| {
+          items[0].write_raw(writer)?;
+          for item in items.iter().skip(1) {
+            writer.write_all(b",")?;
+            item.write_raw(writer)?;
+          }
+          Ok(())
+        })();
+        depth.set(n);
+        result
+      }),
       Value::Object(_) => writer.write_all(OBJECT_TOSTRING_BYTES),
       Value::Function(_) => writer.write_all(FUNCTION_TOSTRING_BYTES),
       Value::Date(dt) => write!(writer, "{}", dt.0),
@@ -207,11 +280,15 @@ impl Display for Value {
       Value::Int(num) => Display::fmt(num, f),
       Value::Float(num) => Display::fmt(num, f),
       Value::String(s) => f.write_str(s.as_str()),
-      Value::Array(arr) => {
-        let total = arr.len();
-        if total == 0 {
+      Value::Array(arr) => VALUE_DISPLAY_DEPTH.with(|depth| {
+        let n = depth.get();
+        if n >= MAX_DISPLAY_DEPTH {
+          return f.write_str("...");
+        }
+        depth.set(n + 1);
+        let result = if arr.is_empty() {
           Ok(())
-        } else if total == 1 {
+        } else if arr.len() == 1 {
           Display::fmt(&arr[0], f)
         } else {
           Display::fmt(&arr[0], f)?;
@@ -220,8 +297,10 @@ impl Display for Value {
             Display::fmt(item, f)?;
           }
           Ok(())
-        }
-      }
+        };
+        depth.set(n);
+        result
+      }),
       Value::Object(_) => f.write_str("[object Object]"),
       Value::Date(date) => Display::fmt(&date.0, f),
       Value::Function(_) => f.write_str("function(){ [native code] }"),
@@ -430,6 +509,25 @@ pub struct RofValue {
 impl Default for RofValue {
   fn default() -> Self {
     RofValue::undefined()
+  }
+}
+
+fn write_shared_raw<W: Write + ?Sized>(
+  rc: &Rc<RefCell<Value>>,
+  writer: &mut W,
+) -> std::io::Result<()> {
+  let snap = {
+    let borrowed = rc.borrow();
+    if matches!(borrowed.deref(), Value::Array(_)) {
+      Some(borrowed.clone())
+    } else {
+      borrowed.write_raw(writer)?;
+      None
+    }
+  };
+  match snap {
+    Some(value) => value.write_raw(writer),
+    None => Ok(()),
   }
 }
 
@@ -652,20 +750,25 @@ pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<'_, RofObje
   }
 }
 
+fn object_param_type_error(param: &RofValue) -> anyhow::Error {
+  RuntimeError::InvalidArgument(
+    param.location,
+    crate::error::arg_expects_got("object", "an object", param.type_of()),
+  )
+  .into()
+}
+
 pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<'_, RofObject>> {
+  if !matches!(param.borrow().deref(), Value::Object(_)) {
+    return Err(object_param_type_error(param));
+  }
   Ref::filter_map(shared_ref(param)?, |v| {
     if let Value::Object(obj) = v {
       return Some(obj);
     }
     None
   })
-  .map_err(|_| {
-    RuntimeError::InvalidArgument(
-      param.location,
-      crate::error::arg_expects_got("argument", "an object", param.type_of()),
-    )
-    .into()
-  })
+  .map_err(|_| object_param_type_error(param))
 }
 
 pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<'_, Box<dyn RofDynValue>>> {
@@ -819,10 +922,10 @@ impl RofValue {
     match &self.slot {
       Slot::Inline(v) => v.write_raw(writer),
       Slot::Frozen(inner) => match inner.upgraded.get() {
-        Some(rc) => rc.borrow().write_raw(writer),
+        Some(rc) => write_shared_raw(rc, writer),
         None => inner.value.write_raw(writer),
       },
-      Slot::Shared(rc) => rc.borrow().write_raw(writer),
+      Slot::Shared(rc) => write_shared_raw(rc, writer),
     }
   }
   pub fn append_to(&self, buf: &mut String) {
@@ -1070,15 +1173,17 @@ impl RofValue {
   }
   pub(crate) fn bump_number(&self, delta: i64) -> (RofValue, RofValue) {
     let n = self.to_number();
-    let borrowed = n.borrow();
-    let is_float = matches!(borrowed.deref(), Value::Float(_));
-    let a = borrowed.as_f64().unwrap();
-    drop(borrowed);
-    if is_float {
-      (RofValue::from(a), RofValue::from(a + delta as f64))
-    } else {
-      let a = a as i64;
-      (RofValue::from(a), RofValue::from(a + delta))
+    let kind: Result<i64, f64> = match n.borrow().deref() {
+      Value::Int(a) => Ok(*a),
+      Value::Float(a) => Err(*a),
+      _ => Err(f64::NAN),
+    };
+    match kind {
+      Ok(a) => match a.checked_add(delta) {
+        Some(next) => (RofValue::from(a), RofValue::from(next)),
+        None => (RofValue::from(a), RofValue::from(a as f64 + delta as f64)),
+      },
+      Err(a) => (RofValue::from(a), RofValue::from(a + delta as f64)),
     }
   }
   pub fn get_index(&self, index: i64) -> Option<RofValue> {
@@ -1214,7 +1319,7 @@ impl RofValue {
       return self.share_field(name);
     }
     if self.is_nullish() {
-      return Err(RuntimeError::GetPropertyNullish(obj_pos, String::from(self.type_of())).into());
+      return Ok(RofValue::undefined());
     }
     Ok(
       self
@@ -1253,30 +1358,33 @@ impl RofValue {
   }
 
   pub(crate) fn share_property(&self, key: &RofValue) -> GenResult<RofValue> {
-    let index = match key.borrow().deref() {
-      Value::Int(i) => Some(*i),
-      _ => None,
-    };
-    if index.is_none() {
-      return self.share_object_field(&key.to_key());
-    }
     match &self.slot {
       Slot::Shared(_) | Slot::Frozen(_) => {
         let mut g = self.borrow_mut();
         match g.deref_mut() {
           Value::Array(arr) => {
-            if let Some(index) = index {
-              if index >= 0 {
-                let i = index as usize;
-                let arr = Rc::make_mut(arr);
-                if i < arr.len() {
-                  let shared = arr[i].ensure_shared();
-                  arr[i] = shared.clone();
-                  return Ok(shared);
-                }
-              }
+            let i = array_index_from_key(key)? as usize;
+            let arr = Rc::make_mut(arr);
+            if i < arr.len() {
+              let shared = arr[i].ensure_shared();
+              arr[i] = shared.clone();
+              return Ok(shared);
             }
-            Ok(RofValue::undefined())
+            if i == arr.len() {
+              let undef = RofValue {
+                location: (0, 0),
+                slot: Slot::Shared(Rc::new(RefCell::new(Value::Undefined))),
+              };
+              arr.push(undef.clone());
+              return Ok(undef);
+            }
+            Err(
+              RuntimeError::InvalidArgument(
+                key.location,
+                String::from("array index out of range"),
+              )
+              .into(),
+            )
           }
           Value::Object(_) => {
             drop(g);
@@ -1312,15 +1420,27 @@ impl RofValue {
   pub fn get(&self, key: &RofValue, ctx: &mut RofContext) -> Option<RofValue> {
     ctx.set_position(key.location);
     if matches!(self.borrow().deref(), Value::Array(_)) {
-      match key.borrow().deref() {
-        Value::Int(index) => return self.get_index(*index),
-        Value::String(name) => return self.get_named(name.as_str(), ctx),
-        _ => return None,
+      if let Some(index) = array_read_index(key) {
+        return self.get_index(index);
       }
+      return match key.borrow().deref() {
+        Value::String(name) => self.get_named(name.as_str(), ctx),
+        _ => None,
+      };
     }
     {
       let borrowed = self.borrow();
-      if let Value::Extend(ext) = borrowed.deref() {
+      if let Value::String(s) = borrowed.deref() {
+        if let Some(index) = array_read_index(key) {
+          if index >= 0 {
+            return s
+              .chars()
+              .nth(index as usize)
+              .map(|ch| RofValue::from(ch.to_string()));
+          }
+        }
+        return None;
+      } else if let Value::Extend(ext) = borrowed.deref() {
         return ext.get(key, ctx);
       }
     }
@@ -1349,16 +1469,21 @@ impl RofValue {
         };
       }
       Value::Array(arr) => {
-        match prop.borrow().deref() {
-          &Value::Int(index) if index >= 0 => {
-            let i = index as usize;
-            let arr = Rc::make_mut(arr);
-            if i < arr.len() {
-              arr[i] = value.clone();
-            }
-          }
-          _ => {}
-        };
+        let i = array_index_from_key(prop)? as usize;
+        let arr = Rc::make_mut(arr);
+        if i < arr.len() {
+          arr[i] = value.clone();
+        } else if i == arr.len() {
+          arr.push(value.clone());
+        } else {
+          return Err(
+            RuntimeError::InvalidArgument(
+              prop.location,
+              String::from("array index out of range"),
+            )
+            .into(),
+          );
+        }
       }
       _ => {}
     }
@@ -1379,26 +1504,92 @@ impl RofValue {
     };
     Ok(value)
   }
+  fn slot_id(&self) -> Option<usize> {
+    match &self.slot {
+      Slot::Shared(rc) => Some(Rc::as_ptr(rc) as usize),
+      Slot::Frozen(rc) => Some(Rc::as_ptr(rc) as usize),
+      Slot::Inline(_) => None,
+    }
+  }
+
   // to json stringify value
   pub fn to_stringify_json(&self) -> GenResult<RofValue> {
-    let value = match self.borrow().deref() {
-      Value::Undefined | Value::Function(_) | Value::Extend(_) => RofValue::undefined(),
-      Value::Null => RofValue::from("null"),
-      Value::Bool(_) | Value::Int(_) | Value::Date(_) => RofValue::from(self.to_string()),
-      Value::Float(num) => {
-        if num.is_infinite() || num.is_nan() {
-          RofValue::from("null")
-        } else {
-          RofValue::from(num.to_string())
+    self.stringify_json(&mut Vec::new(), 0)
+  }
+
+  fn stringify_json(&self, stack: &mut Vec<usize>, depth: usize) -> GenResult<RofValue> {
+    if depth >= MAX_JSON_DEPTH {
+      return Err(
+        RuntimeError::UnexpectedValue(
+          self.location,
+          String::from("json_stringify nested too deeply"),
+        )
+        .into(),
+      );
+    }
+    let container = matches!(
+      self.borrow().deref(),
+      Value::Object(_) | Value::Array(_)
+    );
+    if container {
+      if let Some(id) = self.slot_id() {
+        if stack.contains(&id) {
+          return Err(
+            RuntimeError::UnexpectedValue(
+              self.location,
+              String::from("json_stringify cannot serialize a circular structure"),
+            )
+            .into(),
+          );
         }
+        stack.push(id);
       }
-      Value::String(cur_str) => RofValue::from(escape_str_json(cur_str)),
-      Value::Object(obj) => {
+    }
+    let result = self.stringify_json_body(stack, depth);
+    if container && self.slot_id().is_some() {
+      stack.pop();
+    }
+    result
+  }
+
+  fn stringify_json_body(&self, stack: &mut Vec<usize>, depth: usize) -> GenResult<RofValue> {
+    enum Snap {
+      Done(RofValue),
+      Object(Vec<(RofStr, RofValue)>),
+      Array(Rc<Vec<RofValue>>),
+    }
+    let snap = match self.borrow().deref() {
+      Value::Undefined | Value::Function(_) | Value::Extend(_) => Snap::Done(RofValue::undefined()),
+      Value::Null => Snap::Done(RofValue::from("null")),
+      Value::Bool(_) | Value::Int(_) | Value::Date(_) => Snap::Done(RofValue::from(self.to_string())),
+      Value::Float(num) => Snap::Done(if num.is_infinite() || num.is_nan() {
+        RofValue::from("null")
+      } else {
+        RofValue::from(num.to_string())
+      }),
+      Value::String(cur_str) => Snap::Done(RofValue::from(escape_str_json(cur_str))),
+      Value::Object(obj) => Snap::Object(
+        obj
+          .pairs()
+          .iter()
+          .map(|(key, value)| (key.clone(), value.clone()))
+          .collect(),
+      ),
+      Value::Array(arr) => Snap::Array(Rc::clone(arr)),
+      Value::Keyword(kw) => {
+        return Err(
+          RuntimeError::UnexpectedValue(self.location, format!("unexpected value {}", kw)).into(),
+        );
+      }
+    };
+    match snap {
+      Snap::Done(value) => Ok(value),
+      Snap::Object(pairs) => {
         let mut output = String::with_capacity(10);
         let mut is_first = true;
         output.push('{');
-        for (key, value) in obj.pairs() {
-          let json_value = value.to_stringify_json()?;
+        for (key, value) in pairs {
+          let json_value = value.stringify_json(stack, depth + 1)?;
           if json_value.is_undefined() {
             continue;
           }
@@ -1412,9 +1603,9 @@ impl RofValue {
           output.push_str(&json_value.to_string());
         }
         output.push('}');
-        RofValue::from(output)
+        Ok(RofValue::from(output))
       }
-      Value::Array(arr) => {
+      Snap::Array(arr) => {
         let mut output = String::with_capacity(10);
         let mut is_first = true;
         output.push('[');
@@ -1424,7 +1615,7 @@ impl RofValue {
           } else {
             is_first = false;
           }
-          let json_value = item.to_stringify_json()?;
+          let json_value = item.stringify_json(stack, depth + 1)?;
           if json_value.is_undefined() {
             output.push_str("null");
           } else {
@@ -1432,15 +1623,9 @@ impl RofValue {
           }
         }
         output.push(']');
-        RofValue::from(output)
+        Ok(RofValue::from(output))
       }
-      Value::Keyword(kw) => {
-        return Err(
-          RuntimeError::UnexpectedValue(self.location, format!("unexpected value {}", kw)).into(),
-        );
-      }
-    };
-    Ok(value)
+    }
   }
 }
 
@@ -2372,7 +2557,7 @@ mod tests {
     let _ = RofValue::from(1i64).share_property(&RofValue::from("x"));
     let arr = RofValue::from(vec![RofValue::from(1i64)]);
     arr.set_property(&RofValue::from(0i64), &RofValue::from(2i64)).unwrap();
-    arr.set_property(&RofValue::from("z"), &RofValue::from(2i64)).unwrap();
+    assert!(arr.set_property(&RofValue::from("z"), &RofValue::from(2i64)).is_err());
     RofValue::from(1i64)
       .ensure_shared()
       .set_property(&RofValue::from("z"), &RofValue::from(2i64))
@@ -2380,9 +2565,9 @@ mod tests {
     let obj = RofValue::from_str("{a:1}", None).unwrap();
     obj.set_property(&RofValue::from(2i64), &RofValue::from(3i64)).unwrap();
     let arr2 = RofValue::from(vec![RofValue::from(1i64)]);
-    arr2
+    assert!(arr2
       .set_property(&RofValue::from(9i64), &RofValue::from(2i64))
-      .unwrap();
+      .is_err());
     let frozen_obj = {
       let mut o = crate::value::object::RofObject::default();
       o.insert(RofStr::from("a"), RofValue::null());

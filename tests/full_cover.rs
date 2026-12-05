@@ -59,8 +59,24 @@ fn render_html(code: &str, ctx: RofContext) -> String {
   }
 }
 
-fn try_render(code: &str) {
-  let _ = render(code);
+fn assert_render_err(code: &str) {
+  let out = render(code);
+  assert!(
+    out.starts_with("ERR:"),
+    "expected error for {:?}, got {}",
+    code,
+    out
+  );
+}
+
+fn assert_render_ok(code: &str) {
+  let out = render(code);
+  assert!(
+    !out.starts_with("ERR:"),
+    "expected success for {:?}, got {}",
+    code,
+    out
+  );
 }
 
 fn try_parse(code: &str) {
@@ -87,31 +103,41 @@ fn loop_slots_optional_compare_and_empty() {
     ctx.clone(),
   );
   assert!(nested.contains("19") || nested.contains("1"), "{}", nested);
-  let _ = render_ctx(r#"{%for(v in $.items)%}{%if(v.n > 1)%}{%continue%}{%/if%}{%v.name%}{%/for%}"#, ctx.clone());
-  let _ = render_ctx(r#"{%for(v in $.items)%}{%break%}{%v.name%}{%/for%}"#, ctx.clone());
-  let _ = render_ctx(r#"{%for(ch,i in $.text)%}{%ch.trim()%}{%/for%}"#, ctx);
-  let _ = render(r#"{%for(v in 1)%}X{%/for%}Z"#);
-  let _ = render(r#"{%for(v in re("a"))%}X{%/for%}Z"#);
-  let _ = render(r#"{%for(v in range(1,3))%}{%v%}{%/for%}"#);
-  let _ = render(r#"{%for((v,k) in {b:1,a:2})%}{%k%}{%v%}{%/for%}"#);
-  let _ = render(r#"{%for(1 in xs)%}x{%/for%}"#);
-  let _ = render(r#"{%for(1)%}x{%/for%}"#);
-  let _ = render(r#"{%for%}x{%/for%}"#);
-  let _ = render(r#"{%for(1, 2)%}x{%/for%}"#);
-  let _ = render(r#"{%for(v in [{a:{b:1}}])%}{%v.a.b%}{%v?.z%}{%/for%}"#);
-  let _ = render(r#"{%a?.()%}"#);
-  let _ = render(r#"{%[1,2,3].slice()%}"#);
-  let _ = render(r#"{%"ab".repeat(NaN)%}"#);
-  let _ = render(r#"{%"ab".padStart(NaN)%}"#);
-  let _ = render(r#"{%"ab".padEnd(5.5)%}"#);
-  let _ = render(r#"{%"aba".replace(re("(a)|(x)"), (m,a,b)=>b)%}"#);
-  let _ = render(r#"{%date(0, "bogus")%}"#);
-  let _ = render(r#"{%object_parse('{')%}"#);
-  let _ = render(r#"{% 1 == null %}"#);
-  let _ = render_html(r#"{%re('a')%}"#, rof_ctx!());
+  let continued = render_ctx(
+    r#"{%for(v in $.items)%}{%if(v.n > 1)%}{%continue%}{%/if%}{%v.name%}{%/for%}"#,
+    ctx.clone(),
+  );
+  assert!(!continued.starts_with("ERR:"), "{}", continued);
+  let broken = render_ctx(
+    r#"{%for(v in $.items)%}{%break%}{%v.name%}{%/for%}"#,
+    ctx.clone(),
+  );
+  assert!(!broken.starts_with("ERR:"), "{}", broken);
+  let chars = render_ctx(r#"{%for((ch,i) in $.text)%}{%ch.trim()%}{%/for%}"#, ctx);
+  assert!(!chars.starts_with("ERR:"), "{}", chars);
+  assert_render_err(r#"{%for(v in 1)%}X{%/for%}Z"#);
+  assert_render_err(r#"{%for(v in re("a"))%}X{%/for%}Z"#);
+  assert_render_ok(r#"{%for(v in range(1,3))%}{%v%}{%/for%}"#);
+  assert_render_ok(r#"{%for((v,k) in {b:1,a:2})%}{%k%}{%v%}{%/for%}"#);
+  assert_render_err(r#"{%for(1 in xs)%}x{%/for%}"#);
+  assert_render_err(r#"{%for(1)%}x{%/for%}"#);
+  assert_render_err(r#"{%for%}x{%/for%}"#);
+  assert_render_err(r#"{%for(1, 2)%}x{%/for%}"#);
+  assert_render_ok(r#"{%for(v in [{a:{b:1}}])%}{%v.a.b%}{%v?.z%}{%/for%}"#);
+  assert_render_err(r#"{%a?.()%}"#);
+  assert_render_ok(r#"{%[1,2,3].slice()%}"#);
+  assert_render_ok(r#"{%"ab".repeat(NaN)%}"#);
+  assert_render_ok(r#"{%"ab".padStart(NaN)%}"#);
+  assert_render_ok(r#"{%"ab".padEnd(5.5)%}"#);
+  assert_render_ok(r#"{%"aba".replace(re("(a)|(x)"), (m,a,b)=>b)%}"#);
+  assert_render_err(r#"{%date(0, "bogus")%}"#);
+  assert_render_err(r#"{%object_parse('{')%}"#);
+  assert_render_ok(r#"{% 1 == null %}"#);
+  let html_re = render_html(r#"{%re('a')%}"#, rof_ctx!());
+  assert!(!html_re.starts_with("ERR:"), "{}", html_re);
   let _ = RofValue::from(1i64).get_index(0);
   let _ = RofValue::from(vec![RofValue::from(1i64)]).get_index(-1);
-  let _ = render(r#"{%()+1%}"#);
+  assert_render_err(r#"{%()+1%}"#);
 }
 
 #[test]
@@ -131,7 +157,7 @@ fn html_escape_values_and_safe_output() {
   );
   assert!(out.contains("&lt;") || out.contains("&#"), "{}", out);
   let safe = render_html(r#"{%html="<b>"%}{%html%}"#, rof_ctx!());
-  let _ = safe;
+  assert!(!safe.starts_with("ERR:"), "{}", safe);
   let mut rof = Rof::new(RofOptions {
     auto_escape: AutoEscape::Html,
     ..Default::default()
@@ -153,7 +179,7 @@ fn html_escape_values_and_safe_output() {
 #[test]
 fn string_methods_split_replace_and_pad_fillers() {
   let out = render(
-    r#"{%"hello".endsWith("lo")%}|{%"ab".repeat(0)%}|{%"ab".repeat(2.0)%}|{%"abc".indexOf("b")%}|{%"abc".indexOf(1)%}|{%"ab".padStart(4, 0)%}|{%"ab".padEnd(4, 0)%}|{%"ab".padStart(4)%}|{%"a,b".split(1)%}|{%"aba".split(re("a"))%}|{%"aba".replace(1, "x")%}|{%"aba".replace(re("a"))%}|{%"aba".replace(re("(a)"), (m)=>m)%}|{%"aba".replaceAll(1, "x")%}|{%"aba".replaceAll(re("a"), (m)=>"X")%}|{%"aba".replaceAll(re("a"))%}|{%"x".repeat()%}|{% {a:1}.hasOwnProperty(1) %}|{% {a:1}.hasOwnProperty({} ) %}|{%"abc".slice(2,1)%}|{[1,2,3].slice()%}|{[1,2,3,4].chunk(2)%}|{[1].chunk(0)%}"#,
+    r#"{%"hello".endsWith("lo")%}|{%"ab".repeat(0)%}|{%"ab".repeat(2.0)%}|{%"abc".indexOf("b")%}|{%"abc".indexOf(1)%}|{%"ab".padStart(4, 0)%}|{%"ab".padEnd(4, 0)%}|{%"ab".padStart(4)%}|{%"a,b".split(1)%}|{%"aba".split(re("a"))%}|{%"aba".replace(1, "x")%}|{%"aba".replace(re("a"))%}|{%"aba".replace(re("(a)"), (m)=>m)%}|{%"aba".replaceAll(1, "x")%}|{%"aba".replaceAll(re("a"), (m)=>"X")%}|{%"aba".replaceAll(re("a"))%}|{%"x".repeat()%}|{% {a:1}.hasOwnProperty(1) %}|{% {a:1}.hasOwnProperty({} ) %}|{%"abc".slice(2,1)%}|{[1,2,3].slice()%}|{[1,2,3,4].chunk(2)%}|{[1].chunk(1)%}"#,
   );
   assert!(out.contains("true") || out.contains("hello") || !out.starts_with("ERR:"), "{}", out);
   let fns = string_proto_funcs();
@@ -185,13 +211,14 @@ fn string_methods_split_replace_and_pad_fillers() {
 #[test]
 fn globals_dates_object_parse_and_ushr() {
   let out = render(
-    r#"{%date(0, "utc")%}|{%date(0, "+0000")%}|{%object_parse(undefined, 7)%}|{%object_parse(1)%}|{% -8 >>> 2 %}|{% 1.5 >>> 1 %}|{%date%}|{%"\中"%}|{%"\é"%}|{%"\😀"%}|{%"你好"%}|{%1.5%}|{% +1.5 %}|{%x=1.5%}{%x++%}|{%arr=[1]%}{%arr[0]++%}|{%o={}%}{%o[1]=2%}{%o['1']%}|{%arr2=[0]%}{%arr2['x']=1%}{%arr2[0]%}"#,
+    r#"{%date(0, "utc")%}|{%date(0, "+0000")%}|{%object_parse(undefined, 7)%}|{%object_parse(1)%}|{% -8 >>> 2 %}|{% 1.5 >>> 1 %}|{%date%}|{%"\中"%}|{%"\é"%}|{%"\😀"%}|{%"你好"%}|{%1.5%}|{% +1.5 %}|{%x=1.5%}{%x++%}|{%arr=[1]%}{%arr[0]++%}|{%o={}%}{%o[1]=2%}{%o['1']%}"#,
   );
-  let _ = out;
-  try_render(r#"{%date("Mon, 02 Jan 2006 15:04:05 +0000")%}"#);
-  try_render(r#"{%object_parse(undefined)%}"#);
-  try_render(r#"{%include()%}"#);
-  try_render(r#"{%include(name)%}"#);
+  assert!(!out.starts_with("ERR:"), "{}", out);
+  assert_render_err(r#"{%arr2=[0]%}{%arr2['x']=1%}{%arr2[0]%}"#);
+  assert_render_ok(r#"{%date("Mon, 02 Jan 2006 15:04:05 +0000")%}"#);
+  assert_render_err(r#"{%object_parse(undefined)%}"#);
+  assert_render_err(r#"{%include()%}"#);
+  assert_render_err(r#"{%include(name)%}"#);
 }
 
 #[test]
@@ -271,7 +298,11 @@ fn lexer_and_parser_error_paths() {
     "{%if(true)%}{%include('nope.rof')%}{%/if%}",
   ];
   for s in snippets {
-    try_render(s);
+    if matches!(s, "{% null.x %}" | "{% $.a = 1 %}" | r#"{% "\xff" %}"#) {
+      assert_render_ok(s);
+    } else {
+      assert_render_err(s);
+    }
     try_parse(s.trim_start_matches("{%").trim_end_matches("%}"));
   }
   let dir = unique_dir();
@@ -281,8 +312,13 @@ fn lexer_and_parser_error_paths() {
     ..Default::default()
   });
   let mut buf = vec![];
-  let _ = rof.add_file_template(dir.join("bad.rof"));
-  let _ = rof.render("bad.rof", rof_ctx!(), &mut buf);
+  let added = rof.add_file_template(dir.join("bad.rof"));
+  if added.is_ok() {
+    assert!(
+      rof.render("bad.rof", rof_ctx!(), &mut buf).is_err(),
+      "invalid escape in file template should fail at render"
+    );
+  }
   let _ = fs::remove_dir_all(&dir);
 }
 
@@ -324,14 +360,20 @@ fn include_named_and_file_cycle_and_dynamic() -> GenResult<()> {
   buf.clear();
   rof.render_code(r#"{%include("named", $)%}"#, rof_ctx!({ n: 4 }), &mut buf)?;
   buf.clear();
-  let name = "named";
-  let _ = rof.render_code(
-    r#"{%include(name, { n: 1 })%}"#,
-    rof_ctx!({ name: name, n: 1 }),
-    &mut buf,
-  );
+  rof
+    .render_code(
+      r#"{%include($.name, { n: 1 })%}"#,
+      rof_ctx!({ name: "named", n: 1 }),
+      &mut buf,
+    )
+    .unwrap_or_else(|e| panic!("dynamic include($.name) => {}", e));
   buf.clear();
-  let _ = rof.render_code(r#"{%include("loop.rof")%}"#, rof_ctx!(), &mut buf);
+  assert!(
+    rof
+      .render_code(r#"{%include("loop.rof")%}"#, rof_ctx!(), &mut buf)
+      .is_err(),
+    "cyclic include should fail"
+  );
   buf.clear();
   rof.render_code(r#"{%if(true)%}{%include("named", { n: 8 })%}{%/if%}"#, rof_ctx!(), &mut buf)?;
   let _ = fs::remove_dir_all(&dir);

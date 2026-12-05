@@ -381,9 +381,9 @@ mod tests {
   fn fast_parse_edges() {
     let mut emit = Emitter::new(None, AutoEscape::None);
     assert!(try_fast_emit(&mut emit, b"   ", (0, 0)).is_none());
-    let _ = try_fast_emit(&mut emit, b"else", (0, 0));
-    let _ = try_fast_emit(&mut emit, b"break", (0, 0));
-    let _ = try_fast_emit(&mut emit, b"continue", (0, 0));
+    assert!(try_fast_emit(&mut emit, b"else", (0, 0)).unwrap().is_err());
+    assert!(try_fast_emit(&mut emit, b"break", (0, 0)).unwrap().is_err());
+    assert!(try_fast_emit(&mut emit, b"continue", (0, 0)).unwrap().is_err());
     assert!(try_fast_emit(&mut emit, b"if()", (0, 0)).is_none());
     assert!(try_fast_emit(&mut emit, b"elseif()", (0, 0)).is_none());
     assert!(parse_number(b"", (0, 0)).is_none());

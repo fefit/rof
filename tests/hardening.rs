@@ -152,11 +152,13 @@ fn error_display_is_a_human_sentence() -> GenResult<()> {
     map
   );
 
-  let prop = render(&rof, "{%null.x%}", rof_ctx!()).unwrap_err();
+  assert_eq!(render(&rof, "{%null.x%}", rof_ctx!())?, "undefined");
+  assert_eq!(render(&rof, "{%undefined.x%}", rof_ctx!())?, "undefined");
+  let call = render(&rof, "{%null.x()%}", rof_ctx!()).unwrap_err();
   assert!(
-    prop.to_string().contains("cannot read a property of null"),
+    call.to_string().contains("a function is required"),
     "{}",
-    prop
+    call
   );
   Ok(())
 }
@@ -171,4 +173,60 @@ fn extract_this_names_actual_type() {
   );
   let err = extract_this_string(&None).unwrap_err();
   assert!(err.to_string().contains("got undefined"), "{}", err);
+}
+
+#[test]
+fn report_errors_still_returns_err_and_report_does_not_panic() {
+  assert!(!RofOptions::default().report_errors);
+  let rof = Rof::new(RofOptions {
+    report_errors: true,
+    ..Default::default()
+  });
+  let mut buf = vec![];
+  let err = rof
+    .render_code("{%if(true)%}x", rof_ctx!(), &mut buf)
+    .unwrap_err();
+  let te = err
+    .downcast_ref::<TemplateError>()
+    .expect("compile error should be TemplateError");
+  assert!(te.to_string().contains("unclosed"), "{}", te);
+  te.report(b"{%if(true)%}x", None);
+}
+
+#[test]
+fn custom_delimiters_reject_unclosed_if() -> GenResult<()> {
+  let rof = Rof::new(RofOptions {
+    left_delimiter: String::from("[["),
+    right_delimiter: String::from("]]"),
+    ..Default::default()
+  });
+  assert_eq!(render(&rof, "[[if(true)]]ok[[/if]]", rof_ctx!())?, "ok");
+  let err = render(&rof, "[[if(true)]]x", rof_ctx!()).unwrap_err();
+  assert!(
+    err.to_string().contains("unclosed"),
+    "{}",
+    err
+  );
+  Ok(())
+}
+
+#[test]
+fn regexp_haystack_over_16mib_is_rejected() -> GenResult<()> {
+  let huge = "a".repeat(16 * 1024 * 1024 + 1);
+  let rof = Rof::new(Default::default());
+  let err = render(&rof, "{%re('a').test($.s)%}", rof_ctx!({ s: huge })).unwrap_err();
+  assert!(
+    err.to_string().contains("too large"),
+    "{}",
+    err
+  );
+  Ok(())
+}
+
+#[test]
+fn add_template_rejects_unclosed_child() {
+  let err = Rof::new(Default::default())
+    .add_template("bad", "{%if(true)%}x")
+    .unwrap_err();
+  assert!(err.to_string().contains("unclosed"), "{}", err);
 }

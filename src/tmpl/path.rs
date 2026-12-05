@@ -233,11 +233,11 @@ pub(crate) fn write_bin<W: Write>(
 ) -> GenResult<()> {
   if let (Some(a), Some(b)) = (operand_as_i64(ctx, left), operand_as_i64(ctx, right)) {
     let n = match op {
-      FastOp::Mul => a * b,
-      FastOp::Add => a + b,
-      FastOp::Sub => a - b,
-      FastOp::Div if b != 0 => a / b,
-      FastOp::Rem if b != 0 => a % b,
+      FastOp::Mul => a.checked_mul(b),
+      FastOp::Add => a.checked_add(b),
+      FastOp::Sub => a.checked_sub(b),
+      FastOp::Div => a.checked_div(b),
+      FastOp::Rem => a.checked_rem(b),
       _ => {
         let mode = ctx.auto_escape;
         let left = left.load(ctx)?;
@@ -246,8 +246,10 @@ pub(crate) fn write_bin<W: Write>(
         return Ok(());
       }
     };
-    crate::value::write_i64(writer, n)?;
-    return Ok(());
+    if let Some(n) = n {
+      crate::value::write_i64(writer, n)?;
+      return Ok(());
+    }
   }
   let mode = ctx.auto_escape;
   let left = left.load(ctx)?;

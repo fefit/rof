@@ -7,6 +7,8 @@
 
 ROF is a **JavaScript-like template engine for Rust**. Expressions, array/object methods, dates, and regex follow frontend habits. Compiled templates are frozen `Send + Sync` snapshots: configure with `&mut self`, then share `Arc<Rof>` across threads. Each render owns a `RofContext` (`!Send`); the hot path takes no lock.
 
+**AI coding:** parts of this library’s source were written with AI coding.
+
 ## Goals
 
 | Goal | Meaning |

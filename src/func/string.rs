@@ -1,5 +1,6 @@
+use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
-use std::{cmp::Ordering, collections::HashMap, ops::Deref, };
+use std::{cmp::Ordering, collections::HashMap, ops::Deref};
 
 use regex::Captures;
 
@@ -9,7 +10,7 @@ use crate::{
   types::GenResult,
   utils::fix_array_index,
   value::{
-    extend::RegExp, extract_this_string,
+    extend::{regex_haystack, RegExp}, extract_this_string,
     impls::{ToNumber, TypeOf},
     FuncHandle, RofValue, Value,
   },
@@ -27,6 +28,7 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
         let (location, reason) = if let Some(value) = args.first(){
           if let Value::Extend(ext_value) = value.borrow().deref(){
             if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+              regex_haystack(&cur_str)?;
               return Ok(exp.r#match(&cur_str));
             }
           }
@@ -100,7 +102,24 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             _ => 0
           };
           match repeat_times.cmp(&0) {
-            Ordering::Greater => return Ok(RofValue::from(cur_str.repeat(repeat_times as usize))),
+            Ordering::Greater => {
+              let n = repeat_times as usize;
+              let too_large = cur_str
+                .len()
+                .checked_mul(n)
+                .map(|len| len > 16 * 1024 * 1024)
+                .unwrap_or(true);
+              if too_large {
+                return Err(
+                  RuntimeError::InvalidArgument(
+                    value.location,
+                    arg_expects("repeat", "a count whose result fits in 16MiB"),
+                  )
+                  .into(),
+                );
+              }
+              return Ok(RofValue::from(cur_str.repeat(n)));
+            }
             Ordering::Less => return Err(RuntimeError::InvalidArgument(value.location, arg_expects("repeat", "a non-negative count")).into()),
             _ => {
               // continue
@@ -233,8 +252,20 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               String::from(" ")
             };
             let prepend_count = (count as usize) - total_chars;
+            if prepend_count > 16 * 1024 * 1024 {
+              return Err(
+                RuntimeError::InvalidArgument(
+                  first.location,
+                  arg_expects("padStart", "a count whose result fits in 16MiB"),
+                )
+                .into(),
+              );
+            }
             let pad_chars = pad.chars().collect::<Vec<char>>();
             let total_pad_chars = pad_chars.len();
+            if total_pad_chars == 0 {
+              return Ok(this.clone().unwrap());
+            }
             let repeat_count = prepend_count / total_pad_chars;
             let left_count = prepend_count - repeat_count * total_pad_chars;
             let mut ret = if repeat_count != 0{
@@ -287,8 +318,20 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               String::from(" ")
             };
             let prepend_count = (count as usize) - total_chars;
+            if prepend_count > 16 * 1024 * 1024 {
+              return Err(
+                RuntimeError::InvalidArgument(
+                  first.location,
+                  arg_expects("padEnd", "a count whose result fits in 16MiB"),
+                )
+                .into(),
+              );
+            }
             let pad_chars = pad.chars().collect::<Vec<char>>();
             let total_pad_chars = pad_chars.len();
+            if total_pad_chars == 0 {
+              return Ok(this.clone().unwrap());
+            }
             let repeat_count = prepend_count / total_pad_chars;
             let left_count = prepend_count - repeat_count * total_pad_chars;
             let mut ret = cur_str.to_string();
@@ -343,10 +386,19 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
         if let Some(first_arg) = args.first(){
           match first_arg.borrow().deref(){
             Value::String(sep) => {
+              if sep.is_empty() {
+                return Ok(RofValue::from(
+                  cur_str
+                    .chars()
+                    .map(|ch| RofValue::from(ch.to_string()))
+                    .collect::<Vec<RofValue>>(),
+                ));
+              }
               return Ok(RofValue::from(cur_str.split(sep.as_str()).map(RofValue::from).collect::<Vec<RofValue>>()));
             },
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+                regex_haystack(&cur_str)?;
                 let segs = exp.split(&cur_str).map(RofValue::from).collect::<Vec<RofValue>>();
                 return Ok(RofValue::from(segs));
               }
@@ -376,8 +428,13 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             Value::String(from) => cur_str.replacen(from.as_str(), &to.to_string(), 1),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+                regex_haystack(&cur_str)?;
                 if let Value::Function(rep_handle) = to.borrow().deref(){
-                  return Ok(RofValue::from(exp.replace(&cur_str, |caps: &Captures|{
+                  let captured = RefCell::new(None);
+                  let replaced = exp.replace(&cur_str, |caps: &Captures|{
+                      if captured.borrow().is_some() {
+                        return String::new();
+                      }
                       let mut args: Vec<RofValue> = vec![];
                       for cap in caps.iter() {
                         let v = if let Some(cap) = cap{
@@ -387,13 +444,21 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
                         };
                         args.push(v);
                       }
-                      // push offset
                       let offset = caps.get(0).unwrap().start();
                       args.push(RofValue::from(offset));
-                      // push the origin string
                       args.push(this.clone().unwrap());
-                      rep_handle.exec(args, ctx, output).unwrap().to_string()
-                  })));
+                      match rep_handle.exec(args, ctx, output) {
+                        Ok(value) => value.to_string(),
+                        Err(err) => {
+                          *captured.borrow_mut() = Some(err);
+                          String::new()
+                        }
+                      }
+                  });
+                  if let Some(err) = captured.into_inner() {
+                    return Err(err);
+                  }
+                  return Ok(RofValue::from(replaced));
                 } else {
                   exp.replace(&cur_str, &to.to_string())
                 }
@@ -424,8 +489,13 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             Value::String(from) => cur_str.replace(from.as_str(), &to.to_string()),
             Value::Extend(ext_value) => {
               if let Some(exp) = ext_value.as_any().downcast_ref::<RegExp>(){
+                regex_haystack(&cur_str)?;
                 if let Value::Function(rep_handle) = to.borrow().deref(){
-                  return Ok(RofValue::from(exp.replace_all(&cur_str, |caps: &Captures|{
+                  let captured = RefCell::new(None);
+                  let replaced = exp.replace_all(&cur_str, |caps: &Captures|{
+                      if captured.borrow().is_some() {
+                        return String::new();
+                      }
                       let mut args: Vec<RofValue> = vec![];
                       for cap in caps.iter() {
                         let v = if let Some(cap) = cap{
@@ -435,13 +505,21 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
                         };
                         args.push(v);
                       }
-                      // push offset
                       let offset = caps.get(0).unwrap().start();
                       args.push(RofValue::from(offset));
-                      // push the origin string
                       args.push(this.clone().unwrap());
-                      rep_handle.exec(args, ctx, output).unwrap().to_string()
-                  })));
+                      match rep_handle.exec(args, ctx, output) {
+                        Ok(value) => value.to_string(),
+                        Err(err) => {
+                          *captured.borrow_mut() = Some(err);
+                          String::new()
+                        }
+                      }
+                  });
+                  if let Some(err) = captured.into_inner() {
+                    return Err(err);
+                  }
+                  return Ok(RofValue::from(replaced));
                 } else {
                   exp.replace_all(&cur_str, &to.to_string())
                 }

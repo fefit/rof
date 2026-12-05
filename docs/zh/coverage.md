@@ -59,6 +59,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 |---|---|
 | `test` | Ubuntu / macOS / Windows，`--all-features`；Ubuntu 额外 `--no-default-features` |
 | `examples` | `cargo build --examples --all-features` |
+| `clippy` | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
 
 ## 测试地图
 
@@ -67,6 +68,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 | 文件 | 覆盖什么 |
 |---|---|
 | [`tests/expr.rs`](../../tests/expr.rs) | 表达式词法 / 运算 |
+| [`tests/design_edges.rs`](../../tests/design_edges.rs) | 真实 / 异常表达式数据对照文档设计（不是覆盖率探测） |
 | [`tests/tmpl.rs`](../../tests/tmpl.rs) | 标签、if/for、字符串/数组/对象/日期方法 |
 | [`tests/templates.rs`](../../tests/templates.rs) | [`examples/template/*.rof`](../../examples/template/) 文件模板，锁定全部能力输出 |
 | [`tests/runtime.rs`](../../tests/runtime.rs) | 运行时赋值、切片、作用域 |

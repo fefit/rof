@@ -2,7 +2,7 @@ use core::f64;
 use std::{any::Any, convert::TryFrom, fmt::Display, io::Write, ops::Deref, rc::Rc, sync::Arc};
 
 use anyhow::Error;
-use regex::{Regex, Replacer, Split};
+use regex::{Regex, RegexBuilder, Replacer, Split};
 
 use crate::{context::RofContext, error::RuntimeError, types::GenResult};
 
@@ -36,6 +36,15 @@ impl TypeOf for RegExp {
   fn type_of(&self) -> &'static str {
     "regexp"
   }
+}
+
+pub(crate) fn regex_haystack(haystack: &str) -> GenResult<&str> {
+  if haystack.len() > 16 * 1024 * 1024 {
+    return Err(
+      RuntimeError::InvalidArgument((0, 0), String::from("regexp input is too large")).into(),
+    );
+  }
+  Ok(haystack)
 }
 
 impl RegExp {
@@ -79,7 +88,22 @@ impl From<Regex> for RegExp {
 impl TryFrom<&str> for RegExp {
   type Error = Error;
   fn try_from(re: &str) -> Result<Self, Self::Error> {
-    Ok(RegExp::from(Regex::new(re)?))
+    if re.len() > 64 * 1024 {
+      return Err(
+        RuntimeError::InvalidArgument(
+          (0, 0),
+          String::from("re() pattern is too long"),
+        )
+        .into(),
+      );
+    }
+    Ok(RegExp::from(
+      RegexBuilder::new(re)
+        .size_limit(10 * 1024 * 1024)
+        .dfa_size_limit(2 * 1024 * 1024)
+        .nest_limit(32)
+        .build()?,
+    ))
   }
 }
 
@@ -117,11 +141,12 @@ impl RofDynValue for RegExp {
                 let cur_regexp = extract_this_extend(this)?;
                 if let Some(cur_regexp) = cur_regexp.deref().as_any().downcast_ref::<RegExp>() {
                   if let Some(first_arg) = args.first() {
-                    let flag = match first_arg.borrow().deref() {
-                      Value::String(haystack) => cur_regexp.test(haystack),
-                      _ => cur_regexp.test(&first_arg.to_string()),
+                    let haystack = match first_arg.borrow().deref() {
+                      Value::String(haystack) => haystack.to_string(),
+                      _ => first_arg.to_string(),
                     };
-                    return Ok(RofValue::from(flag));
+                    regex_haystack(&haystack)?;
+                    return Ok(RofValue::from(cur_regexp.test(&haystack)));
                   }
                   Ok(RofValue::from(false))
                 } else {
@@ -147,10 +172,12 @@ impl RofDynValue for RegExp {
 #[derive(Debug, Clone, Default)]
 pub struct ForRange {
   pub(crate) is_int: bool,
+  #[allow(dead_code)]
   pub(crate) from: f64,
   pub(crate) to: f64,
   pub(crate) current: f64,
   pub(crate) step: f64,
+  pub(crate) yielded: u32,
 }
 
 impl ForRange {
@@ -163,6 +190,7 @@ impl ForRange {
       to,
       current: from,
       step,
+      yielded: 0,
     }
   }
 }
@@ -181,7 +209,7 @@ impl ToNumber for ForRange {
 
 impl Display for ForRange {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "{:?}", self)
+    f.write_str("[object Range]")
   }
 }
 
@@ -284,16 +312,20 @@ impl From<SafeOutput> for RofValue {
 impl Iterator for ForRange {
   type Item = RofValue;
   fn next(&mut self) -> Option<Self::Item> {
+    if !self.step.is_finite() || self.step == 0.0 {
+      return None;
+    }
     let current = self.current;
-    let is_end = if self.from <= self.to {
+    let done = if self.step > 0.0 {
       current >= self.to
     } else {
       current <= self.to
     };
-    if is_end {
+    if done || self.yielded >= 1_000_000 {
       None
     } else {
       self.current += self.step;
+      self.yielded += 1;
       let value = if self.is_int {
         RofValue::from(current as i64)
       } else {
@@ -301,5 +333,18 @@ impl Iterator for ForRange {
       };
       Some(value)
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::regex_haystack;
+
+  #[test]
+  fn regex_haystack_rejects_oversize_input() {
+    assert!(regex_haystack("ok").is_ok());
+    let too_big = "x".repeat(16 * 1024 * 1024 + 1);
+    let err = regex_haystack(&too_big).unwrap_err();
+    assert!(err.to_string().contains("too large"), "{}", err);
   }
 }

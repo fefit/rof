@@ -96,7 +96,7 @@ pub trait ToPrimitive {
 impl ToPrimitive for RofValue {
   fn to_primitive(&self) -> RofValue {
     match self.borrow().deref() {
-      Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::String(_) => self.clone(),
+      Value::Int(_) | Value::Float(_) | Value::String(_) | Value::Bool(_) => self.clone(),
       Value::Null => 0.into(),
       Value::Undefined => f64::NAN.into(),
       Value::Object(_)
@@ -140,8 +140,53 @@ fn num_f64(v: &RofValue) -> f64 {
   v.as_f64().unwrap()
 }
 
+#[inline]
+fn num_i64(v: &RofValue) -> Option<i64> {
+  match v.borrow().deref() {
+    Value::Int(i) => Some(*i),
+    _ => None,
+  }
+}
+
+#[inline]
+fn to_i64_trunc(v: &RofValue) -> i64 {
+  num_i64(v).unwrap_or_else(|| num_f64(v) as i64)
+}
+
 fn numbered_pair(a: &RofValue, b: &RofValue) -> (RofValue, RofValue) {
   (a.to_number(), b.to_number())
+}
+
+fn int_checked(
+  left: &RofValue,
+  right: &RofValue,
+  op: impl FnOnce(i64, i64) -> Option<i64>,
+  fallback: impl FnOnce(f64, f64) -> f64,
+) -> RofValue {
+  let (left, right) = numbered_pair(left, right);
+  if let (Some(a), Some(b)) = (num_i64(&left), num_i64(&right)) {
+    if let Some(result) = op(a, b) {
+      return result.into();
+    }
+    return fallback(a as f64, b as f64).into();
+  }
+  fallback(num_f64(&left), num_f64(&right)).into()
+}
+
+fn add_numbers(left: &RofValue, right: &RofValue) -> RofValue {
+  int_checked(left, right, i64::checked_add, |a, b| a + b)
+}
+
+fn shift_count(rhs: f64) -> u32 {
+  (rhs as i64 as u32) & 63
+}
+
+fn from_u64_shift(v: u64) -> RofValue {
+  if v <= i64::MAX as u64 {
+    (v as i64).into()
+  } else {
+    (v as f64).into()
+  }
 }
 // equal
 impl PartialEq for RofValue {
@@ -160,22 +205,8 @@ impl PartialEq for RofValue {
       (Value::Extend(a), Value::Extend(b)) => std::ptr::eq(a, b),
       (Value::Bool(a), _) => RofValue::from(if *a { 1 } else { 0 }).eq(other),
       (_, Value::Bool(b)) => self.eq(&RofValue::from(if *b { 1 } else { 0 })),
-      (Value::String(a), Value::Int(_) | Value::Float(_)) => {
-        if let Ok(a) = a.parse::<f64>() {
-          let b = other.as_f64().unwrap();
-          a == b
-        } else {
-          false
-        }
-      }
-      (Value::Int(_) | Value::Float(_), Value::String(b)) => {
-        if let Ok(b) = b.parse::<f64>() {
-          let a = self.as_f64().unwrap();
-          a == b
-        } else {
-          false
-        }
-      }
+      (Value::String(_), Value::Int(_) | Value::Float(_)) => self.to_number().eq(other),
+      (Value::Int(_) | Value::Float(_), Value::String(_)) => self.eq(&other.to_number()),
       (_, _) => {
         if self.is_primitive() {
           self.eq(&RofValue::from(other.to_string()))
@@ -242,10 +273,16 @@ impl Neg for RofValue {
   type Output = Self;
   fn neg(self) -> Self::Output {
     let n = self.to_number();
-    if num_is_float(&n) {
-      (-num_f64(&n)).into()
-    } else {
-      (-(num_f64(&n) as i64)).into()
+    let int_val = match n.borrow().deref() {
+      Value::Int(i) => Some(*i),
+      _ => None,
+    };
+    match int_val {
+      Some(i) => i
+        .checked_neg()
+        .map(RofValue::from)
+        .unwrap_or_else(|| (-(i as f64)).into()),
+      None => (-num_f64(&n)).into(),
     }
   }
 }
@@ -259,12 +296,7 @@ pub trait UnaryPlus {
 impl UnaryPlus for RofValue {
   type Output = Self;
   fn unary_plus(self) -> Self::Output {
-    let n = self.to_number();
-    if num_is_float(&n) {
-      num_f64(&n).into()
-    } else {
-      (num_f64(&n) as i64).into()
-    }
+    self.to_number()
   }
 }
 
@@ -287,17 +319,15 @@ impl Add for RofValue {
       (_, _) => {
         let left_value = self.to_primitive();
         let right_value = rhs.to_primitive();
-        return match (left_value.borrow().deref(), right_value.borrow().deref()) {
-          (Value::Int(a), Value::Int(b)) => (a + b).into(),
-          (Value::Int(a), Value::Float(b)) => (*a as f64 + b).into(),
-          (Value::Float(a), Value::Int(b)) => (a + *b as f64).into(),
-          (Value::Float(a), Value::Float(b)) => (a + b).into(),
-          (_, _) => {
-            let mut cur_str = left_value.to_string();
-            cur_str.push_str(&right_value.to_string());
-            crate::value::RofStr::from(cur_str).into()
-          }
-        };
+        let left_is_str = matches!(left_value.borrow().deref(), Value::String(_));
+        let right_is_str = matches!(right_value.borrow().deref(), Value::String(_));
+        if left_is_str || right_is_str {
+          crate::value::RofStr::from(left_value.to_string())
+            .concat(&right_value.to_string())
+            .into()
+        } else {
+          add_numbers(&left_value, &right_value)
+        }
       }
     }
   }
@@ -307,14 +337,7 @@ impl Add for RofValue {
 impl Sub for RofValue {
   type Output = Self;
   fn sub(self, rhs: Self) -> Self::Output {
-    let (left, right) = numbered_pair(&self, &rhs);
-    let a = num_f64(&left);
-    let b = num_f64(&right);
-    if num_is_float(&left) || num_is_float(&right) {
-      (a - b).into()
-    } else {
-      ((a as i64) - (b as i64)).into()
-    }
+    int_checked(&self, &rhs, i64::checked_sub, |a, b| a - b)
   }
 }
 
@@ -322,14 +345,7 @@ impl Sub for RofValue {
 impl Mul for RofValue {
   type Output = Self;
   fn mul(self, rhs: Self) -> Self::Output {
-    let (left, right) = numbered_pair(&self, &rhs);
-    let a = num_f64(&left);
-    let b = num_f64(&right);
-    if num_is_float(&left) || num_is_float(&right) {
-      (a * b).into()
-    } else {
-      ((a as i64) * (b as i64)).into()
-    }
+    int_checked(&self, &rhs, i64::checked_mul, |a, b| a * b)
   }
 }
 
@@ -347,12 +363,12 @@ impl Rem for RofValue {
   type Output = Self;
   fn rem(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    let a = num_f64(&left);
-    let b = num_f64(&right);
-    if num_is_float(&left) || num_is_float(&right) {
-      (a % b).into()
+    if let (Some(a), Some(b)) = (num_i64(&left), num_i64(&right)) {
+      a.checked_rem(b)
+        .map(RofValue::from)
+        .unwrap_or_else(|| f64::NAN.into())
     } else {
-      ((a as i64) % (b as i64)).into()
+      (num_f64(&left) % num_f64(&right)).into()
     }
   }
 }
@@ -367,18 +383,18 @@ impl Pow for RofValue {
   type Output = Self;
   fn pow(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    let a = num_f64(&left);
-    let b = num_f64(&right);
-    if num_is_float(&left) || num_is_float(&right) {
-      if num_is_float(&right) {
-        f64::powf(a, b).into()
+    if let (Some(a), Some(b)) = (num_i64(&left), num_i64(&right)) {
+      if b < 0 {
+        f64::powi(a as f64, b as i32).into()
       } else {
-        f64::powi(a, b as i32).into()
+        a.checked_pow(b as u32)
+          .map(RofValue::from)
+          .unwrap_or_else(|| f64::powi(a as f64, b as i32).into())
       }
-    } else if (b as i64) < 0 {
-      f64::powi(a, b as i32).into()
+    } else if num_is_float(&right) {
+      f64::powf(num_f64(&left), num_f64(&right)).into()
     } else {
-      i64::pow(a as i64, b as u32).into()
+      f64::powi(num_f64(&left), num_f64(&right) as i32).into()
     }
   }
 }
@@ -388,7 +404,7 @@ impl BitAnd for RofValue {
   type Output = Self;
   fn bitand(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    ((num_f64(&left) as i64) & (num_f64(&right) as i64)).into()
+    (to_i64_trunc(&left) & to_i64_trunc(&right)).into()
   }
 }
 
@@ -397,7 +413,7 @@ impl BitOr for RofValue {
   type Output = Self;
   fn bitor(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    ((num_f64(&left) as i64) | (num_f64(&right) as i64)).into()
+    (to_i64_trunc(&left) | to_i64_trunc(&right)).into()
   }
 }
 
@@ -406,7 +422,7 @@ impl BitXor for RofValue {
   type Output = Self;
   fn bitxor(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    ((num_f64(&left) as i64) ^ (num_f64(&right) as i64)).into()
+    (to_i64_trunc(&left) ^ to_i64_trunc(&right)).into()
   }
 }
 
@@ -432,7 +448,9 @@ impl Shl for RofValue {
   type Output = Self;
   fn shl(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    ((num_f64(&left) as i64) << (num_f64(&right) as i64)).into()
+    to_i64_trunc(&left)
+      .wrapping_shl(shift_count(num_f64(&right)))
+      .into()
   }
 }
 
@@ -441,7 +459,9 @@ impl Shr for RofValue {
   type Output = Self;
   fn shr(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    ((num_f64(&left) as i64) >> (num_f64(&right) as i64)).into()
+    to_i64_trunc(&left)
+      .wrapping_shr(shift_count(num_f64(&right)))
+      .into()
   }
 }
 
@@ -451,17 +471,12 @@ pub trait Ushr {
   fn ushr(self, rhs: Self) -> Self::Output;
 }
 
-#[inline]
-fn neg_i64_to_u64(num: i64) -> u64 {
-  let bytes = num.to_ne_bytes();
-  u64::from_be_bytes(bytes)
-}
-
 impl Ushr for RofValue {
   type Output = Self;
   fn ushr(self, rhs: Self) -> Self::Output {
     let (left, right) = numbered_pair(&self, &rhs);
-    (neg_i64_to_u64(num_f64(&left) as i64) >> (num_f64(&right) as i64)).into()
+    let bits = to_i64_trunc(&left) as u64;
+    from_u64_shift(bits.wrapping_shr(shift_count(num_f64(&right))))
   }
 }
 

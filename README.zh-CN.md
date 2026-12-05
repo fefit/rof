@@ -7,6 +7,8 @@
 
 ROF 是面向 Rust 的**类 JavaScript 模板引擎**：表达式、数组 / 对象方法、日期和正则都按前端习惯来写。编译后的模板是冻结的 `Send + Sync` 快照——用 `&mut self` 配好引擎，再把 `Arc<Rof>` 跨线程共享；每次渲染使用独立的 `RofContext`（`!Send`），热路径不加锁。
 
+**AI coding：** 本库部分源码来自 AI coding。
+
 ## 目标
 
 | 目标 | 含义 |

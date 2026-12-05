@@ -74,6 +74,15 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     }));
     // global 'range' method: creating a for range loop
     fns.insert("range", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
+      if args.len() == 1 {
+        return Err(
+          RuntimeError::InvalidArgument(
+            args[0].location,
+            arg_expects("range", "a start and end"),
+          )
+          .into(),
+        );
+      }
       if let (Some(first_arg), Some(second_arg)) = (args.first(), args.get(1)){
         let opt_step = if let Some(third_arg) = args.get(2){
           match third_arg.borrow().deref(){
@@ -85,6 +94,16 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
           Some(1.0)
         };
         if let Some(step) = opt_step{
+          if !step.is_finite() || step == 0.0 {
+            let loc = args.get(2).map(|arg| arg.location).unwrap_or(first_arg.location);
+            return Err(
+              RuntimeError::InvalidArgument(
+                loc,
+                arg_expects("range", "a non-zero finite step"),
+              )
+              .into(),
+            );
+          }
           let cur_range = match (first_arg.borrow().deref(), second_arg.borrow().deref()){
             (&Value::Int(from), &Value::Int(to)) => {
               (from as f64, to as f64, step)
@@ -102,6 +121,17 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               return Ok(RofValue::from(ForRange::default()));
             }
           };
+          let (from, to, _) = cur_range;
+          let dist = (to - from) / step;
+          if dist > 0.0 && (!dist.is_finite() || dist > 1_000_000.0) {
+            return Err(
+              RuntimeError::InvalidArgument(
+                first_arg.location,
+                arg_expects("range", "a span of at most 1000000 items"),
+              )
+              .into(),
+            );
+          }
           return Ok(RofValue::from(ForRange::new(cur_range)));
         }
       }
@@ -260,26 +290,30 @@ mod tests {
     let fns = global_funcs();
     let mut ctx = RofContext::new();
     let mut out = vec![];
-    let _ = fns.get("date").unwrap()(
-      &None,
-      vec![RofValue::from(0i64), RofValue::from("not-a-zone")],
-      &mut ctx,
-      &mut out,
-    );
-    let _ = fns.get("date").unwrap()(
-      &None,
-      vec![
-        RofValue::from("2020-01-01 00:00:00"),
-        RofValue::from("%Y-%m-%d %H:%M:%S"),
-      ],
-      &mut ctx,
-      &mut out,
-    );
-    let _ = fns.get("object_parse").unwrap()(
-      &None,
-      vec![RofValue::from("{")],
-      &mut ctx,
-      &mut out,
-    );
+    assert!(fns
+      .get("date")
+      .unwrap()(
+        &None,
+        vec![RofValue::from(0i64), RofValue::from("not-a-zone")],
+        &mut ctx,
+        &mut out,
+      )
+      .is_err());
+    assert!(fns
+      .get("date")
+      .unwrap()(
+        &None,
+        vec![
+          RofValue::from("2020-01-01 00:00:00"),
+          RofValue::from("%Y-%m-%d %H:%M:%S"),
+        ],
+        &mut ctx,
+        &mut out,
+      )
+      .is_err());
+    assert!(fns
+      .get("object_parse")
+      .unwrap()(&None, vec![RofValue::from("{")], &mut ctx, &mut out)
+      .is_err());
   }
 }

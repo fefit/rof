@@ -166,15 +166,62 @@ pub fn get_work_dir() -> PathBuf {
     .clone()
 }
 
+fn parse_hex_number(hex: &str, neg: bool) -> RofValue {
+  if hex.is_empty() || hex.len() > 256 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return f64::NAN.into();
+  }
+  if let Ok(n) = i64::from_str_radix(hex, 16) {
+    if neg {
+      return n
+        .checked_neg()
+        .map(RofValue::from)
+        .unwrap_or_else(|| (-(n as f64)).into());
+    }
+    return n.into();
+  }
+  let mut acc = 0.0f64;
+  for b in hex.bytes() {
+    let d = match b {
+      b'0'..=b'9' => (b - b'0') as f64,
+      b'a'..=b'f' => (b - b'a' + 10) as f64,
+      b'A'..=b'F' => (b - b'A' + 10) as f64,
+      _ => return f64::NAN.into(),
+    };
+    acc = acc.mul_add(16.0, d);
+  }
+  if neg {
+    (-acc).into()
+  } else {
+    acc.into()
+  }
+}
+
 pub fn str_to_number_value(cur_str: &str) -> RofValue {
-  if cur_str.is_empty() {
-    0.into()
-  } else if cur_str == "Infinity" {
-    f64::INFINITY.into()
-  } else if cur_str == "-Infinity" {
-    (-f64::INFINITY).into()
-  } else if let Ok(num) = cur_str.parse::<f64>() {
-    if num % 1.0 == 0.0 && !cur_str.contains('.') {
+  let s = cur_str.trim();
+  if s.is_empty() {
+    return 0.into();
+  }
+  if s == "Infinity" || s == "+Infinity" {
+    return f64::INFINITY.into();
+  }
+  if s == "-Infinity" {
+    return (-f64::INFINITY).into();
+  }
+  let (neg, rest) = if let Some(rest) = s.strip_prefix('+') {
+    (false, rest)
+  } else if let Some(rest) = s.strip_prefix('-') {
+    (true, rest)
+  } else {
+    (false, s)
+  };
+  if let Some(hex) = rest
+    .strip_prefix("0x")
+    .or_else(|| rest.strip_prefix("0X"))
+  {
+    return parse_hex_number(hex, neg);
+  }
+  if let Ok(num) = s.parse::<f64>() {
+    if num.is_finite() && num % 1.0 == 0.0 && !s.contains('.') {
       (num as i64).into()
     } else {
       num.into()
@@ -303,6 +350,11 @@ mod tests {
     assert!(str_to_number_value("Infinity").as_f64().unwrap().is_infinite());
     assert!(str_to_number_value("-Infinity").as_f64().unwrap().is_infinite());
     assert_eq!(str_to_number_value("12").to_string(), "12");
+    assert_eq!(str_to_number_value("  12 ").to_string(), "12");
+    assert_eq!(str_to_number_value("0x10").to_string(), "16");
+    assert_eq!(str_to_number_value("  -0x10  ").to_string(), "-16");
+    assert_eq!(str_to_number_value("   ").to_string(), "0");
+    assert!(str_to_number_value("0b11").as_f64().unwrap().is_nan());
     assert_eq!(str_to_number_value("1.5").to_string(), "1.5");
     assert!(str_to_number_value("nope").as_f64().unwrap().is_nan());
     assert_eq!(fix_array_index(&RofValue::from(1i64), 4), 1);

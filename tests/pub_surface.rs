@@ -71,6 +71,8 @@ fn utils_and_tokens_are_exercised() -> GenResult<()> {
   assert!(str_to_number_value("Infinity").as_f64().unwrap().is_infinite());
   assert!(str_to_number_value("-Infinity").as_f64().unwrap().is_infinite());
   assert_eq!(str_to_number_value("12").to_string(), "12");
+  assert_eq!(str_to_number_value("  12 ").to_string(), "12");
+  assert_eq!(str_to_number_value("0x10").to_string(), "16");
   assert_eq!(str_to_number_value("1.5").to_string(), "1.5");
   assert!(str_to_number_value("nope").as_f64().unwrap().is_nan());
   assert_eq!(fix_array_index(&RofValue::from(1i64), 4), 1);
@@ -279,32 +281,46 @@ fn utils_and_tokens_are_exercised() -> GenResult<()> {
   Ok(())
 }
 
+fn extra_globals_render(code: &str) -> Result<String, String> {
+  let rof = Rof::new(Default::default());
+  let mut buf = vec![];
+  match rof.render_code(code, rof_ctx!(), &mut buf) {
+    Ok(()) => Ok(String::from_utf8(buf).unwrap()),
+    Err(e) => Err(e.to_string()),
+  }
+}
+
 #[test]
 fn extra_globals_and_dates() {
-  let rof = Rof::new(Default::default());
-  let cases = [
+  for code in [
     r#"{% range(1.5, 4) %}"#,
     r#"{% range(1, 4.5) %}"#,
     r#"{% range(1.5, 4.5, 0.5) %}"#,
-    r#"{% range("a", "b") %}"#,
-    r#"{% range(1, 2, "x") %}"#,
-    r#"{% re(1) %}"#,
-    r#"{% date(0, 1) %}"#,
     r#"{% date(0, "utc") %}"#,
     r#"{% date(0, "+0800") %}"#,
-    r#"{% date("not-a-date") %}"#,
-    r#"{% date(true) %}"#,
     r#"{% object_keys({a:1}) %}"#,
     r#"{% object_values({a:1}) %}"#,
     r#"{% object_parse("{a:1}") %}"#,
-    r#"{% object_parse("{", 7) %}"#,
     r#"{% json_stringify(date()) %}"#,
     r#"{% (1) %}"#,
     r#"{% true ? 1 : (2, 3) %}"#,
-  ];
-  for code in cases {
-    let mut buf = vec![];
-    let _ = rof.render_code(code, rof_ctx!(), &mut buf);
+    r#"{% range("a", "b") %}"#,
+    r#"{% range(1, 2, "x") %}"#,
+    r#"{% object_parse("{", 7) %}"#,
+  ] {
+    extra_globals_render(code).unwrap_or_else(|e| panic!("{:?} => {}", code, e));
+  }
+  for code in [
+    r#"{% re(1) %}"#,
+    r#"{% date(0, 1) %}"#,
+    r#"{% date("not-a-date") %}"#,
+    r#"{% date(true) %}"#,
+  ] {
+    assert!(
+      extra_globals_render(code).is_err(),
+      "expected error for {:?}",
+      code
+    );
   }
 }
 

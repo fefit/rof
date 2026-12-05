@@ -39,7 +39,7 @@ What the crate **already supports**. Language details → [Syntax](syntax.md). E
 | raw (unparsed) | `{%raw%}{% 1+2 %}{%/raw%}` |
 | Assignment / property write | `{%n = 1%}` `{%obj.x = 2%}` `{%arr[0] = 3%}` |
 | Increment / decrement | `{%n++%}` `{%++n%}` `{%n--%}` `{%--n%}` |
-| if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` |
+| if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` (must close) |
 | for-in, 1–3 bindings | `item` / `(value, key)` / `(value, key, index)` — tuples need inner `()` |
 | break / continue | inside the loop |
 | Iterate arrays, objects, strings, ranges | objects follow insertion order |
@@ -59,7 +59,7 @@ What the crate **already supports**. Language details → [Syntax](syntax.md). E
 | Strings | `"…"` `'…'` `` `hi ${x}` `` `\n` `\t` `\x63` `\u0041` `\u{1F600}` |
 | Array / object literals | `[1, x]` `{ a: 1, [k]: v, x }` (shorthand) |
 | Member / computed | `obj.a` `arr[0]` `obj['a']` |
-| Optional chaining | `$.user?.email` |
+| Optional chaining | `$.user?.email`, `$.items?.[0]`, `fn?.()` |
 | Call | `fn(1, 2)` `str.trim()` |
 | Arithmetic | `+ - * / % **` (unary `+` `-`) |
 | Bitwise | `<< >> >>> & \| ^ ~` |
@@ -71,7 +71,7 @@ What the crate **already supports**. Language details → [Syntax](syntax.md). E
 | Pipeline | `[1,2] \|> ((xs) => xs.join("-"))(%)` |
 | Comma sequence | `(a = 1, a + 2)` |
 
-`%}` closes a tag. Remainder must be `{% n % 3 %}`, never `{%n%3%}`.
+`%}` closes a tag. `{% n % 3 %}` and `{%n%3%}` are both remainder; `{%n%}` just prints `n`.
 
 ## String methods
 

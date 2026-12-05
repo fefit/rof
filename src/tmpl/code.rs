@@ -7,7 +7,9 @@ use crate::{
   context::{LoopState, RofContext},
   error::{RuntimeError, TemplateError},
   types::{CodeRange, GenResult},
-  value::{ContextValue, ContextValueExecutor, FastOp, RofStr, RofValue, Value},
+  value::{
+    impls::TypeOf, ContextValue, ContextValueExecutor, FastOp, RofStr, RofValue, Value,
+  },
 };
 
 use super::{
@@ -131,6 +133,7 @@ enum Frame {
     end_jumps: Vec<usize>,
     then_closed: bool,
     needs_scope: bool,
+    location: CodeRange,
   },
   For {
     setup: usize,
@@ -140,6 +143,7 @@ enum Frame {
     breaks: Vec<usize>,
     continues: Vec<usize>,
     needs_scope: bool,
+    location: CodeRange,
   },
 }
 
@@ -176,7 +180,14 @@ impl<'a> Emitter<'a> {
     }
   }
 
-  pub fn finish(self) -> EmitResult {
+  pub fn finish(self) -> GenResult<EmitResult> {
+    if let Some(frame) = self.frames.last() {
+      let (kind, location) = match frame {
+        Frame::If { location, .. } => ("if", *location),
+        Frame::For { location, .. } => ("for", *location),
+      };
+      return Err(TemplateError::UnclosedBlock(kind, location).into());
+    }
     let has_include = self.has_include;
     let needs_attach = self.needs_attach || has_include;
     let code = compact_nops(self.code);
@@ -196,12 +207,12 @@ impl<'a> Emitter<'a> {
           | Instr::IncludeTmpl { .. }
       )
     });
-    EmitResult {
+    Ok(EmitResult {
       code,
       has_include,
       needs_attach,
       is_linear,
-    }
+    })
   }
 
   pub fn emit_text(&mut self, location: CodeRange) {
@@ -328,12 +339,19 @@ impl<'a> Emitter<'a> {
     location: CodeRange,
   ) -> GenResult<()> {
     if !matches!(kind, IfElseType::If) {
+      if let Some(Frame::If {
+        kind: IfElseType::Else,
+        ..
+      }) = self.frames.last()
+      {
+        return Err(TemplateError::UnexpectedIfStatementFeature(kind, location).into());
+      }
       self.finish_then(kind, location)?;
     }
     if self.exec_needs_attach(&exec) {
       self.needs_attach = true;
     }
-    self.start_if(exec, kind);
+    self.start_if(exec, kind, location);
     Ok(())
   }
 
@@ -364,6 +382,7 @@ impl<'a> Emitter<'a> {
       mut end_jumps,
       then_closed,
       needs_scope,
+      ..
     }) = self.pop_if()
     {
       if !then_closed {
@@ -440,6 +459,7 @@ impl<'a> Emitter<'a> {
   }
 
   pub fn emit_for(&mut self, exec: ContextValueExecutor) {
+    let location = exec.get_pos();
     if self.exec_needs_attach(&exec) {
       self.needs_attach = true;
     }
@@ -495,6 +515,7 @@ impl<'a> Emitter<'a> {
       breaks: Vec::new(),
       continues: Vec::new(),
       needs_scope,
+      location,
     });
   }
 
@@ -632,7 +653,7 @@ impl<'a> Emitter<'a> {
     None
   }
 
-  fn start_if(&mut self, exec: ContextValueExecutor, kind: IfElseType) {
+  fn start_if(&mut self, exec: ContextValueExecutor, kind: IfElseType, location: CodeRange) {
     let needs_scope = exec.may_assign();
     let push_ip = self.code.len();
     self.code.push(Instr::PushScope);
@@ -652,6 +673,7 @@ impl<'a> Emitter<'a> {
       end_jumps: Vec::new(),
       then_closed: false,
       needs_scope,
+      location,
     });
   }
 
@@ -1097,17 +1119,9 @@ pub(crate) fn run<W: Write>(
         } else {
           (names.clone(), target.exec(ctx, w)?)
         };
-        if let Some(iter) = target_val.iter_entries() {
-          ctx.loop_stack.push(LoopState {
-            names,
-            iter,
-            value: RofValue::undefined(),
-            key: RofValue::undefined(),
-            index_val: RofValue::undefined(),
-          });
-          ip += 1;
-        } else {
-          ip = *empty_to as usize;
+        match start_for_loop(ctx, names, target_val)? {
+          Some(()) => ip += 1,
+          None => ip = *empty_to as usize,
         }
       }
       Instr::LoopSetupPath {
@@ -1116,17 +1130,9 @@ pub(crate) fn run<W: Write>(
         empty_to,
       } => {
         let target_val = path.load(ctx)?;
-        if let Some(iter) = target_val.iter_entries() {
-          ctx.loop_stack.push(LoopState {
-            names: names.clone(),
-            iter,
-            value: RofValue::undefined(),
-            key: RofValue::undefined(),
-            index_val: RofValue::undefined(),
-          });
-          ip += 1;
-        } else {
-          ip = *empty_to as usize;
+        match start_for_loop(ctx, names.clone(), target_val)? {
+          Some(()) => ip += 1,
+          None => ip = *empty_to as usize,
         }
       }
       Instr::LoopNext {
@@ -1293,6 +1299,36 @@ fn write_ident<W: Write>(
     ctx.set_position(loc);
     Err(RuntimeError::UndefinedVariable(loc, name.to_string()).into())
   }
+}
+
+fn start_for_loop(
+  ctx: &mut RofContext,
+  names: Arc<[RofStr]>,
+  target_val: RofValue,
+) -> GenResult<Option<()>> {
+  if target_val.is_nullish() {
+    return Ok(None);
+  }
+  if let Some(iter) = target_val.iter_entries() {
+    ctx.loop_stack.push(LoopState {
+      names,
+      iter,
+      value: RofValue::undefined(),
+      key: RofValue::undefined(),
+      index_val: RofValue::undefined(),
+    });
+    return Ok(Some(()));
+  }
+  Err(
+    RuntimeError::InvalidArgument(
+      *ctx.get_position(),
+      format!(
+        "for-in expects an array, object, string, or range, got {}",
+        target_val.type_of()
+      ),
+    )
+    .into(),
+  )
 }
 
 #[inline]

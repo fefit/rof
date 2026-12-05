@@ -243,9 +243,9 @@ fn value_eq_strict_and_primitive() -> GenResult<()> {
 }
 
 #[test]
-fn add_non_numeric_primitives_concat() {
+fn add_bool_primitives_are_numeric() {
   let left = RofValue::from(true) + RofValue::from(false);
-  assert_eq!(left.to_string(), "truefalse");
+  assert_eq!(left.to_string(), "1");
   let obj = RofValue::from_str("{a:1}", None).unwrap();
   let mixed = obj + RofValue::from(vec![RofValue::from(1i64)]);
   assert!(!mixed.to_string().is_empty());
@@ -359,7 +359,7 @@ fn value_bytes_date_function_extend() -> GenResult<()> {
   let _ = re.borrow().as_bytes();
   re.borrow().write_raw(&mut out)?;
   let _ = format!("{}", re.borrow().deref());
-  let _ = render_ok("{%-42%}|{%0%}");
+  assert_eq!(render_ok("{%-42%}|{%0%}"), "-42|0");
   Ok(())
 }
 

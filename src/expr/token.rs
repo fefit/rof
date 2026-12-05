@@ -514,7 +514,10 @@ impl<'s> ObjectToken<'s> {
         } else {
           let end_byte = end_byte.unwrap();
           let is_key = end_byte == b':';
-          if is_key {
+          let is_computed_key = end_byte == b']';
+          if is_computed_key {
+            self.key = Some(expr);
+          } else if is_key {
             let key = match expr {
               TypedExpr::String(_) => expr,
               TypedExpr::Ident(ident) => TypedExpr::String(StringToken {
@@ -550,6 +553,7 @@ impl<'s> ObjectToken<'s> {
                   Cow::Owned(num.to_string().as_bytes().to_vec()),
                 )],
               }),
+              TypedExpr::Array(arr) if arr.items.len() == 1 => arr.items.into_iter().next().unwrap(),
               _ => return Err(SyntaxError::UnexpectedToken(expr.get_start_index(), vec![]).into()),
             };
             self.key = Some(key);
