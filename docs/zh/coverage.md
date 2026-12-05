@@ -78,7 +78,7 @@ GitHub **没有** Codecov 那种内置文件级覆盖率 UI。同一套 `cargo l
 | [`tests/pub_surface.rs`](../../tests/pub_surface.rs) | 对外类型 / 选项 |
 | [`tests/coverage.rs`](../../tests/coverage.rs) / [`gap.rs`](../../tests/gap.rs) / [`more_cover.rs`](../../tests/more_cover.rs) / [`deep_cover.rs`](../../tests/deep_cover.rs) / [`cov_gaps.rs`](../../tests/cov_gaps.rs) | 补行覆盖的路径（错误分支、watch、serde、builtin / `RofStr`） |
 
-可运行示例（不算进 llvm-cov 的 lib 行，但 CI `examples` job 会编过）：[`examples/main.rs`](../../examples/main.rs)（文件模板）、[`basic.rs`](../../examples/basic.rs)、[`axum.rs`](../../examples/axum.rs)、[`actix.rs`](../../examples/actix.rs)、[`concurrent.rs`](../../examples/concurrent.rs)。写法对照 [用例](examples.md)、[Web 接入](integrations.md)。
+可运行示例（不算进 llvm-cov 的 lib 行，但 CI `examples` job 会编过）：[`examples/main.rs`](../../examples/main.rs)（文件模板）、[`basic.rs`](../../examples/basic.rs)、[`axum.rs`](../../examples/axum.rs) / [`actix.rs`](../../examples/actix.rs)（店面模板在 [`examples/site/`](../../examples/site/)）、[`concurrent.rs`](../../examples/concurrent.rs)。写法对照 [用例](examples.md)、[Web 接入](integrations.md)。
 
 ## 补覆盖率时注意
 

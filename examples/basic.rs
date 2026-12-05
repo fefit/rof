@@ -3,15 +3,11 @@
 //! Walkthrough: [docs/en/examples.md](../docs/en/examples.md) · [docs/zh/examples.md](../docs/zh/examples.md).
 
 use rof::{
-  func::FuncType, rof_ctx, types::GenResult, value::RofValue, AutoEscape, Rof, RofOptions,
-  TemplateOptions,
+  func::FuncType, rof_ctx, types::GenResult, value::RofValue, AutoEscape, Rof, TemplateOptions,
 };
 
 fn main() -> GenResult<()> {
-  let mut rof = Rof::new(RofOptions {
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
-  });
+  let mut rof = Rof::html();
 
   rof
     .register_fn("upper", |args, _| {

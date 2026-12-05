@@ -1,10 +1,12 @@
 use std::sync::{Arc, OnceLock};
 use crate::{
-  error::RuntimeError,
+  context::RofContext,
+  error::{arg_expects, arg_expects_got, RuntimeError},
+  expr::Expr,
   types::GenResult,
   value::{
     extend::ForRange, extend::RegExp, extract_object_param, impls::RofDynValue, impls::TypeOf,
-    FuncHandle, RofValue, Value,
+    ContextValueExecutor, FuncHandle, RofValue, Value,
   },
 };
 use anyhow::Error;
@@ -12,6 +14,39 @@ use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use std::{
   collections::HashMap, convert::TryFrom, ops::Deref, str::FromStr,
 };
+
+fn object_parse_syntax_err(err: anyhow::Error) -> RuntimeError {
+  let detail = err
+    .downcast_ref::<crate::error::SyntaxError>()
+    .map(|syntax| syntax.get_info().1)
+    .unwrap_or_else(|| err.to_string());
+  RuntimeError::InvalidArgument(
+    (0, 0),
+    format!("object_parse() could not parse the input: {detail}"),
+  )
+}
+
+fn parse_data_literal(code: &str) -> GenResult<RofValue> {
+  let mut expr = Expr::new();
+  expr.parse(code).map_err(object_parse_syntax_err)?;
+  let typed = expr.typed().map_err(object_parse_syntax_err)?;
+  if !typed.is_data_literal() {
+    return Err(
+      RuntimeError::InvalidArgument(
+        typed.get_pos(),
+        arg_expects(
+          "object_parse",
+          "a data literal (object, array, or primitive), not an expression",
+        ),
+      )
+      .into(),
+    );
+  }
+  let executor = ContextValueExecutor::try_from(typed)?;
+  let mut output = vec![];
+  let mut ctx = RofContext::new();
+  executor.exec(&mut ctx, &mut output)
+}
 
 pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
   static FUNCS: OnceLock<HashMap<&'static str, FuncHandle>> = OnceLock::new();
@@ -31,9 +66,9 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
           let re = RegExp::try_from(rule.as_str())?;
           return Ok(RofValue::from(Box::new(re) as Box<dyn RofDynValue>))
         }
-        (first_arg.location, format!("expected a regexp context string, but go {}", first_arg))
+        (first_arg.location, arg_expects_got("re", "a string pattern", first_arg.type_of()))
       } else {
-        (*ctx.get_position(), String::from("the 're' function need a regexp context string parameter"))
+        (*ctx.get_position(), arg_expects("re", "a string pattern"))
       };
       Err(RuntimeError::InvalidArgument(location, reason).into())
     }));
@@ -76,31 +111,36 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     fns.insert("date", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
       if let Some(first_arg) = args.first(){
         let (opt_format, opt_second_location) = if let Some(second_arg) = args.get(1){
+          let second_ty = second_arg.type_of();
           if let Value::String(format) = second_arg.borrow().deref(){
             (Some(format.to_string()), Some(second_arg.location))
           } else {
-            return Err(RuntimeError::InvalidArgument(second_arg.location, "'date' method's second argument should be a timezon or a format string".to_string()).into());
+            return Err(RuntimeError::InvalidArgument(
+              second_arg.location,
+              arg_expects_got("date", "a timezone or format string", second_ty),
+            ).into());
           }
         } else {
           (None, None)
         };
+        let first_ty = first_arg.type_of();
         return match first_arg.borrow().deref() {
           Value::Int(timestamp) => {
             if let Some(format) = opt_format{
               if format == "local"{
                 // the default value
               } else if format == "utc"{
-                let dt = DateTime::from_timestamp_millis(*timestamp).ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
+                let dt = DateTime::from_timestamp_millis(*timestamp).ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("date() got an invalid timestamp {timestamp}"))))?;
                 return Ok(RofValue::from(dt));
               } else {
-                let fixed_offset = FixedOffset::from_str(&format).map_err(|e|{
-                  RuntimeError::InvalidArgument(opt_second_location.unwrap(), format!("wrong timezone argument: {}, '{}' is not a valid timezone for timestamp", e, format))
+                let fixed_offset = FixedOffset::from_str(&format).map_err(|_|{
+                  RuntimeError::InvalidArgument(opt_second_location.unwrap(), format!("date() expects a timezone such as 'utc' or '+0800', got '{format}'"))
                 })?;
-                let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
+                let fixed_dt = fixed_offset.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("date() got an invalid timestamp {timestamp}"))))?;
                 return Ok(RofValue::from(fixed_dt));
               }
             }
-            let local_dt = Local.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("invalid timestamp {}", timestamp))))?;
+            let local_dt = Local.timestamp_millis_opt(*timestamp).single().ok_or(Error::from(RuntimeError::InvalidArgument(first_arg.location, format!("date() got an invalid timestamp {timestamp}"))))?;
             Ok(RofValue::from(local_dt))
           },
           Value::String(dt_str) => {
@@ -114,12 +154,15 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
                 DateTime::parse_from_rfc3339(dt_str)
               }
             };
-            result.map(RofValue::from).map_err(|e|{
-              RuntimeError::InvalidArgument(first_arg.location, format!("invalid argument {:?}", e)).into()
+            result.map(RofValue::from).map_err(|_|{
+              RuntimeError::InvalidArgument(first_arg.location, String::from("date() could not parse the date string")).into()
             })
           },
           _ => {
-            return Err(RuntimeError::InvalidArgument(first_arg.location, format!("invalid date argument '{:?}'", first_arg)).into())
+            return Err(RuntimeError::InvalidArgument(
+              first_arg.location,
+              arg_expects_got("date", "a timestamp or date string", first_ty),
+            ).into())
           }
         };
       };
@@ -130,10 +173,10 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
-        let keys = obj.keys().cloned().map(RofValue::from).collect::<Vec<RofValue>>();
+        let keys = obj.keys().into_iter().map(RofValue::from).collect::<Vec<RofValue>>();
         Ok(RofValue::from(keys))
       } else {
-        Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_keys' method need an object argument", )).into())
+        Err(RuntimeError::InvalidArgument(*ctx.get_position(), arg_expects("object_keys", "an object")).into())
       }
     }));
     // object values
@@ -141,10 +184,10 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
       if !args.is_empty() {
         let param = args.remove(0);
         let obj = extract_object_param(&param)?;
-        let values = obj.values().cloned().collect::<Vec<RofValue>>();
+        let values = obj.values();
         Ok(RofValue::from(values))
       } else {
-        Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_values' method need an object argument")).into())
+        Err(RuntimeError::InvalidArgument(*ctx.get_position(), arg_expects("object_values", "an object")).into())
       }
     }));
     // object parse
@@ -153,13 +196,13 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
         let second_arg = args.get(1);
         return match first_arg.borrow().deref(){
           Value::String(code) => {
-            match RofValue::from_str(code, None){
-              Ok(json_value) => Ok(json_value),
+            match parse_data_literal(code) {
+              Ok(value) => Ok(value),
               Err(e) => {
                 if let Some(alt_value) = second_arg{
                   Ok(alt_value.clone())
                 } else {
-                  Err(RuntimeError::InvalidArgument(first_arg.location, format!("invalid json data({:?}): {}", e, code)).into())
+                  Err(e)
                 }
               }
             }
@@ -168,7 +211,10 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             if let Some(alt_value) = second_arg{
               Ok(alt_value.clone())
             } else {
-              Err(RuntimeError::InvalidArgument(first_arg.location, String::from("invalid json data: undefined")).into())
+              Err(RuntimeError::InvalidArgument(
+                first_arg.location,
+                arg_expects_got("object_parse", "a data literal", "undefined"),
+              ).into())
             }
           }
           _ => {
@@ -176,7 +222,7 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
           }
         };
       }
-      Err(RuntimeError::InvalidArgument(*ctx.get_position(), String::from("the 'object_parse' method need at least one argument")).into())
+      Err(RuntimeError::InvalidArgument(*ctx.get_position(), arg_expects("object_parse", "a data literal")).into())
     }));
     // json stringify
     fns.insert("json_stringify", Arc::new(|_, args: Vec<RofValue>, _, _| -> GenResult<RofValue> {
@@ -203,4 +249,37 @@ pub fn global_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     // return fns
     fns
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn date_and_object_parse_errors() {
+    let fns = global_funcs();
+    let mut ctx = RofContext::new();
+    let mut out = vec![];
+    let _ = fns.get("date").unwrap()(
+      &None,
+      vec![RofValue::from(0i64), RofValue::from("not-a-zone")],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = fns.get("date").unwrap()(
+      &None,
+      vec![
+        RofValue::from("2020-01-01 00:00:00"),
+        RofValue::from("%Y-%m-%d %H:%M:%S"),
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = fns.get("object_parse").unwrap()(
+      &None,
+      vec![RofValue::from("{")],
+      &mut ctx,
+      &mut out,
+    );
+  }
 }

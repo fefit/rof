@@ -76,7 +76,7 @@ impl<'s> Token<'s> {
       Token::Number(t) => t.end_idx = end_idx,
       Token::Object(t) => t.end_idx = end_idx,
       Token::Array(t) => t.end_idx = end_idx,
-      Token::Ident(t) => {}
+      Token::Ident(_) => {}
       Token::Spaces(_) | Token::Op(_) => {}
     }
   }
@@ -613,4 +613,137 @@ impl<'s> ArrayToken<'s> {
 pub struct OpToken {
   pub op: &'static Operator,
   pub unary: bool,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::expr::lexer::MarkByte;
+  use crate::expr::typed::{BooleanLiteral, NumberLiteral, NumberValue};
+
+  #[test]
+  #[should_panic(expected = "space token")]
+  fn spaces_into_expr_panics() {
+    let _ = Token::default().into_expr();
+  }
+
+  #[test]
+  #[should_panic]
+  fn ident_rejects_expression_content() {
+    let mut ident = IdentifierToken::default();
+    let expr = TypedExpr::Bool(BooleanLiteral {
+      value: true,
+      start_idx: 0,
+      end_idx: 4,
+    });
+    ident
+      .add_content(LexicalContent::Expression(expr), None)
+      .unwrap();
+  }
+
+  #[test]
+  #[should_panic(expected = "number token only accept bytes")]
+  fn number_rejects_expression_content() {
+    let mut num = NumberToken::default();
+    let expr = TypedExpr::Bool(BooleanLiteral {
+      value: true,
+      start_idx: 0,
+      end_idx: 4,
+    });
+    num
+      .add_content(LexicalContent::Expression(expr), Some(MarkByte::NumberIntPart as u8))
+      .unwrap();
+  }
+
+  #[test]
+  #[should_panic(expected = "unexpected content_type")]
+  fn number_rejects_string_mark() {
+    let mut num = NumberToken::default();
+    num
+      .add_content(
+        LexicalContent::Bytes(b"1"),
+        Some(MarkByte::StringDoubleQuote as u8),
+      )
+      .unwrap();
+  }
+
+  #[test]
+  #[should_panic]
+  fn object_rejects_bytes_content() {
+    let mut obj = ObjectToken::default();
+    obj
+      .add_content(LexicalContent::Bytes(b"a"), Some(b':'))
+      .unwrap();
+  }
+
+  #[test]
+  #[should_panic]
+  fn array_rejects_bytes_content() {
+    let mut arr = ArrayToken::default();
+    arr
+      .add_content(LexicalContent::Bytes(b"a"), None)
+      .unwrap();
+  }
+
+  #[test]
+  #[should_panic]
+  fn escape_char_rejects_unknown() {
+    let mut s = String::new();
+    set_escape_bytes_value(&mut s, &(EscapeCharacter::Char, std::borrow::Cow::Borrowed(&b"z"[..])));
+  }
+
+  #[test]
+  fn object_key_from_literals_and_invalid() {
+    let mut obj = ObjectToken::default();
+    obj
+      .add_content(
+        LexicalContent::Expression(TypedExpr::Number(NumberLiteral {
+          value: NumberValue::Float(1.5),
+          start_idx: 0,
+          end_idx: 3,
+        })),
+        Some(b':'),
+      )
+      .unwrap();
+    obj
+      .add_content(
+        LexicalContent::Expression(TypedExpr::Bool(BooleanLiteral {
+          value: true,
+          start_idx: 4,
+          end_idx: 8,
+        })),
+        Some(b','),
+      )
+      .unwrap();
+    let _ = format!(
+      "{}",
+      NumberLiteral {
+        value: NumberValue::Float(1.25),
+        start_idx: 0,
+        end_idx: 4,
+      }
+    );
+    let mut obj2 = ObjectToken::default();
+    assert!(obj2
+      .add_content(
+        LexicalContent::Expression(TypedExpr::Array(ArrayToken::default())),
+        Some(b':'),
+      )
+      .is_err());
+    let mut s = StringToken {
+      start_idx: 0,
+      end_idx: 1,
+      quote: b'"',
+      segments: vec![],
+    };
+    s.add_content(
+      LexicalContent::Expression(TypedExpr::Bool(BooleanLiteral {
+        value: true,
+        start_idx: 0,
+        end_idx: 1,
+      })),
+      None,
+    )
+    .unwrap();
+  }
 }

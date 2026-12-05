@@ -15,7 +15,7 @@ fn test_pipe_operator() -> GenResult<()> {
   let pipe_expr = expr.typed();
   assert!(pipe_expr.is_ok());
   let pipe_expr = pipe_expr?;
-  if let TypedExpr::Expr(Expression::Binary(BinaryExpression { op, left, right })) = pipe_expr {
+  if let TypedExpr::Expr(Expression::Binary(BinaryExpression { op, left: _, right: _ })) = pipe_expr {
     assert!(matches!(op.otype, OperatorType::Pipeline));
     Ok(())
   } else {

@@ -1,0 +1,10 @@
+<article class="cmt{%if($.staff)%} staff{%/if%}">
+  <b>{%$.author%}</b>
+  <p>{%$.body%}</p>
+  {%for(reply in $.replies)%}
+  <div class="reply">
+    <b>{%reply.author%}</b>
+    <p>{%reply.body%}</p>
+  </div>
+  {%/for%}
+</article>

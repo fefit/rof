@@ -5,16 +5,16 @@ use serde::{
   },
   Serialize,
 };
-use std::{collections::BTreeMap, ops::Deref};
+use std::ops::Deref;
 
 use crate::error::ValueSerializeError;
 
-use super::{RofDateTime, RofStr, RofValue, Value};
+use super::{RofDateTime, RofObject, RofStr, RofValue, Value};
 
 #[derive(Debug, Default)]
 pub struct RofSerializer {}
 
-impl<'a> ser::Serializer for &'a mut RofSerializer {
+impl ser::Serializer for &mut RofSerializer {
   // return types
   type Ok = RofValue;
   type Error = ValueSerializeError;
@@ -89,7 +89,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
 
   #[inline]
   fn serialize_str(self, v: &str) -> Result<Self::Ok, Self::Error> {
-    Ok(RofValue::from(v))
+    Ok(RofValue::from(RofStr::from_uninterned(v)))
   }
 
   #[inline]
@@ -154,9 +154,10 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   where
     T: ?Sized + Serialize,
   {
-    let mut obj = BTreeMap::new();
-    obj.insert(RofStr::from_static(variant), RofValue::from_ser(value)?);
-    Ok(RofValue::from(obj))
+    Ok(RofValue::from(RofObject::from_pairs([(
+      RofStr::from_static(variant),
+      RofValue::from_ser(value)?,
+    )])))
   }
 
   #[inline]
@@ -199,9 +200,9 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   }
 
   #[inline]
-  fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+  fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
     Ok(RofMapSerializer {
-      obj: BTreeMap::new(),
+      obj: Vec::with_capacity(len.unwrap_or(0)),
       opt_key: None,
     })
   }
@@ -210,10 +211,10 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
   fn serialize_struct(
     self,
     _name: &'static str,
-    _len: usize,
+    len: usize,
   ) -> Result<Self::SerializeStruct, Self::Error> {
     Ok(RofStructSerializer {
-      obj: BTreeMap::new(),
+      obj: Vec::with_capacity(len),
     })
   }
 
@@ -226,7 +227,7 @@ impl<'a> ser::Serializer for &'a mut RofSerializer {
     _len: usize,
   ) -> Result<Self::SerializeStructVariant, Self::Error> {
     Ok(RofStructVariantSerializer {
-      obj: BTreeMap::new(),
+      obj: Vec::new(),
       name: variant,
     })
   }
@@ -309,15 +310,16 @@ impl SerializeTupleVariant for RofTupleVariantSerializer {
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
-    let mut obj = BTreeMap::new();
-    obj.insert(RofStr::from_static(self.name), RofValue::from(self.arr));
-    Ok(RofValue::from(obj))
+    Ok(RofValue::from(RofObject::from_pairs([(
+      RofStr::from_static(self.name),
+      RofValue::from(self.arr),
+    )])))
   }
 }
 
 /** map serializer */
 pub struct RofMapSerializer {
-  obj: BTreeMap<RofStr, RofValue>,
+  obj: Vec<(RofStr, RofValue)>,
   opt_key: Option<RofStr>,
 }
 
@@ -340,17 +342,17 @@ impl SerializeMap for RofMapSerializer {
     T: ?Sized + Serialize,
   {
     let key = std::mem::take(&mut self.opt_key).unwrap_or_default();
-    self.obj.insert(key, RofValue::from_ser(value)?);
+    self.obj.push((key, RofValue::from_ser(value)?));
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
-    Ok(RofValue::from(self.obj))
+    Ok(RofValue::from(RofObject::from_vec(self.obj)))
   }
 }
 
 /**/
 pub struct RofStructSerializer {
-  obj: BTreeMap<RofStr, RofValue>,
+  obj: Vec<(RofStr, RofValue)>,
 }
 
 impl SerializeStruct for RofStructSerializer {
@@ -360,16 +362,16 @@ impl SerializeStruct for RofStructSerializer {
   where
     T: ?Sized + Serialize,
   {
-    self.obj.insert(RofStr::from_static(key), RofValue::from_ser(value)?);
+    self.obj.push((RofStr::from_static(key), RofValue::from_ser(value)?));
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
-    Ok(RofValue::from(self.obj))
+    Ok(RofValue::from(RofObject::from_vec(self.obj)))
   }
 }
 
 pub struct RofStructVariantSerializer {
-  obj: BTreeMap<RofStr, RofValue>,
+  obj: Vec<(RofStr, RofValue)>,
   name: &'static str,
 }
 
@@ -380,13 +382,14 @@ impl SerializeStructVariant for RofStructVariantSerializer {
   where
     T: ?Sized + Serialize,
   {
-    self.obj.insert(RofStr::from_static(key), RofValue::from_ser(value)?);
+    self.obj.push((RofStr::from_static(key), RofValue::from_ser(value)?));
     Ok(())
   }
   fn end(self) -> Result<Self::Ok, Self::Error> {
-    let mut ret = BTreeMap::new();
-    ret.insert(RofStr::from_static(self.name), RofValue::from(self.obj));
-    Ok(RofValue::from(ret))
+    Ok(RofValue::from(RofObject::from_pairs([(
+      RofStr::from_static(self.name),
+      RofValue::from(RofObject::from_vec(self.obj)),
+    )])))
   }
 }
 

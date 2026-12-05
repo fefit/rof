@@ -4,7 +4,7 @@ use crate::{
   escape::AutoEscape,
   error::RuntimeError,
   types::GenResult,
-  value::{FuncHandle, RofValue, Value},
+  value::{impls::TypeOf, FuncHandle, RofValue, Value},
 };
 use std::{collections::HashMap, io::Write, ops::Deref};
 
@@ -43,11 +43,12 @@ pub fn builtin_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     fns.insert("include", Arc::new(|_, mut args, ctx, output: &mut dyn Write| -> GenResult<RofValue> {
       let location = *ctx.get_position();
       if args.is_empty() {
-        return Err(RuntimeError::InvalidIncludePath(location, String::from("the include function must provide a path parameter")).into());
+        return Err(RuntimeError::InvalidIncludePath(location, crate::error::arg_expects("include", "a path")).into());
       }
       let first_arg = args.remove(0);
       let is_assign = ctx.get_assign();
       let location = first_arg.location;
+      let path_type = first_arg.type_of();
       return match first_arg.borrow().deref(){
         Value::String(inc_tmpl_key) => {
           let child_data = if args.is_empty() {
@@ -56,7 +57,7 @@ pub fn builtin_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             args.remove(0)
           };
           if is_assign {
-            let cur_tmpl_key = ctx.include_tmpl_key(inc_tmpl_key.as_str());
+            let cur_tmpl_key = ctx.checked_include_key(inc_tmpl_key.as_str(), location)?;
             ctx.enter_template(cur_tmpl_key.clone(), location)?;
             let cur_template = match ctx.resolve_template(cur_tmpl_key.clone()) {
               Ok(template) => template,
@@ -92,7 +93,10 @@ pub fn builtin_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               .map(|_| RofValue::undefined())
           }
         },
-        _ => Err(RuntimeError::InvalidIncludePath(location, format!("invalid include path parameter: {:?}", first_arg)).into())
+        _ => Err(RuntimeError::InvalidIncludePath(
+          location,
+          crate::error::arg_expects_got("include", "a string path", path_type),
+        ).into())
       };
     }));
     fns

@@ -16,7 +16,7 @@ const SHORT_INTERN_LIMIT: usize = 4096;
 thread_local! {
   static SHORT_STRINGS: RefCell<HashMap<Box<str>, Arc<str>>> =
     RefCell::new(HashMap::new());
-  static STATIC_KEYS: RefCell<HashMap<&'static str, Arc<str>>> =
+  static STATIC_KEYS: RefCell<HashMap<usize, Arc<str>>> =
     RefCell::new(HashMap::new());
 }
 
@@ -37,24 +37,35 @@ impl RofStr {
     &self.0
   }
 
-  /// Intern a `'static` key (serde struct fields) without boxing the map key.
+  /// Intern a `'static` key (serde struct fields) by pointer identity so
+  /// repeated `serialize_field("name", …)` does not hash the bytes.
   pub fn from_static(s: &'static str) -> Self {
     if s.is_empty() {
       return RofStr::empty();
     }
     STATIC_KEYS.with(|cache| {
       let mut cache = cache.borrow_mut();
-      if let Some(existing) = cache.get(s) {
+      let key = s.as_ptr() as usize;
+      if let Some(existing) = cache.get(&key) {
         return RofStr(existing.clone());
       }
       let arc: Arc<str> = Arc::from(s);
-      cache.insert(s, arc.clone());
+      cache.insert(key, arc.clone());
       RofStr(arc)
     })
   }
 
   pub fn as_arc(&self) -> &Arc<str> {
     &self.0
+  }
+
+  /// Bind a runtime string without intern lookup. Keys still use `from` /
+  /// `from_static`; unique serde values should not grow the intern table.
+  pub fn from_uninterned(s: &str) -> Self {
+    if s.is_empty() {
+      return RofStr::empty();
+    }
+    RofStr(Arc::from(s))
   }
 
   pub fn concat(&self, other: &str) -> Self {
@@ -245,6 +256,14 @@ mod tests {
   use super::*;
 
   #[test]
+  fn from_static_reuses_the_same_literal() {
+    let a = RofStr::from_static("title");
+    let b = RofStr::from_static("title");
+    assert!(Arc::ptr_eq(a.as_arc(), b.as_arc()));
+    assert!(RofStr::from_static("").is_empty());
+  }
+
+  #[test]
   fn intern_reuses_short_buffers() {
     let a = RofStr::from("hello");
     let b = RofStr::from(String::from("hello"));
@@ -262,6 +281,9 @@ mod tests {
     assert!(Arc::ptr_eq(a.as_arc(), b.as_arc()));
     let c = RofStr::empty().concat("world");
     assert_eq!(c.as_str(), "world");
+    assert!(RofStr::from_uninterned("").is_empty());
+    assert_eq!(RofStr::from_uninterned("unique-runtime").as_str(), "unique-runtime");
+    let _ = crate::value::RofValue::from_ser(&RofStr::from("ser")).unwrap();
   }
 
   #[test]

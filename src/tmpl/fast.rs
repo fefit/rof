@@ -188,7 +188,9 @@ fn parse_path(seg: &[u8], location: CodeRange) -> Option<ContextValueExecutor> {
   path_to_exec(first, &keys, location)
 }
 
-fn take_path(seg: &[u8]) -> Option<(&[u8], Vec<&[u8]>, &[u8])> {
+type PathTake<'a> = (&'a [u8], Vec<&'a [u8]>, &'a [u8]);
+
+fn take_path(seg: &[u8]) -> Option<PathTake<'_>> {
   let (first, mut rest) = take_ident(seg)?;
   let mut keys: Vec<&[u8]> = Vec::new();
   loop {
@@ -367,4 +369,42 @@ fn trim_end(seg: &[u8]) -> &[u8] {
 
 fn bytes_to_rofstr(bytes: &[u8]) -> RofStr {
   RofStr::from(std::str::from_utf8(bytes).unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::escape::AutoEscape;
+  use crate::tmpl::code::Emitter;
+
+  #[test]
+  fn fast_parse_edges() {
+    let mut emit = Emitter::new(None, AutoEscape::None);
+    assert!(try_fast_emit(&mut emit, b"   ", (0, 0)).is_none());
+    let _ = try_fast_emit(&mut emit, b"else", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"break", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"continue", (0, 0));
+    assert!(try_fast_emit(&mut emit, b"if()", (0, 0)).is_none());
+    assert!(try_fast_emit(&mut emit, b"elseif()", (0, 0)).is_none());
+    assert!(parse_number(b"", (0, 0)).is_none());
+    assert!(parse_number(b"nan", (0, 0)).is_none());
+    assert!(parse_number(b"1.25", (0, 0)).is_some());
+    assert!(take_string(b"abc").is_none());
+    assert!(take_string(b"\"a\\b\"").is_none());
+    assert!(take_string(b"\"unclosed").is_none());
+    assert!(strip_prefix_ident(b"includeX", b"include").is_none());
+    assert!(strip_prefix_ident(b"inc", b"include").is_none());
+    assert!(parse_include(b"include(\"x\"", (0, 0)).is_none());
+    assert!(parse_include(b"include(\"x\" 1)", (0, 0)).is_none());
+    assert!(take_op(b"").is_none());
+    assert!(take_ident(b"").is_none());
+    let _ = try_fast_emit(&mut emit, b"include('p.rof', $.a)", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n >= 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n <= 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n < 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n == 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n != 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n === 1", (0, 0));
+    let _ = try_fast_emit(&mut emit, b"n !== 1", (0, 0));
+  }
 }

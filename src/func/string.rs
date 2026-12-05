@@ -5,10 +5,14 @@ use regex::Captures;
 
 use crate::{
   context::RofContext,
-  error::RuntimeError,
+  error::{arg_expects, arg_expects_got, RuntimeError},
   types::GenResult,
   utils::fix_array_index,
-  value::{extend::RegExp, extract_this_string, impls::ToNumber, FuncHandle, RofValue, Value},
+  value::{
+    extend::RegExp, extract_this_string,
+    impls::{ToNumber, TypeOf},
+    FuncHandle, RofValue, Value,
+  },
 };
 
 pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
@@ -26,9 +30,9 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               return Ok(exp.r#match(&cur_str));
             }
           }
-          (value.location, format!("invalid argument, expected a regexp, but got a value {:?}", value))
+          (value.location, arg_expects_got("match", "a regexp", value.type_of()))
         } else {
-          (this.as_ref().unwrap().location, String::from("call 'match' method of string need a regexp parameter"))
+          (this.as_ref().unwrap().location, arg_expects("match", "a regexp"))
         };
         Err(RuntimeError::InvalidArgument(location, reason).into())
       }),
@@ -97,7 +101,7 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
           };
           match repeat_times.cmp(&0) {
             Ordering::Greater => return Ok(RofValue::from(cur_str.repeat(repeat_times as usize))),
-            Ordering::Less => return Err(RuntimeError::InvalidArgument(value.location, "call 'repeat' with invalid count value".to_string()).into()),
+            Ordering::Less => return Err(RuntimeError::InvalidArgument(value.location, arg_expects("repeat", "a non-negative count")).into()),
             _ => {
               // continue
             }
@@ -206,7 +210,7 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(RuntimeError::InvalidArgument(first.location, "'padStart' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument(first.location, arg_expects("padStart", "a finite count")).into());
               } else if float.is_nan(){
                 0
               } else {
@@ -260,7 +264,7 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
             Value::Int(int) => *int,
             Value::Float(float) => {
               if float.is_infinite(){
-                return Err(RuntimeError::InvalidArgument(first.location, "'padEnd' invalid count value 'Infinity'".to_string()).into());
+                return Err(RuntimeError::InvalidArgument(first.location, arg_expects("padEnd", "a finite count")).into());
               } else if float.is_nan(){
                 0
               } else {
@@ -454,4 +458,52 @@ pub fn string_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     );
     fns
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::context::RofContext;
+  use crate::value::{extend::RegExp, RofValue};
+  use std::convert::TryFrom;
+
+  #[test]
+  fn string_method_edge_values() {
+    let fns = string_proto_funcs();
+    let this = Some(RofValue::from("aba"));
+    let mut ctx = RofContext::new();
+    let mut out = vec![];
+    let nan = RofValue::from(f64::NAN);
+    let inf = RofValue::from(f64::INFINITY);
+    let _ = fns.get("endsWith").unwrap()(&this, vec![RofValue::from(1i64)], &mut ctx, &mut out);
+    let _ = fns.get("repeat").unwrap()(&this, vec![nan.clone()], &mut ctx, &mut out);
+    let _ = fns.get("repeat").unwrap()(&this, vec![RofValue::from(2.25f64)], &mut ctx, &mut out);
+    let _ = fns.get("repeat").unwrap()(&this, vec![RofValue::from("x")], &mut ctx, &mut out);
+    let _ = fns.get("indexOf").unwrap()(&this, vec![RofValue::null()], &mut ctx, &mut out);
+    let _ = fns.get("codePointAt").unwrap()(&this, vec![nan.clone()], &mut ctx, &mut out);
+    let _ = fns.get("codePointAt").unwrap()(&this, vec![RofValue::from("x")], &mut ctx, &mut out);
+    let _ = fns.get("padStart").unwrap()(&this, vec![nan.clone()], &mut ctx, &mut out);
+    let _ = fns.get("padStart").unwrap()(&this, vec![RofValue::from(4.5f64)], &mut ctx, &mut out);
+    let _ = fns.get("padStart").unwrap()(&this, vec![RofValue::from(1i64)], &mut ctx, &mut out);
+    let _ = fns.get("padStart").unwrap()(
+      &this,
+      vec![RofValue::from(4i64), RofValue::from("xy")],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = fns.get("padEnd").unwrap()(&this, vec![RofValue::from(8.25f64)], &mut ctx, &mut out);
+    let _ = fns.get("padEnd").unwrap()(
+      &this,
+      vec![RofValue::from(8i64), RofValue::from("xy")],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = fns.get("replace").unwrap()(&this, vec![], &mut ctx, &mut out);
+    let _ = fns.get("replaceAll").unwrap()(&this, vec![], &mut ctx, &mut out);
+    let re = RofValue::from(RegExp::try_from("(a)|(x)").unwrap());
+    let repl = RofValue::from_str("(m, a, b)=>b || 'z'", None).unwrap();
+    let _ = fns.get("replace").unwrap()(&this, vec![re.clone(), repl.clone()], &mut ctx, &mut out);
+    let _ = fns.get("replaceAll").unwrap()(&this, vec![re, repl], &mut ctx, &mut out);
+    let _ = inf;
+  }
 }

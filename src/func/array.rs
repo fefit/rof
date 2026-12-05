@@ -1,14 +1,33 @@
 use std::sync::{Arc, OnceLock};
-use std::{collections::HashMap, ops::Deref, rc::Rc};
+use std::{collections::HashMap, ops::Deref};
 
 use anyhow::Ok;
 
 use crate::{
-  error::RuntimeError,
+  error::{arg_expects, arg_expects_got, RuntimeError},
   types::GenResult,
   utils::fix_array_index,
-  value::{extract_this_array, impls::StrictEq, FuncHandle, RofValue, Value},
+  value::{
+    extract_this_array,
+    impls::{StrictEq, TypeOf},
+    FuncHandle, RofValue, Value,
+  },
 };
+
+fn expect_callback(name: &'static str, this: &Option<RofValue>, arg: Option<&RofValue>) -> anyhow::Error {
+  match arg {
+    Some(value) => RuntimeError::InvalidArgument(
+      value.location,
+      arg_expects_got(name, "a function", value.type_of()),
+    )
+    .into(),
+    None => RuntimeError::InvalidArgument(
+      this.as_ref().map(|value| value.location).unwrap_or((0, 0)),
+      arg_expects(name, "a function"),
+    )
+    .into(),
+  }
+}
 
 fn proto_this(this: &Option<RofValue>) -> RofValue {
   this.clone().expect("array prototype this")
@@ -37,12 +56,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(new_arr))
             }
-            _ => {
-              Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'map' method needs a function parameter, but got {}", first_arg)).into())
-            }
+            _ => Err(expect_callback("map", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'map' method needs a function parameter".to_string()).into())
+        Err(expect_callback("map", this, None))
       }),
     );
     // reduce method
@@ -70,10 +87,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(init_value)
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'reduce' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("reduce", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'reduce' method needs a function parameter".to_string()).into())
+        Err(expect_callback("reduce", this, None))
       }),
     );
     // filter method
@@ -94,10 +111,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(new_arr))
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'filter' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("filter", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'filter' method needs a function parameter".to_string()).into())
+        Err(expect_callback("filter", this, None))
       }),
     );
     // find method
@@ -117,10 +134,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::undefined())
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'find' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("find", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'find' method needs a function parameter".to_string()).into())
+        Err(expect_callback("find", this, None))
       }),
     );
     // findLast method
@@ -141,10 +158,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::undefined())
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findLast' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("findLast", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findLast' method needs a function parameter".to_string()).into())
+        Err(expect_callback("findLast", this, None))
       }),
     );
     // findIndex method
@@ -164,10 +181,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(-1))
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findIndex' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("findIndex", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findIndex' method needs a function parameter".to_string()).into())
+        Err(expect_callback("findIndex", this, None))
       }),
     );
     // findLastIndex method
@@ -189,10 +206,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(-1))
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'findLastIndex' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("findLastIndex", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'findLastIndex' method needs a function parameter".to_string()).into())
+        Err(expect_callback("findLastIndex", this, None))
       }),
     );
     // every method
@@ -212,10 +229,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(true))
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'every' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("every", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'every' method needs a function parameter".to_string()).into())
+        Err(expect_callback("every", this, None))
       }),
     );
     // some method
@@ -235,10 +252,10 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
               }
               Ok(RofValue::from(false))
             }
-            _ => Err(RuntimeError::InvalidArgument(first_arg.location, format!("the 'some' method needs a function parameter, but got {}", first_arg)).into())
+            _ => Err(expect_callback("some", this, Some(first_arg))),
           };
         }
-        Err(RuntimeError::InvalidArgument(this.as_ref().unwrap().location, "the 'some' method needs a function parameter".to_string()).into())
+        Err(expect_callback("some", this, None))
       }),
     );
     // join method
@@ -292,9 +309,7 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
         };
         if start_index == 0 && end_index == total {
           if let Some(this_val) = this {
-            if let Value::Array(items) = this_val.borrow().deref() {
-              return Ok(RofValue::from(Rc::clone(items)));
-            }
+            return Ok(this_val.clone());
           }
         }
         Ok(RofValue::from(arr[start_index..end_index].to_vec()))
@@ -401,4 +416,37 @@ pub fn array_proto_funcs() -> &'static HashMap<&'static str, FuncHandle> {
     );
     fns
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::context::RofContext;
+  use crate::value::RofValue;
+
+  #[test]
+  fn slice_and_chunk_edges() {
+    let fns = array_proto_funcs();
+    let this = Some(RofValue::from(vec![
+      RofValue::from(1i64),
+      RofValue::from(2i64),
+      RofValue::from(3i64),
+      RofValue::from(4i64),
+    ]));
+    let mut ctx = RofContext::new();
+    let mut out = vec![];
+    let _ = fns.get("slice").unwrap()(&this, vec![], &mut ctx, &mut out);
+    let _ = fns.get("chunk").unwrap()(
+      &this,
+      vec![RofValue::from(2i64)],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = fns.get("chunk").unwrap()(
+      &this,
+      vec![RofValue::from(0i64)],
+      &mut ctx,
+      &mut out,
+    );
+  }
 }

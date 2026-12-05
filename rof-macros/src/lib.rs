@@ -282,7 +282,7 @@ pub fn derive_rof_type(input: TokenStream) -> TokenStream {
     }
     impl ::rof::IntoRofRet for #name {
       fn into_rof_ret(self, ctx: &mut ::rof::context::RofContext) -> ::rof::types::GenResult<::rof::value::RofValue> {
-        let mut object = ::std::collections::BTreeMap::new();
+        let mut object = ::rof::value::RofObject::default();
         #(#into_inserts)*
         Ok(::rof::value::RofValue::from(object))
       }

@@ -7,7 +7,7 @@ Runnable programs in this repo:
 ```bash
 cargo run --example basic        # named templates, HTML escape, include, custom fn
 cargo run --example main         # render examples/template/*.rof
-cargo run --example axum         # http://127.0.0.1:3000
+cargo run --example axum         # http://127.0.0.1:3000  (/, /shop, /article)
 cargo run --example actix
 cargo run --example concurrent   # Arc<Rof> across threads
 cargo test --test templates      # lock output of those file templates
@@ -82,7 +82,7 @@ true false null undefined
 A
 B n=2
 2,3
-{"a":1, "k":9, "title":"ROF"}
+{"a":1, "title":"ROF", "k":9}
 ```
 
 Printing an object yields `[object Object]` (same as JS). Use `json_stringify` when you need structure.
@@ -154,12 +154,12 @@ Output:
 
 ```
 1,3,
-0:a=1 1:b=2
+0:b=2 1:a=1
 0a1b
 13
 ```
 
-Object key order is stable (`a` before `b`). `range(1,5)` excludes 5. `{%break%}` leaves the loop immediately.
+Object key order is insertion order (`b` before `a`, as written). `range(1,5)` excludes 5. `{%break%}` leaves the loop immediately. Multi-binding form is `{%for((v, k) in $)%}`, not `{%for(v, k in $)%}`.
 
 ---
 
@@ -171,17 +171,17 @@ rof.add_template("card", "<b>{%$.title%}</b>")?;
 rof.add_template("header", "H:{%$.title%}")?;
 rof.add_template(
   "page",
-  r#"{%include("header", $)%}|{%c = include("card", { title: "X" })%}{%c%}|{%include($.which)%}"#,
+  r#"{%include("header", $)%}|{%c = include("card", { title: "X" })%}{%c%}"#,
 )?;
-rof.render("page", rof_ctx!({ title: "T", which: "card" }), &mut buf)?;
+rof.render("page", rof_ctx!({ title: "T" }), &mut buf)?;
 ```
 
-Output: `H:T|<b>X</b>|<b></b>`
+Output: `H:T|<b>X</b>`
 
 - `include("header", $)`: child sees the parent root (`title=T`).
 - `include("card", { title: "X" })`: child sees only the passed object.
 - Assignment captures a string for the parent to print.
-- `{%include($.which)%}` resolves a named template dynamically.
+- File includes cannot leave `template_dir`. `{%include($.which)%}` needs `RofOptions { allow_dynamic_include: true, .. }`.
 
 A cyclic `include("a")` → `include("a")` errors.
 
@@ -258,7 +258,7 @@ true false
 [1, null, "a\"b"]
 ```
 
-`object_parse(str, fallback)` returns fallback when parsing fails.
+`object_parse(str, fallback)` parses a ROF data literal (not JSON, not `1+1`). It returns fallback when parsing fails.
 
 ---
 
@@ -302,10 +302,7 @@ Output: `number string array object date regexp range null undefined function` a
 ## 13. HTML escape and `safe`
 
 ```rust
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template("t", "{%$.x%}|{%safe($.x)%}")?;
 rof.render("t", rof_ctx!({ x: "<em>ok</em>" }), &mut buf)?;
 ```
@@ -413,7 +410,7 @@ let handle = thread::spawn({
 });
 ```
 
-Axum / Actix store `Arc<Rof>` in State — **not** `RofContext`. Full handlers: [Integrations](integrations.md), sources `examples/axum.rs` and `examples/actix.rs`.
+Axum / Actix store `Arc<Rof>` in State — **not** `RofContext`. The examples serve a small storefront (`/`, `/shop`, `/shop/{sku}`, `/article`) from [`examples/site/`](../../examples/site/). Full handlers: [Integrations](integrations.md).
 
 ---
 
@@ -437,4 +434,4 @@ Axum / Actix store `Arc<Rof>` in State — **not** `RofContext`. Full handlers: 
 
 Data: `{ title, items: [{ name, ok, tags }], ts, footer }`. With `AutoEscape::Html`, `item.name` is escaped and `footer` is raw because of `safe`.
 
-See also: [Features](features.md) · [Syntax](syntax.md) · [Functions](functions.md) · [Data](data.md) · [Custom](custom.md) · [Web](integrations.md) · [Coverage](coverage.md) · [Benchmarks](benchmarks.md) (`page` / `filters` / `include` groups)
+See also: [Features](features.md) · [Syntax](syntax.md) · [Functions](functions.md) · [Data](data.md) · [Custom](custom.md) · [Web](integrations.md) · [Coverage](coverage.md) · [Benchmarks](benchmarks.md) (`article` / `listing` / `page` / `filters` / `include` groups)

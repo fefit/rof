@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head>{%include("head", $)%}</head>
+<body>
+{%include("header", $)%}
+{%include("nav", $)%}
+<main class="hero">
+  <p><a href="/shop">← Catalog</a></p>
+  {%include("card", $.product)%}
+  <p>{%$.product.desc%}</p>
+</main>
+{%include("footer", $)%}
+</body>
+</html>

@@ -37,13 +37,10 @@ cargo add rof
 ```
 
 ```rust
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+use rof::{rof_ctx, Rof};
 
 fn main() -> anyhow::Result<()> {
-  let mut rof = Rof::new(RofOptions {
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
-  });
+  let mut rof = Rof::html();
   rof.add_template("hello", "Hello {%$.name%}")?;
   let mut buf = Vec::new();
   rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
@@ -77,7 +74,7 @@ English docs: [docs/en](docs/en/README.md).
 
 ```bash
 cargo run --example basic        # 命名模板、转义、include、自定义函数
-cargo run --example axum         # http://127.0.0.1:3000
+cargo run --example axum         # http://127.0.0.1:3000  (/, /shop, /article)
 cargo run --example actix
 cargo run --example concurrent   # 多线程共享 Arc<Rof>
 ```

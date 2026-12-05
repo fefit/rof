@@ -16,7 +16,7 @@
 | `custom.md` | 扩展 API |
 | `integrations.md` | Web / 线程 |
 | `coverage.md` | 行覆盖率、CI、`tests/` 地图 |
-| `benchmarks.md` | Criterion 组别与读法 |
+| `benchmarks.md` | Criterion 组别、读法、本机对比快照 |
 | `contributing.md` | 本页 |
 
 仓库根 `README.md` / `README.zh-CN.md` 只做 landing page，不要把完整语法表搬回去。
@@ -43,7 +43,7 @@ cargo llvm-cov --all-features --fail-under-lines 90
 
 ## 基准
 
-组别、计时区、和 Askama 的差异见 **[基准](benchmarks.md)**。源码 [`benches/compare.rs`](../../benches/compare.rs)。
+组别、计时区、和 Askama 的差异见 **[基准](benchmarks.md)**。源码 [`benches/compare.rs`](../../benches/compare.rs)，整页场景 [`benches/realistic.rs`](../../benches/realistic.rs)。热路径改完后，请用 Criterion 的 slope / `time:` 刷新该页的快照表。
 
 ```bash
 cargo bench --bench compare

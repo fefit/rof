@@ -319,10 +319,7 @@ fn convert_and_fast_ops_and_context_values() -> GenResult<()> {
   assert!(String::from_rof_arg(None, &ctx).is_err());
   assert!(RofValue::from_rof_arg(None, &ctx).is_err());
   assert!(Vec::<i64>::from_rof_arg(Some(&RofValue::from(1i64)), &ctx).is_err());
-  assert_eq!(
-    Option::<i64>::from_rof_arg(None, &ctx)?.is_none(),
-    true
-  );
+  assert!(Option::<i64>::from_rof_arg(None, &ctx)?.is_none());
   assert!(Option::<i64>::from_rof_arg(Some(&RofValue::null()), &ctx)?.is_none());
   assert_eq!(
     Option::<i64>::from_rof_arg(Some(&RofValue::from(4i64)), &ctx)?.unwrap(),
@@ -332,14 +329,14 @@ fn convert_and_fast_ops_and_context_values() -> GenResult<()> {
     Vec::<i64>::from_rof_arg(Some(&RofValue::from(vec![1i64, 2])), &ctx)?,
     vec![1, 2]
   );
-  assert_eq!(bool::from_rof_arg(Some(&RofValue::from(true)), &ctx)?, true);
+  assert!(bool::from_rof_arg(Some(&RofValue::from(true)), &ctx)?);
   assert_eq!(f64::from_rof_arg(Some(&RofValue::from(1.5)), &ctx)?, 1.5);
   assert!(f64::from_rof_arg(Some(&RofValue::from("x")), &ctx).is_err());
   assert_eq!(usize::from_rof_arg(Some(&RofValue::from(3i64)), &ctx)?, 3);
   let _ = RofStr::from_rof_arg(Some(&RofValue::from("k")), &ctx)?;
   let _ = Arc::<str>::from_rof_arg(Some(&RofValue::from("k")), &ctx)?;
 
-  assert_eq!(().into_rof_ret(&mut ctx)?.is_undefined(), true);
+  assert!(().into_rof_ret(&mut ctx)?.is_undefined());
   assert_eq!(
     String::from("z").into_rof_ret(&mut ctx)?.to_string(),
     "z"
@@ -358,7 +355,7 @@ fn convert_and_fast_ops_and_context_values() -> GenResult<()> {
   assert_eq!(1.5f64.into_rof_ret(&mut ctx)?.to_string(), "1.5");
   assert_eq!(4usize.into_rof_ret(&mut ctx)?.to_string(), "4");
   assert_eq!(2i32.into_rof_ret(&mut ctx)?.to_string(), "2");
-  assert!(Option::<i64>::from(None).into_rof_ret(&mut ctx)?.is_undefined());
+  assert!(None::<i64>.into_rof_ret(&mut ctx)?.is_undefined());
   assert_eq!(
     Some(9i64).into_rof_ret(&mut ctx)?.to_string(),
     "9"

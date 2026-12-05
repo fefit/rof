@@ -52,6 +52,7 @@ impl TemplateStore {
     self.stale.write().unwrap().clear();
   }
 
+  #[cfg(any(test, feature = "dev"))]
   pub(crate) fn invalidate_path(&self, path: PathBuf, is_dir: bool) {
     if is_dir {
       let snap = self.files.read().unwrap().clone();
@@ -136,5 +137,14 @@ mod tests {
     store.insert_code(none, Arc::new(Template::default()));
     assert!(store.get_code(none).is_some());
     assert!(store.get_code(html).is_none());
+    for i in 0..260u64 {
+      store.insert_code(i, Arc::new(Template::default()));
+    }
+    assert!(store.get_code(259).is_some());
+    let ident = TmplKey::Ident(crate::value::RofStr::from("named"));
+    store.insert_file(ident.clone(), Arc::new(Template::default()));
+    assert!(store.get_file(&ident).is_some());
+    store.remove_file(&ident);
+    store.clear_files();
   }
 }

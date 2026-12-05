@@ -2,7 +2,7 @@ use core::f64;
 use std::{
   borrow::Cow,
   cell::{Ref, RefCell, RefMut},
-  collections::{btree_map, BTreeMap, HashMap},
+  collections::{BTreeMap, HashMap},
   convert::TryFrom,
   fmt::{Debug, Display},
   io::Write,
@@ -13,7 +13,7 @@ use std::{
 };
 
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
-use impls::{RofDynValue, StrictEq, StrictNotEq, ToNumber};
+use impls::{RofDynValue, StrictEq, StrictNotEq, ToNumber, TypeOf};
 use lazy_static::lazy_static;
 use serde::Serialize;
 
@@ -35,9 +35,11 @@ use crate::{
 
 pub mod extend;
 pub mod impls;
+pub mod object;
 pub mod rof_str;
 pub mod ser;
 
+pub use object::RofObject;
 pub use rof_str::RofStr;
 
 lazy_static! {
@@ -112,7 +114,7 @@ pub enum Value {
   Float(f64),
   String(RofStr),
   Array(Rc<Vec<RofValue>>),
-  Object(BTreeMap<RofStr, RofValue>),
+  Object(RofObject),
   Date(RofDateTime),
   Keyword(KeywordType),
   Function(Function),
@@ -164,7 +166,7 @@ impl Value {
       Value::Function(_) => Cow::Borrowed(FUNCTION_TOSTRING_BYTES),
       Value::Date(dt) => Cow::Owned(dt.to_string().as_bytes().to_vec()),
       Value::Extend(ext_value) => Cow::Owned(ext_value.to_string().as_bytes().to_vec()),
-      Value::Keyword(_) => panic!("unexpected keyword token"),
+      Value::Keyword(kw) => Cow::Owned(kw.to_string().into_bytes()),
     }
   }
 
@@ -191,7 +193,7 @@ impl Value {
       Value::Function(_) => writer.write_all(FUNCTION_TOSTRING_BYTES),
       Value::Date(dt) => write!(writer, "{}", dt.0),
       Value::Extend(ext_value) => writer.write_all(ext_value.to_string().as_bytes()),
-      Value::Keyword(_) => panic!("unexpected keyword token"),
+      Value::Keyword(kw) => Err(keyword_write_error(*kw)),
     }
   }
 }
@@ -224,7 +226,7 @@ impl Display for Value {
       Value::Date(date) => Display::fmt(&date.0, f),
       Value::Function(_) => f.write_str("function(){ [native code] }"),
       Value::Extend(ext_value) => f.write_str(&ext_value.to_string()),
-      Value::Keyword(_) => panic!("unexpected keyword token"),
+      Value::Keyword(kw) => Display::fmt(kw, f),
     }
   }
 }
@@ -332,6 +334,30 @@ impl InlineValue {
       InlineValue::Keyword(v) => Value::Keyword(*v),
     }
   }
+
+  fn write_raw<W: Write + ?Sized>(&self, writer: &mut W) -> std::io::Result<()> {
+    match self {
+      InlineValue::Undefined => writer.write_all(UNDEFINED_BYTES),
+      InlineValue::Null => writer.write_all(NULL_BYTES),
+      InlineValue::Bool(bl) => writer.write_all(if *bl { TRUE_BYTES } else { FALSE_BYTES }),
+      InlineValue::Int(num) => write_i64(writer, *num),
+      InlineValue::Float(num) => write!(writer, "{}", num),
+      InlineValue::String(s) => writer.write_all(s.as_bytes()),
+      InlineValue::Keyword(kw) => Err(keyword_write_error(*kw)),
+    }
+  }
+
+  fn write_html<W: Write + ?Sized>(&self, writer: &mut W) -> std::io::Result<()> {
+    match self {
+      InlineValue::String(s) => crate::escape::write_html_escaped(writer, s.as_bytes()),
+      InlineValue::Int(num) => write_i64(writer, *num),
+      InlineValue::Bool(bl) => writer.write_all(if *bl { TRUE_BYTES } else { FALSE_BYTES }),
+      InlineValue::Null => writer.write_all(NULL_BYTES),
+      InlineValue::Undefined => writer.write_all(UNDEFINED_BYTES),
+      InlineValue::Float(num) => write!(writer, "{}", num),
+      InlineValue::Keyword(kw) => Err(keyword_write_error(*kw)),
+    }
+  }
 }
 
 /// Read-only heap value. The first mutation clones into a `RefCell`.
@@ -407,6 +433,24 @@ impl Default for RofValue {
   }
 }
 
+fn write_value_html<W: Write + ?Sized>(value: &Value, writer: &mut W) -> std::io::Result<()> {
+  match value {
+    Value::String(s) => crate::escape::write_html_escaped(writer, s.as_bytes()),
+    Value::Int(num) => write_i64(writer, *num),
+    Value::Bool(bl) => writer.write_all(if *bl { TRUE_BYTES } else { FALSE_BYTES }),
+    Value::Null => writer.write_all(NULL_BYTES),
+    Value::Undefined => writer.write_all(UNDEFINED_BYTES),
+    Value::Float(num) => write!(writer, "{}", num),
+    Value::Extend(ext) => {
+      if let Some(safe) = ext.as_any().downcast_ref::<extend::SafeOutput>() {
+        return safe.0.write_raw(writer);
+      }
+      crate::escape::write_html_escaped(writer, ext.to_string().as_bytes())
+    }
+    other => other.write_raw(&mut HtmlEscapeWriter { inner: writer }),
+  }
+}
+
 pub(crate) fn write_i64<W: Write + ?Sized>(writer: &mut W, n: i64) -> std::io::Result<()> {
   if n == 0 {
     return writer.write_all(b"0");
@@ -447,6 +491,25 @@ fn write_value_object_path<W: Write + ?Sized>(
   if optional && cur.is_nullish() {
     return Some(Ok(()));
   }
+  if let Some(mut value) = cur.frozen_value() {
+    for (i, key) in keys.iter().enumerate() {
+      let Value::Object(obj) = value else {
+        return None;
+      };
+      let next = obj.get(key.as_str())?;
+      if i + 1 == keys.len() {
+        return Some(next.write_rendered(writer, mode));
+      }
+      if optional && next.is_nullish() {
+        return Some(Ok(()));
+      }
+      match next.frozen_value() {
+        Some(v) => value = v,
+        None => return write_value_object_path(next, &keys[i + 1..], writer, mode, optional),
+      }
+    }
+    return Some(Ok(()));
+  }
   let g = cur.borrow();
   let Value::Object(obj) = g.deref() else {
     return None;
@@ -461,6 +524,25 @@ fn write_value_object_path<W: Write + ?Sized>(
 
 fn value_path_is_true(cur: &RofValue, keys: &[RofStr], optional: bool) -> Option<bool> {
   if optional && cur.is_nullish() {
+    return Some(false);
+  }
+  if let Some(mut value) = cur.frozen_value() {
+    for (i, key) in keys.iter().enumerate() {
+      let Value::Object(obj) = value else {
+        return None;
+      };
+      let next = obj.get(key.as_str())?;
+      if i + 1 == keys.len() {
+        return Some(next.is_true());
+      }
+      if optional && next.is_nullish() {
+        return Some(false);
+      }
+      match next.frozen_value() {
+        Some(v) => value = v,
+        None => return value_path_is_true(next, &keys[i + 1..], optional),
+      }
+    }
     return Some(false);
   }
   let g = cur.borrow();
@@ -479,6 +561,25 @@ fn own_value_path(cur: &RofValue, keys: &[RofStr], optional: bool) -> Option<Rof
   if optional && cur.is_nullish() {
     return Some(RofValue::undefined());
   }
+  if let Some(mut value) = cur.frozen_value() {
+    for (i, key) in keys.iter().enumerate() {
+      let Value::Object(obj) = value else {
+        return None;
+      };
+      let next = obj.get(key.as_str())?;
+      if i + 1 == keys.len() {
+        return Some(next.clone());
+      }
+      if optional && next.is_nullish() {
+        return Some(RofValue::undefined());
+      }
+      match next.frozen_value() {
+        Some(v) => value = v,
+        None => return own_value_path(next, &keys[i + 1..], optional),
+      }
+    }
+    return Some(RofValue::undefined());
+  }
   let g = cur.borrow();
   let Value::Object(obj) = g.deref() else {
     return None;
@@ -491,13 +592,35 @@ fn own_value_path(cur: &RofValue, keys: &[RofStr], optional: bool) -> Option<Rof
   own_value_path(next, rest, optional)
 }
 
+fn keyword_write_error(kw: KeywordType) -> std::io::Error {
+  std::io::Error::new(
+    std::io::ErrorKind::InvalidData,
+    format!("unexpected keyword '{}'", kw),
+  )
+}
+
+fn unexpected_this(this: Option<&RofValue>, expected: &str) -> anyhow::Error {
+  match this {
+    Some(value) => RuntimeError::UnexpectedThis(
+      value.location,
+      format!("expected {}, got {}", expected, value.type_of()),
+    )
+    .into(),
+    None => RuntimeError::UnexpectedThis(
+      (0, 0),
+      format!("expected {}, got undefined", expected),
+    )
+    .into(),
+  }
+}
+
 pub fn extract_this_string(this: &Option<RofValue>) -> GenResult<RofStr> {
   if let Some(this_value) = this {
-    this_value.as_rof_str().ok_or_else(|| {
-      RuntimeError::UnexpectedThis(this_value.location, String::from("string")).into()
-    })
+    this_value
+      .as_rof_str()
+      .ok_or_else(|| unexpected_this(Some(this_value), "string"))
   } else {
-    Err(RuntimeError::UnexpectedThis((0, 0), String::from("string")).into())
+    Err(unexpected_this(None, "string"))
   }
 }
 
@@ -509,13 +632,13 @@ pub fn extract_this_array(this: &Option<RofValue>) -> GenResult<Ref<'_, [RofValu
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(this_value.location, String::from("array")).into())
+    .map_err(|_| unexpected_this(Some(this_value), "array"))
   } else {
-    Err(RuntimeError::UnexpectedThis((0, 0), String::from("array")).into())
+    Err(unexpected_this(None, "array"))
   }
 }
 
-pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<'_, BTreeMap<RofStr, RofValue>>> {
+pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<'_, RofObject>> {
   if let Some(this_value) = this {
     Ref::filter_map(shared_ref(this_value)?, |v| {
       if let Value::Object(obj) = v {
@@ -523,13 +646,13 @@ pub fn extract_this_object(this: &Option<RofValue>) -> GenResult<Ref<'_, BTreeMa
       }
       None
     })
-    .map_err(|_| RuntimeError::UnexpectedThis(this_value.location, String::from("object")).into())
+    .map_err(|_| unexpected_this(Some(this_value), "object"))
   } else {
-    Err(RuntimeError::UnexpectedThis((0, 0), String::from("object")).into())
+    Err(unexpected_this(None, "object"))
   }
 }
 
-pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<'_, BTreeMap<RofStr, RofValue>>> {
+pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<'_, RofObject>> {
   Ref::filter_map(shared_ref(param)?, |v| {
     if let Value::Object(obj) = v {
       return Some(obj);
@@ -539,7 +662,7 @@ pub fn extract_object_param(param: &RofValue) -> GenResult<Ref<'_, BTreeMap<RofS
   .map_err(|_| {
     RuntimeError::InvalidArgument(
       param.location,
-      String::from("the argument is not an object"),
+      crate::error::arg_expects_got("argument", "an object", param.type_of()),
     )
     .into()
   })
@@ -553,11 +676,9 @@ pub fn extract_this_extend(this: &Option<RofValue>) -> GenResult<Ref<'_, Box<dyn
       }
       None
     })
-    .map_err(|_| {
-      RuntimeError::UnexpectedThis(this_value.location, String::from("dyn value")).into()
-    })
+    .map_err(|_| unexpected_this(Some(this_value), "dyn value"))
   } else {
-    Err(RuntimeError::UnexpectedThis((0, 0), String::from("dyn value")).into())
+    Err(unexpected_this(None, "dyn value"))
   }
 }
 
@@ -569,11 +690,9 @@ pub fn extract_this_date(this: &Option<RofValue>) -> GenResult<Ref<'_, RofDateTi
       }
       None
     })
-    .map_err(|_| {
-      RuntimeError::UnexpectedThis(this_value.location, String::from("datetime value")).into()
-    })
+    .map_err(|_| unexpected_this(Some(this_value), "datetime value"))
   } else {
-    Err(RuntimeError::UnexpectedThis((0, 0), String::from("datetime value")).into())
+    Err(unexpected_this(None, "datetime value"))
   }
 }
 
@@ -594,7 +713,7 @@ impl RofValue {
       slot,
     }
   }
-  fn into_value(&self) -> Value {
+  fn to_value(&self) -> Value {
     match &self.slot {
       Slot::Inline(v) => v.to_value(),
       Slot::Frozen(inner) => {
@@ -622,8 +741,8 @@ impl RofValue {
   }
   pub(crate) fn assign_from(&self, rhs: &RofValue) {
     match &self.slot {
-      Slot::Shared(rc) => *rc.borrow_mut() = rhs.into_value(),
-      Slot::Frozen(_) => *self.borrow_mut() = rhs.into_value(),
+      Slot::Shared(rc) => *rc.borrow_mut() = rhs.to_value(),
+      Slot::Frozen(_) => *self.borrow_mut() = rhs.to_value(),
       Slot::Inline(_) => {}
     }
   }
@@ -679,15 +798,32 @@ impl RofValue {
       _ => false,
     }
   }
-  /// Mark this value as trusted HTML/text so auto-escape will not rewrite it.
+  /// Mark this value as trusted so [`AutoEscape::Html`] will not rewrite it.
+  ///
+  /// This is a trust boundary: only call it on markup you generated or already sanitized.
   pub fn into_safe(self) -> RofValue {
     if self.is_safe_output() {
       return self;
     }
     extend::SafeOutput(self).into()
   }
+  #[inline]
+  fn frozen_value(&self) -> Option<&Value> {
+    match &self.slot {
+      Slot::Frozen(inner) if inner.upgraded.get().is_none() => Some(&inner.value),
+      _ => None,
+    }
+  }
+
   pub fn write_raw<W: Write + ?Sized>(&self, writer: &mut W) -> std::io::Result<()> {
-    self.borrow().write_raw(writer)
+    match &self.slot {
+      Slot::Inline(v) => v.write_raw(writer),
+      Slot::Frozen(inner) => match inner.upgraded.get() {
+        Some(rc) => rc.borrow().write_raw(writer),
+        None => inner.value.write_raw(writer),
+      },
+      Slot::Shared(rc) => rc.borrow().write_raw(writer),
+    }
   }
   pub fn append_to(&self, buf: &mut String) {
     match self.borrow().deref() {
@@ -710,6 +846,13 @@ impl RofValue {
   }
 
   fn write_html<W: Write + ?Sized>(&self, writer: &mut W) -> std::io::Result<()> {
+    match &self.slot {
+      Slot::Inline(v) => return v.write_html(writer),
+      Slot::Frozen(inner) if inner.upgraded.get().is_none() => {
+        return write_value_html(&inner.value, writer);
+      }
+      _ => {}
+    }
     {
       let borrowed = self.borrow();
       match borrowed.deref() {
@@ -742,6 +885,9 @@ impl RofValue {
     writer: &mut W,
     mode: AutoEscape,
   ) -> Option<std::io::Result<()>> {
+    if let Some(Value::Object(obj)) = self.frozen_value() {
+      return obj.get(name).map(|value| value.write_rendered(writer, mode));
+    }
     let g = self.borrow();
     if let Value::Object(obj) = g.deref() {
       return obj.get(name).map(|value| value.write_rendered(writer, mode));
@@ -749,7 +895,35 @@ impl RofValue {
     None
   }
 
+  pub(crate) fn field_as_i64(&self, name: &str) -> Option<i64> {
+    if let Some(Value::Object(obj)) = self.frozen_value() {
+      return obj.get(name)?.as_i64();
+    }
+    let g = self.borrow();
+    if let Value::Object(obj) = g.deref() {
+      return obj.get(name)?.as_i64();
+    }
+    None
+  }
+
+  pub(crate) fn field_is_true(&self, name: &str, optional: bool) -> Option<bool> {
+    if optional && self.is_nullish() {
+      return Some(false);
+    }
+    if let Some(Value::Object(obj)) = self.frozen_value() {
+      return Some(obj.get(name).map(|v| v.is_true()).unwrap_or(false));
+    }
+    let g = self.borrow();
+    if let Value::Object(obj) = g.deref() {
+      return Some(obj.get(name).map(|v| v.is_true()).unwrap_or(false));
+    }
+    None
+  }
+
   pub(crate) fn own_field(&self, name: &str) -> Option<RofValue> {
+    if let Some(Value::Object(obj)) = self.frozen_value() {
+      return obj.get(name).cloned();
+    }
     let g = self.borrow();
     if let Value::Object(obj) = g.deref() {
       return obj.get(name).cloned();
@@ -843,7 +1017,10 @@ impl RofValue {
         index: 0,
       }),
       Value::Object(obj) => Some(RofEntryIter {
-        inner: RofEntryInner::Object(obj.clone().into_iter()),
+        inner: RofEntryInner::Object {
+          pairs: obj.snapshot_pairs(),
+          pos: 0,
+        },
         index: 0,
       }),
       Value::String(s) => Some(RofEntryIter {
@@ -894,18 +1071,14 @@ impl RofValue {
   pub(crate) fn bump_number(&self, delta: i64) -> (RofValue, RofValue) {
     let n = self.to_number();
     let borrowed = n.borrow();
-    match borrowed.deref() {
-      Value::Int(a) => {
-        let a = *a;
-        drop(borrowed);
-        (RofValue::from(a), RofValue::from(a + delta))
-      }
-      Value::Float(a) => {
-        let a = *a;
-        drop(borrowed);
-        (RofValue::from(a), RofValue::from(a + delta as f64))
-      }
-      _ => unreachable!("to_number must return a number"),
+    let is_float = matches!(borrowed.deref(), Value::Float(_));
+    let a = borrowed.as_f64().unwrap();
+    drop(borrowed);
+    if is_float {
+      (RofValue::from(a), RofValue::from(a + delta as f64))
+    } else {
+      let a = a as i64;
+      (RofValue::from(a), RofValue::from(a + delta))
     }
   }
   pub fn get_index(&self, index: i64) -> Option<RofValue> {
@@ -1002,10 +1175,11 @@ impl RofValue {
       }
       Kind::Extend => {
         let key = RofValue::from(name);
-        match self.borrow().deref() {
-          Value::Extend(ext) => ext.get(&key, ctx),
-          _ => None,
+        let borrowed = self.borrow();
+        if let Value::Extend(ext) = borrowed.deref() {
+          return ext.get(&key, ctx);
         }
+        None
       }
     }
   }
@@ -1030,7 +1204,7 @@ impl RofValue {
     }
     if is_assign {
       if self.is_nullish() {
-        return Err(RuntimeError::SetPropertyNullish(obj_pos, self.to_string()).into());
+        return Err(RuntimeError::SetPropertyNullish(obj_pos, String::from(self.type_of())).into());
       }
       if let Some(value) = self.get_named(name.as_str(), ctx) {
         if value.is_fn() {
@@ -1040,7 +1214,7 @@ impl RofValue {
       return self.share_field(name);
     }
     if self.is_nullish() {
-      return Err(RuntimeError::GetPropertyNullish(obj_pos, self.to_string()).into());
+      return Err(RuntimeError::GetPropertyNullish(obj_pos, String::from(self.type_of())).into());
     }
     Ok(
       self
@@ -1059,7 +1233,7 @@ impl RofValue {
         let mut g = self.borrow_mut();
         match g.deref_mut() {
           Value::Object(obj) => {
-            if let Some(cur) = obj.get(name) {
+            if let Some(cur) = obj.get(name.as_str()) {
               let shared = cur.ensure_shared();
               obj.insert(name.clone(), shared.clone());
               return Ok(shared);
@@ -1144,11 +1318,11 @@ impl RofValue {
         _ => return None,
       }
     }
-    if matches!(self.borrow().deref(), Value::Extend(_)) {
-      return match self.borrow().deref() {
-        Value::Extend(ext) => ext.get(key, ctx),
-        _ => None,
-      };
+    {
+      let borrowed = self.borrow();
+      if let Value::Extend(ext) = borrowed.deref() {
+        return ext.get(key, ctx);
+      }
     }
     match key.borrow().deref() {
       Value::String(name) => self.get_named(name.as_str(), ctx),
@@ -1176,18 +1350,14 @@ impl RofValue {
       }
       Value::Array(arr) => {
         match prop.borrow().deref() {
-          &Value::Int(index) => {
-            if index >= 0 {
-              let i = index as usize;
-              let arr = Rc::make_mut(arr);
-              if i < arr.len() {
-                arr[i] = value.clone();
-              }
+          &Value::Int(index) if index >= 0 => {
+            let i = index as usize;
+            let arr = Rc::make_mut(arr);
+            if i < arr.len() {
+              arr[i] = value.clone();
             }
           }
-          _ => {
-            // ignore
-          }
+          _ => {}
         };
       }
       _ => {}
@@ -1227,24 +1397,19 @@ impl RofValue {
         let mut output = String::with_capacity(10);
         let mut is_first = true;
         output.push('{');
-        for (key, value) in obj {
+        for (key, value) in obj.pairs() {
           let json_value = value.to_stringify_json()?;
-          match json_value.borrow().deref() {
-            Value::Undefined => continue,
-            Value::String(value_str) => {
-              if !is_first {
-                output.push_str(", ");
-              } else {
-                is_first = false;
-              }
-              output.push_str(&escape_str_json(key));
-              output.push(':');
-              output.push_str(value_str);
-            }
-            _ => unreachable!(
-              "RofValue's to_stringify_json method must return a string or undefined value."
-            ),
-          };
+          if json_value.is_undefined() {
+            continue;
+          }
+          if !is_first {
+            output.push_str(", ");
+          } else {
+            is_first = false;
+          }
+          output.push_str(&escape_str_json(key.as_str()));
+          output.push(':');
+          output.push_str(&json_value.to_string());
         }
         output.push('}');
         RofValue::from(output)
@@ -1260,15 +1425,11 @@ impl RofValue {
             is_first = false;
           }
           let json_value = item.to_stringify_json()?;
-          match json_value.borrow().deref() {
-            Value::Undefined => output.push_str("null"),
-            Value::String(value_str) => {
-              output.push_str(value_str);
-            }
-            _ => unreachable!(
-              "RofValue's to_stringify_json method must return a string or undefined value."
-            ),
-          };
+          if json_value.is_undefined() {
+            output.push_str("null");
+          } else {
+            output.push_str(&json_value.to_string());
+          }
         }
         output.push(']');
         RofValue::from(output)
@@ -1289,7 +1450,10 @@ pub struct RofValueIntoIter {
 }
 pub enum RofValueIntoIterInner {
   String(std::vec::IntoIter<char>),
-  Object(btree_map::IntoIter<RofStr, RofValue>),
+  Object {
+    pairs: Vec<(RofStr, RofValue)>,
+    pos: usize,
+  },
   Array { items: Rc<Vec<RofValue>>, pos: usize },
   Extend(Box<dyn Iterator<Item = RofValue>>),
 }
@@ -1316,7 +1480,10 @@ pub(crate) struct RofEntryIter {
 
 enum RofEntryInner {
   Array { items: Rc<Vec<RofValue>>, pos: usize },
-  Object(btree_map::IntoIter<RofStr, RofValue>),
+  Object {
+    pairs: Vec<(RofStr, RofValue)>,
+    pos: usize,
+  },
   String(std::vec::IntoIter<char>),
   Extend(Box<dyn Iterator<Item = RofValue>>),
 }
@@ -1334,8 +1501,12 @@ impl Iterator for RofEntryIter {
         *pos += 1;
         Some((value, LoopKey::Index(i), i))
       }
-      RofEntryInner::Object(iter) => {
-        let (key, value) = iter.next()?;
+      RofEntryInner::Object { pairs, pos } => {
+        if *pos >= pairs.len() {
+          return None;
+        }
+        let (key, value) = pairs[*pos].clone();
+        *pos += 1;
         let i = self.index;
         self.index += 1;
         Some((value, LoopKey::Name(key), i))
@@ -1360,12 +1531,13 @@ impl Iterator for RofValueIntoIter {
   type Item = Vec<RofValue>;
   fn next(&mut self) -> Option<Self::Item> {
     match &mut self.inner {
-      RofValueIntoIterInner::Object(obj_iter) => {
-        if let Some((key, value)) = obj_iter.next() {
-          Some(vec![value, RofValue::from(key)])
-        } else {
-          None
+      RofValueIntoIterInner::Object { pairs, pos } => {
+        if *pos >= pairs.len() {
+          return None;
         }
+        let (key, value) = pairs[*pos].clone();
+        *pos += 1;
+        Some(vec![value, RofValue::from(key)])
       }
       RofValueIntoIterInner::Array { items, pos } => {
         if *pos >= items.len() {
@@ -1398,7 +1570,7 @@ impl Iterator for RofValueIntoIter {
   }
 }
 
-impl<'a> IntoIterator for &'a RofValue {
+impl IntoIterator for &RofValue {
   type IntoIter = RofValueIntoIter;
   type Item = Vec<RofValue>;
   fn into_iter(self) -> Self::IntoIter {
@@ -1407,7 +1579,10 @@ impl<'a> IntoIterator for &'a RofValue {
         items: Rc::clone(arr),
         pos: 0,
       },
-      Value::Object(obj) => RofValueIntoIterInner::Object(obj.clone().into_iter()),
+      Value::Object(obj) => RofValueIntoIterInner::Object {
+        pairs: obj.snapshot_pairs(),
+        pos: 0,
+      },
       Value::String(str) => {
         RofValueIntoIterInner::String(str.chars().collect::<Vec<char>>().into_iter())
       }
@@ -1547,7 +1722,7 @@ pub(crate) fn apply_fast_op(op: FastOp, left: RofValue, right: RofValue) -> RofV
 
 // Compiled expression. Hot paths are variants, not Arc closures.
 #[derive(Clone)]
-pub enum ContextValue {
+pub(crate) enum ContextValue {
   Const(ConstValue),
   Ident(RofStr),
   Root,
@@ -1577,7 +1752,7 @@ pub enum ContextValue {
   Dynamic(ExecutorHandle),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ContextValueExecutor {
   location: CodeRange,
   pub(crate) value: ContextValue,
@@ -1617,15 +1792,6 @@ impl Debug for ContextValue {
 impl Default for ContextValue {
   fn default() -> Self {
     ContextValue::Const(ConstValue::Undefined)
-  }
-}
-
-impl Default for ContextValueExecutor {
-  fn default() -> Self {
-    ContextValueExecutor {
-      location: (0, 0),
-      value: ContextValue::default(),
-    }
   }
 }
 
@@ -1921,6 +2087,12 @@ impl From<BTreeMap<String, RofValue>> for Value {
 
 impl From<BTreeMap<RofStr, RofValue>> for Value {
   fn from(obj: BTreeMap<RofStr, RofValue>) -> Self {
+    Value::Object(RofObject::from_btree(obj))
+  }
+}
+
+impl From<RofObject> for Value {
+  fn from(obj: RofObject) -> Self {
     Value::Object(obj)
   }
 }
@@ -1965,8 +2137,398 @@ mod tests {
     let borrowed = value.borrow();
     match borrowed.deref() {
       Value::String(inner) => assert!(Arc::ptr_eq(inner.as_arc(), s.as_arc())),
-      other => panic!("expected string, got {:?}", other),
+      _ => panic!("expected interned string"),
     }
+  }
+
+  #[test]
+  fn frozen_shared_html_and_keyword_edges() {
+    use crate::expr::typed::KeywordType;
+    use crate::value::extend::{RegExp, SafeOutput};
+    let mut buf = vec![];
+    let obj = RofValue::from_str("{a:1,b:2}", None).unwrap();
+    obj.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    obj.write_object_field("a", &mut buf, AutoEscape::Html);
+    let _ = obj.field_as_i64("a");
+    let _ = obj.field_is_true("a", false);
+    let _ = obj.own_field("a");
+    obj.borrow_mut();
+    obj.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let _ = obj.as_i64();
+    obj.assign_from(&RofValue::from_str("{z:9}", None).unwrap());
+
+    let arr = RofValue::from(vec![RofValue::from(1i64), RofValue::from("<")]);
+    arr.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let shared = arr.ensure_shared();
+    shared.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let _ = shared.as_i64();
+
+    RofValue::from(1.5f64).write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    RofValue::from(true).write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    RofValue::null().write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    RofValue::undefined().write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let re = RofValue::from(RegExp::try_from("a+").unwrap());
+    re.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let safe = RofValue::from(SafeOutput(RofValue::from("<b>")));
+    safe.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let _ = safe.clone().into_safe();
+    let _ = RofValue::from("<").into_safe();
+
+    let kw = RofValue::from_value(Value::Keyword(KeywordType::If));
+    let _ = RofValue::from_ser(&kw);
+    let _ = kw.to_stringify_json();
+    let date = RofValue::from(chrono::Local::now());
+    let _ = RofValue::from_ser(&date);
+    date.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+    let _ = RofValue::from_ser(&RofDateTime::default());
+    let _ = RofValue::from_ser(&RofStr::from("ser-key"));
+
+    let mutated = RofValue::from_str("{n:1}", None).unwrap();
+    mutated.borrow_mut();
+    let _ = mutated.field_as_i64("n");
+    let _ = mutated.field_is_true("n", false);
+    let _ = mutated.own_field("n");
+    mutated.write_object_field("n", &mut buf, AutoEscape::None);
+
+    let inline_int = RofValue::from(4i64);
+    let _ = inline_int.as_i64();
+    let _ = RofValue::from(true).as_i64();
+    let frozen_bool = RofValue::from_value(Value::from(true));
+    let _ = frozen_bool.as_i64();
+    inline_int.assign_from(&RofValue::from(8i64));
+
+    let _ = obj.iter_entries();
+    let _ = RofValue::from("hi").iter_entries();
+    let _ = re.iter_entries();
+    let _ = RofValue::from(1i64).iter_entries();
+    let range = RofValue::from(crate::value::extend::ForRange::new((0.0, 2.0, 1.0)));
+    let _ = range.iter_entries();
+
+    let undef = RofValue::from_str("{gone:null}", None).unwrap();
+    undef.write_object_path(
+      &[RofStr::from("gone"), RofStr::from("x")],
+      &mut buf,
+      AutoEscape::Html,
+      true,
+    );
+    let _ = undef.path_is_true(&[RofStr::from("gone"), RofStr::from("x")], true);
+    let _ = undef.own_path(&[RofStr::from("gone"), RofStr::from("x")], true);
+    let _ = undef.write_object_path(&[], &mut buf, AutoEscape::None, false);
+    let _ = undef.path_is_true(&[], false);
+
+    let handle: FuncHandle = Arc::new(|_, _, _, _| Ok(RofValue::from(1i64)));
+    let func = RofValue::from(handle);
+    func.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+
+    struct Boom;
+    impl serde::Serialize for Boom {
+      fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("nope"))
+      }
+    }
+    assert!(RofValue::from_ser(&Boom).is_err());
+
+    let frozen_int = RofValue::from_str("{a:1}", None).unwrap();
+    frozen_int.assign_from(&RofValue::from(5i64));
+    assert_eq!(frozen_int.as_i64(), Some(5));
+    let shared_int = RofValue::from_str("{a:1}", None).unwrap().ensure_shared();
+    shared_int.assign_from(&RofValue::from(true));
+    assert_eq!(shared_int.as_i64(), Some(1));
+  }
+
+  #[test]
+  fn inline_keyword_write_raw_errors() {
+    use crate::expr::typed::KeywordType;
+    let mut buf = vec![];
+    let err = RofValue::from_value(Value::Keyword(KeywordType::If))
+      .write_raw(&mut buf)
+      .unwrap_err();
+    assert!(err.to_string().contains("unexpected keyword"));
+  }
+
+  #[test]
+  fn private_helpers_cover_slots_and_html() {
+    use crate::expr::typed::KeywordType;
+    let mut buf = vec![];
+    for v in [
+      Value::from("a&b"),
+      Value::Int(9),
+      Value::Bool(true),
+      Value::Null,
+      Value::Undefined,
+      Value::Float(1.5),
+      Value::from(vec![RofValue::from(1i64)]),
+    ] {
+      write_value_html(&v, &mut buf).unwrap();
+    }
+    let ext = RofValue::from(extend::RegExp::try_from("z").unwrap());
+    write_value_html(ext.borrow().deref(), &mut buf).unwrap();
+    let safe = RofValue::from(extend::SafeOutput(RofValue::from("<b>")));
+    write_value_html(safe.borrow().deref(), &mut buf).unwrap();
+
+    for v in [
+      RofValue::from("a&b"),
+      RofValue::from(3i64),
+      RofValue::from(true),
+      RofValue::null(),
+      RofValue::undefined(),
+      RofValue::from(1.5f64),
+    ] {
+      let shared = v.ensure_shared();
+      shared.write_rendered(&mut buf, AutoEscape::Html).unwrap();
+      let _ = shared.to_value();
+      let _ = shared.as_i64();
+      let _ = shared_ref(&shared);
+    }
+    let frozen = RofValue::from_str("{a:{b:1,c:null},n:true}", None).unwrap();
+    let _ = frozen.to_value();
+    frozen.ensure_shared().borrow_mut();
+    let _ = frozen.to_value();
+    frozen
+      .write_object_path(
+        &[RofStr::from("a"), RofStr::from("b")],
+        &mut buf,
+        AutoEscape::Html,
+        false,
+      );
+    let _ = frozen.path_is_true(&[RofStr::from("a"), RofStr::from("b")], false);
+    let _ = frozen.own_path(&[RofStr::from("a"), RofStr::from("b")], false);
+    let _ = frozen.path_is_true(&[RofStr::from("a"), RofStr::from("c")], true);
+    let _ = frozen.own_path(&[RofStr::from("a"), RofStr::from("c")], true);
+    let _ = value_path_is_true(&frozen, &[], false);
+    let _ = own_value_path(&frozen, &[], false);
+    let nested = RofValue::from_str("{a:{b:{c:1}}}", None).unwrap();
+    if let Some(a) = nested.own_field("a") {
+      a.ensure_shared().borrow_mut();
+      let _ = nested.write_object_path(
+        &[RofStr::from("a"), RofStr::from("b"), RofStr::from("c")],
+        &mut buf,
+        AutoEscape::None,
+        false,
+      );
+      let _ = nested.path_is_true(&[RofStr::from("a"), RofStr::from("b"), RofStr::from("c")], false);
+      let _ = nested.own_path(&[RofStr::from("a"), RofStr::from("b"), RofStr::from("c")], false);
+    }
+    let not_obj = RofValue::from(1i64).ensure_shared();
+    let _ = not_obj.field_as_i64("x");
+    let _ = not_obj.field_is_true("x", true);
+    let _ = not_obj.own_field("x");
+    let _ = not_obj.path_is_true(&[RofStr::from("x")], true);
+    let _ = write_value_object_path(&not_obj, &[RofStr::from("x")], &mut buf, AutoEscape::None, true);
+    let _ = RofValue::from(true).ensure_shared().as_i64();
+    let frozen_bool = RofValue::from_str("{n:true}", None).unwrap();
+    frozen_bool.assign_from(&RofValue::from(true));
+    let _ = frozen_bool.as_i64();
+    let shared_int = RofValue::from_str("{n:1}", None).unwrap().ensure_shared();
+    shared_int.assign_from(&RofValue::from(8i64));
+    let _ = shared_int.as_i64();
+    let _ = RofValue::from(1.5f64).bump_number(1);
+    let kw = RofValue::from_value(Value::Keyword(KeywordType::If));
+    let _ = RofValue::from_ser(&kw);
+    let exec: ContextValueExecutor = ContextValue::Const(ConstValue::Int(1)).into();
+    let _ = exec;
+    let bin: ContextValueExecutor = (
+      ContextValue::Bin {
+        op: FastOp::Add,
+        left: Box::new((ContextValue::Const(ConstValue::Int(1)), (0, 0)).into()),
+        right: Box::new((ContextValue::Const(ConstValue::Int(2)), (0, 0)).into()),
+      },
+      (0, 0),
+    )
+      .into();
+    let mut ctx = crate::context::RofContext::new();
+    let _ = bin.exec(&mut ctx, &mut buf);
+    let _ = bin.write_output(&mut ctx, &mut buf, AutoEscape::None);
+    let _ = bin.into_for_in();
+    let dyn_exec: ContextValueExecutor = (
+      ContextValue::from(exec_handle(|_, _| Ok(RofValue::from(1i64)))),
+      (0, 0),
+    )
+      .into();
+    let _ = dyn_exec.may_assign();
+    let _ = dyn_exec.has_include_call();
+    ctx.data = RofValue::from_str("{n:1}", None).unwrap();
+    let root_field: ContextValueExecutor = (
+      ContextValue::RootField {
+        key: RofStr::from("n"),
+        optional: false,
+        key_range: (0, 0),
+      },
+      (0, 0),
+    )
+      .into();
+    let _ = root_field.write_output(&mut ctx, &mut buf, AutoEscape::None);
+    let ident_field: ContextValueExecutor = (
+      ContextValue::Field {
+        object: Box::new((ContextValue::Const(ConstValue::Int(1)), (0, 0)).into()),
+        key: RofStr::from("x"),
+        optional: false,
+        key_range: (0, 0),
+      },
+      (0, 0),
+    )
+      .into();
+    let _ = ident_field.write_output(&mut ctx, &mut buf, AutoEscape::None);
+    let _ = RofValue::from(1i64).share_property(&RofValue::from("x"));
+    let arr = RofValue::from(vec![RofValue::from(1i64)]);
+    arr.set_property(&RofValue::from(0i64), &RofValue::from(2i64)).unwrap();
+    arr.set_property(&RofValue::from("z"), &RofValue::from(2i64)).unwrap();
+    RofValue::from(1i64)
+      .ensure_shared()
+      .set_property(&RofValue::from("z"), &RofValue::from(2i64))
+      .unwrap();
+    let obj = RofValue::from_str("{a:1}", None).unwrap();
+    obj.set_property(&RofValue::from(2i64), &RofValue::from(3i64)).unwrap();
+    let arr2 = RofValue::from(vec![RofValue::from(1i64)]);
+    arr2
+      .set_property(&RofValue::from(9i64), &RofValue::from(2i64))
+      .unwrap();
+    let frozen_obj = {
+      let mut o = crate::value::object::RofObject::default();
+      o.insert(RofStr::from("a"), RofValue::null());
+      o.insert(RofStr::from("n"), RofValue::from(1i64));
+      RofValue::from_value(Value::Object(o))
+    };
+    let mut buf2 = vec![];
+    let _ = write_value_object_path(&frozen_obj, &[], &mut buf2, AutoEscape::None, false);
+    let _ = write_value_object_path(
+      &frozen_obj,
+      &[RofStr::from("a"), RofStr::from("x")],
+      &mut buf2,
+      AutoEscape::None,
+      true,
+    );
+    let _ = write_value_object_path(
+      &frozen_obj,
+      &[RofStr::from("n"), RofStr::from("x")],
+      &mut buf2,
+      AutoEscape::None,
+      false,
+    );
+    let _ = value_path_is_true(&frozen_obj, &[], false);
+    let _ = value_path_is_true(&frozen_obj, &[RofStr::from("a"), RofStr::from("x")], true);
+    let _ = value_path_is_true(&frozen_obj, &[RofStr::from("n"), RofStr::from("x")], false);
+    let _ = own_value_path(&frozen_obj, &[], false);
+    let _ = own_value_path(&frozen_obj, &[RofStr::from("a"), RofStr::from("x")], true);
+    let frozen_arr = RofValue::from_value(Value::Array(std::rc::Rc::new(vec![RofValue::from(1i64)])));
+    let _ = write_value_object_path(
+      &frozen_arr,
+      &[RofStr::from("x")],
+      &mut buf2,
+      AutoEscape::None,
+      false,
+    );
+    let _ = value_path_is_true(&frozen_arr, &[RofStr::from("x")], false);
+    let _ = own_value_path(&frozen_arr, &[RofStr::from("x")], false);
+    let shared_safe = RofValue::from(extend::SafeOutput(RofValue::from("<b>"))).ensure_shared();
+    shared_safe.write_rendered(&mut buf2, AutoEscape::Html).unwrap();
+    let shared_re = RofValue::from(extend::RegExp::try_from("z").unwrap()).ensure_shared();
+    shared_re.write_rendered(&mut buf2, AutoEscape::Html).unwrap();
+    let _ = RofValue::from_ser(&shared_re);
+    let shared_obj = RofValue::from_str("{n:3, ok:true}", None)
+      .unwrap()
+      .ensure_shared();
+    let _ = shared_obj.field_as_i64("n");
+    let _ = shared_obj.field_as_i64("ok");
+    let _ = RofValue::null().field_is_true("x", true);
+    let _ = RofValue::null().get_named("x", &mut crate::context::RofContext::new());
+    let upgraded = frozen_obj.ensure_shared();
+    let _ = upgraded.as_i64();
+    let _ = frozen_obj.as_i64();
+    let frozen_int = RofValue {
+      location: (0, 0),
+      slot: Slot::Frozen(FrozenInner::new(Value::Int(3))),
+    };
+    let _ = frozen_int.as_i64();
+    let _ = frozen_int.ensure_shared().as_i64();
+    let frozen_bool = RofValue {
+      location: (0, 0),
+      slot: Slot::Frozen(FrozenInner::new(Value::Bool(true))),
+    };
+    let _ = frozen_bool.as_i64();
+    frozen_bool.ensure_shared().borrow_mut();
+    let _ = frozen_bool.as_i64();
+    let shared_int2 = RofValue::from(3i64).ensure_shared();
+    let _ = shared_int2.share_property(&RofValue::from(0i64));
+    let arr3 = RofValue::from(vec![RofValue::from(1i64)]).ensure_shared();
+    let _ = arr3.share_property(&RofValue::from(0i64));
+    let _ = arr3.share_property(&RofValue::from(9i64));
+    let mut ctx2 = crate::context::RofContext::new();
+    ctx2.set("n", RofValue::from(1i64));
+    let ident_ok: ContextValueExecutor =
+      (ContextValue::Ident(RofStr::from("n")), (0, 0)).into();
+    let _ = ident_ok.write_output(&mut ctx2, &mut buf2, AutoEscape::None);
+    ctx2.data = RofValue::from(vec![RofValue::from(1i64)]);
+    let root_field: ContextValueExecutor = (
+      ContextValue::RootField {
+        key: RofStr::from("length"),
+        optional: false,
+        key_range: (0, 0),
+      },
+      (0, 0),
+    )
+      .into();
+    let _ = root_field.write_output(&mut ctx2, &mut buf2, AutoEscape::None);
+    ctx2.set("user", RofValue::from_str("{name:'Ada'}", None).unwrap());
+    let ident_field: ContextValueExecutor = (
+      ContextValue::Field {
+        object: Box::new((ContextValue::Ident(RofStr::from("user")), (0, 0)).into()),
+        key: RofStr::from("name"),
+        optional: false,
+        key_range: (0, 0),
+      },
+      (0, 0),
+    )
+      .into();
+    let _ = ident_field.write_output(&mut ctx2, &mut buf2, AutoEscape::None);
+    let inc: ContextValueExecutor =
+      (ContextValue::Keyword(KeywordType::Include), (0, 0)).into();
+    assert!(inc.has_include_call());
+    let named = shared_obj.write_named("n", &mut buf2, AutoEscape::None, &mut ctx2);
+    let _ = named;
+  }
+
+  #[test]
+  fn inline_keyword_write_html_errors() {
+    use crate::expr::typed::KeywordType;
+    let mut buf = vec![];
+    let err = RofValue::from_value(Value::Keyword(KeywordType::If))
+      .write_rendered(&mut buf, AutoEscape::Html)
+      .unwrap_err();
+    assert!(err.to_string().contains("unexpected keyword"));
+  }
+
+  #[test]
+  fn keyword_as_bytes_and_display() {
+    use crate::expr::typed::KeywordType;
+    assert_eq!(
+      Value::Keyword(KeywordType::For).as_bytes().as_ref(),
+      b"for"
+    );
+    assert_eq!(Value::Keyword(KeywordType::For).to_string(), "for");
+    let mut buf = vec![];
+    let err = Value::Keyword(KeywordType::For).write_raw(&mut buf).unwrap_err();
+    assert!(err.to_string().contains("unexpected keyword"));
+  }
+
+  #[test]
+  #[should_panic(expected = "borrow_mut on inline scalar")]
+  fn inline_borrow_mut_panics() {
+    let _ = RofValue::from(1i64).borrow_mut();
+  }
+
+  #[test]
+  #[should_panic(expected = "not iterable")]
+  fn into_iter_non_iterable_panics() {
+    let v = RofValue::from(1i64);
+    let _ = (&v).into_iter();
+  }
+
+  #[test]
+  #[should_panic(expected = "not iterable")]
+  fn into_iter_non_iterable_extend_panics() {
+    let v = RofValue::from(extend::RegExp::try_from("a").unwrap());
+    let _ = (&v).into_iter();
   }
 
   #[test]

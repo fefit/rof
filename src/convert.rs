@@ -2,9 +2,9 @@ use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
 use crate::{
   context::RofContext,
-  error::RuntimeError,
+  error::{arg_expects, arg_expects_got, RuntimeError},
   types::GenResult,
-  value::{RofStr, RofValue, Value},
+  value::{impls::TypeOf, RofStr, RofValue, Value},
 };
 
 /// Convert a template argument into a native Rust type.
@@ -18,13 +18,13 @@ pub trait IntoRofRet {
 }
 
 fn missing_arg(ctx: &RofContext) -> RuntimeError {
-  RuntimeError::InvalidArgument(*ctx.get_position(), String::from("missing argument"))
+  RuntimeError::InvalidArgument(*ctx.get_position(), arg_expects("argument", "a value"))
 }
 
 fn invalid_arg(ctx: &RofContext, expected: &str, got: &RofValue) -> RuntimeError {
   RuntimeError::InvalidArgument(
     *ctx.get_position(),
-    format!("expected {}, but got {}", expected, got),
+    arg_expects_got("argument", expected, got.type_of()),
   )
 }
 
@@ -206,7 +206,7 @@ impl<T: IntoRofRet> IntoRofRet for Vec<T> {
 
 impl<T: IntoRofRet> IntoRofRet for BTreeMap<String, T> {
   fn into_rof_ret(self, ctx: &mut RofContext) -> GenResult<RofValue> {
-    let mut object = BTreeMap::new();
+    let mut object = crate::value::RofObject::with_capacity(self.len());
     for (key, value) in self {
       object.insert(RofStr::from(key), value.into_rof_ret(ctx)?);
     }
@@ -230,5 +230,9 @@ mod tests {
     let _ = format!("{}", missing_arg(&ctx));
     let _ = format!("{}", invalid_arg(&ctx, "number", &RofValue::from("x")));
     assert!(i64::from_rof_arg(Some(&RofValue::from("x")), &ctx).is_err());
+    let mut ctx = RofContext::new();
+    let v = RofValue::from(3i64);
+    assert_eq!(v.clone().into_rof_ret(&mut ctx).unwrap().to_string(), "3");
+    let _ = format!("{:?}", crate::func::registry::FuncRegistry::default());
   }
 }

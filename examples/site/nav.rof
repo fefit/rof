@@ -1,0 +1,12 @@
+<nav>
+  {%for(item in $.nav)%}
+  <div class="item">
+    <a href="{%item.href%}"{%if(item.active)%} class="on"{%/if%}>{%item.label%}</a>
+    <ul>
+      {%for(c in item.children)%}
+      <li><a href="{%c.href%}">{%c.label%}</a></li>
+      {%/for%}
+    </ul>
+  </div>
+  {%/for%}
+</nav>

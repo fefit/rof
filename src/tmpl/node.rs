@@ -64,3 +64,19 @@ impl Display for LoopKeyword {
     })
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn display_all_variants() {
+    let _ = format!("{}", IfElseType::If);
+    let _ = format!("{}", IfElseType::Elseif);
+    let _ = format!("{}", IfElseType::Else);
+    let _ = format!("{}", EndBlockType::If);
+    let _ = format!("{}", EndBlockType::For);
+    let _ = format!("{}", LoopKeyword::Break);
+    let _ = format!("{}", LoopKeyword::Continue);
+  }
+}

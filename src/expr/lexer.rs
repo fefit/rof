@@ -89,7 +89,7 @@ pub(crate) fn run_state<'s>(
   token: &mut Token<'s>,
 ) -> GenResult<()> {
   match expr.smr_idx {
-    SMR_JUDGE_INITIAL | SMR_STR_JUDGE => dispatch_initial(expr, code, token),
+    SMR_JUDGE_INITIAL => dispatch_initial(expr, code, token),
     SMR_OP_JUDGE => smr_op_judge(expr, code, token),
     SMR_JUDGE_ERR => smr_judge_err(expr, code, token),
     SMR_STR_PROCESS => smr_str_process(expr, code, token),
@@ -310,7 +310,7 @@ fn smr_op_judge<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>
       }
     }
 
-fn smr_judge_err<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+fn smr_judge_err<'s>(expr: &mut Expr<'s>, _code: &'s [Byte], _token: &mut Token<'s>) -> GenResult<()> {
       Err(SyntaxError::UnexpectedToken(expr.cur_idx, vec![expr.cur_byte]).into())
     }
 
@@ -409,7 +409,7 @@ fn smr_str_esc_hex<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<
         Err(SyntaxError::InvalidEncoding(String::from("hex"),start_idx, code[start_idx..expr.cur_idx+1].to_vec()).into())
       }
 
-fn smr_str_uni_type_check<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+fn smr_str_uni_type_check<'s>(expr: &mut Expr<'s>, code: &'s [Byte], _token: &mut Token<'s>) -> GenResult<()> {
         let cur_byte = expr.cur_byte;
         if cur_byte == b'{'{
           expr.mark_idx = expr.cur_idx + 1;
@@ -683,7 +683,7 @@ fn smr_num_zero_begin<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Tok
       Ok(())
     }
 
-fn smr_num_must_digit<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+fn smr_num_must_digit<'s>(expr: &mut Expr<'s>, _code: &'s [Byte], _token: &mut Token<'s>) -> GenResult<()> {
       // digit
       if expr.cur_byte.is_ascii_digit() {
         // continue number match
@@ -828,7 +828,7 @@ fn smr_obj_key_end<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<
       expr.process_handle(code, token)
     }
 
-fn smr_obj_key_colon<'s>(expr: &mut Expr<'s>, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
+fn smr_obj_key_colon<'s>(expr: &mut Expr<'s>, _code: &'s [Byte], _token: &mut Token<'s>) -> GenResult<()> {
       // object dynamic key end
       let cur_byte = expr.cur_byte;
       if cur_byte == b':'{
@@ -928,5 +928,116 @@ mod tests {
     expr.cur_byte = b'x';
     let mut token = Token::default();
     assert!(run_state(&mut expr, b"x", &mut token).is_err());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_OP_JUDGE;
+    expr.cur_byte = b'>';
+    expr.cur_idx = 0;
+    let _ = run_state(&mut expr, b">>>", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_STR_TRANSLATE;
+    expr.cache_idx = Some(1);
+    expr.smr_cache_idx = SMR_STR_PROCESS;
+    expr.cur_byte = 0x80;
+    let _ = run_state(&mut expr, b"\x80", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_STR_TRANSLATE;
+    expr.cache_idx = Some(3);
+    expr.cur_byte = 0x80;
+    let _ = run_state(&mut expr, b"\x80\x80\x80", &mut Token::default());
+
+    for &lead in &[0xF0u8, 0xE0, 0xC2] {
+      let mut expr = Expr::new();
+      expr.smr_idx = SMR_STR_TRANSLATE;
+      expr.cache_idx = None;
+      expr.cur_idx = 0;
+      expr.cur_byte = lead;
+      let code = [lead, 0x80, 0x80, 0x80];
+      let _ = run_state(&mut expr, &code, &mut Token::default());
+    }
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_JUDGE_ERR;
+    expr.cur_idx = 0;
+    expr.cur_byte = b'!';
+    let _ = run_state(&mut expr, b"!", &mut Token::default());
+
+    expr.after_operand = true;
+    let mut ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'"';
+    expr.cur_idx = 0;
+    expr.smr_idx = SMR_JUDGE_INITIAL;
+    let _ = dispatch_initial(&mut expr, b"\"", &mut ident);
+    expr.after_operand = true;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'`';
+    let _ = dispatch_initial(&mut expr, b"`", &mut ident);
+    expr.after_operand = true;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'2';
+    let _ = dispatch_initial(&mut expr, b"2", &mut ident);
+    expr.after_operand = true;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'0';
+    let _ = dispatch_initial(&mut expr, b"0", &mut ident);
+    expr.after_operand = true;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b' ';
+    let _ = dispatch_initial(&mut expr, b" ", &mut ident);
+    expr.after_operand = true;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'z';
+    let _ = dispatch_initial(&mut expr, b"z", &mut ident);
+    expr.after_operand = false;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'{';
+    let _ = dispatch_initial(&mut expr, b"{", &mut ident);
+    expr.after_operand = false;
+    ident = Token::Ident(IdentifierToken::default());
+    expr.cur_byte = b'[';
+    let _ = dispatch_initial(&mut expr, b"[", &mut ident);
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_OBJ_KEY_END;
+    expr.mark_byte = b'x';
+    expr.cur_byte = b'x';
+    let _ = run_state(&mut expr, b"x", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_OBJ_KEY_COLON;
+    expr.cur_byte = b' ';
+    expr.cur_idx = 0;
+    let _ = run_state(&mut expr, b" ", &mut Token::default());
+    expr.cur_byte = b'x';
+    let _ = run_state(&mut expr, b"x", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_OBJ_VALUE_END;
+    expr.mark_byte = b';';
+    expr.cur_byte = b';';
+    let _ = run_state(&mut expr, b";", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_ARR_END;
+    expr.mark_byte = b';';
+    expr.cur_byte = b';';
+    let _ = run_state(&mut expr, b";", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_NEST_EXPR_PARSE;
+    expr.nest_expr = None;
+    expr.cur_byte = b'}';
+    expr.cur_idx = 0;
+    let _ = run_state(&mut expr, b"}", &mut Token::default());
+
+    let mut expr = Expr::new();
+    expr.smr_idx = SMR_OP_PROCESS;
+    expr.cache_idx = find_operator_index(b'&');
+    expr.mark_idx = 0;
+    expr.cur_idx = 1;
+    expr.cur_byte = b'x';
+    let _ = run_state(&mut expr, b"&x", &mut Token::default());
   }
 }

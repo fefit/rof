@@ -7,7 +7,7 @@
 ```bash
 cargo run --example basic        # 命名模板、HTML 转义、include、自定义函数
 cargo run --example main         # 渲染 examples/template/*.rof
-cargo run --example axum         # http://127.0.0.1:3000
+cargo run --example axum         # http://127.0.0.1:3000  (/, /shop, /article)
 cargo run --example actix
 cargo run --example concurrent   # Arc<Rof> 跨线程
 cargo test --test templates      # 锁定上述文件模板的输出
@@ -82,7 +82,7 @@ true false null undefined
 A
 B n=2
 2,3
-{"a":1, "k":9, "title":"ROF"}
+{"a":1, "title":"ROF", "k":9}
 ```
 
 直接输出对象会得到 `[object Object]`（和 JS 一样）；需要结构时用 `json_stringify`。
@@ -154,12 +154,12 @@ x | 5 | 7
 
 ```
 1,3,
-0:a=1 1:b=2
+0:b=2 1:a=1
 0a1b
 13
 ```
 
-对象键序稳定（`a` 在 `b` 前）。`range(1,5)` 不含 5。`{%break%}` 立刻离开循环。
+对象按插入序（字面量里 `b` 在 `a` 前）。`range(1,5)` 不含 5。`{%break%}` 立刻离开循环。多绑定写法是 `{%for((v, k) in $)%}`，不是 `{%for(v, k in $)%}`。
 
 ---
 
@@ -171,17 +171,17 @@ rof.add_template("card", "<b>{%$.title%}</b>")?;
 rof.add_template("header", "H:{%$.title%}")?;
 rof.add_template(
   "page",
-  r#"{%include("header", $)%}|{%c = include("card", { title: "X" })%}{%c%}|{%include($.which)%}"#,
+  r#"{%include("header", $)%}|{%c = include("card", { title: "X" })%}{%c%}"#,
 )?;
-rof.render("page", rof_ctx!({ title: "T", which: "card" }), &mut buf)?;
+rof.render("page", rof_ctx!({ title: "T" }), &mut buf)?;
 ```
 
-输出：`H:T|<b>X</b>|<b></b>`
+输出：`H:T|<b>X</b>`
 
 - `include("header", $)`：子模板看到父根（`title=T`）。
 - `include("card", { title: "X" })`：子模板只有传入对象。
 - 赋值捕获字符串，父模板再输出。
-- `{%include($.which)%}` 动态解析命名模板。
+- 文件 include 不能逃出 `template_dir`。`{%include($.which)%}` 需要 `RofOptions { allow_dynamic_include: true, .. }`。
 
 循环 `include("a")` → `include("a")` 会报错。
 
@@ -258,7 +258,7 @@ true false
 [1, null, "a\"b"]
 ```
 
-`object_parse(str, fallback)` 解析失败时返回 fallback。
+`object_parse(str, fallback)` 解析 ROF 数据字面量（不是 JSON，也不是 `1+1`）。解析失败时返回 fallback。
 
 ---
 
@@ -302,10 +302,7 @@ true false
 ## 13. HTML 转义与 `safe`
 
 ```rust
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template("t", "{%$.x%}|{%safe($.x)%}")?;
 rof.render("t", rof_ctx!({ x: "<em>ok</em>" }), &mut buf)?;
 ```
@@ -413,7 +410,7 @@ let handle = thread::spawn({
 });
 ```
 
-Axum / Actix 把 `Arc<Rof>` 放进 State，**不要**放 `RofContext`。完整 handler：[集成](integrations.md)，源码 `examples/axum.rs`、`examples/actix.rs`。
+Axum / Actix 把 `Arc<Rof>` 放进 State，**不要**放 `RofContext`。示例是一个小店面（`/`、`/shop`、`/shop/{sku}`、`/article`），模板在 [`examples/site/`](../../examples/site/)。完整 handler：[集成](integrations.md)。
 
 ---
 
@@ -437,4 +434,4 @@ Axum / Actix 把 `Arc<Rof>` 放进 State，**不要**放 `RofContext`。完整 h
 
 数据：`{ title, items: [{ name, ok, tags }], ts, footer }`。引擎 `AutoEscape::Html`：`item.name` 转义，`footer` 因 `safe` 原样输出。
 
-相关：[特性](features.md) · [语法](syntax.md) · [函数](functions.md) · [数据](data.md) · [自定义](custom.md) · [Web](integrations.md) · [覆盖率](coverage.md) · [基准](benchmarks.md)（`page` / `filters` / `include` 组）
+相关：[特性](features.md) · [语法](syntax.md) · [函数](functions.md) · [数据](data.md) · [自定义](custom.md) · [Web](integrations.md) · [覆盖率](coverage.md) · [基准](benchmarks.md)（`article` / `listing` / `page` / `filters` / `include` 组）

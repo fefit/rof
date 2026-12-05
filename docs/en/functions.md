@@ -50,7 +50,7 @@ Callbacks always receive `(item, index, array)`.
 |---|---|
 | `hasOwnProperty(key)` | own key (strings / numbers / booleans stringify first) |
 
-Walk objects with `for-in` or `object_keys` / `object_values` (key order = `BTreeMap`).
+Walk objects with `for-in` or `object_keys` / `object_values` (key order = insertion order).
 
 ## date
 
@@ -83,13 +83,13 @@ Construction: global `date` below.
 | `date(ms, "local")` | same as one argument |
 | `date(rfc2822\|rfc3339)` | parse a string |
 | `date(str, chronoFmt)` | parse with a format |
-| `object_parse(str[, fallback])` | parse a JS-like literal; fallback or error on failure |
+| `object_parse(str[, fallback])` | parse a **ROF data literal** (object / array / primitive), not `JSON.parse` and not a full expression; fallback or error |
 | `json_stringify(value)` | JSON text; drops `undefined` object keys; array holes become `null` |
 | `object_keys(obj)` / `object_values(obj)` | arrays |
 | `range(start, end[, step])` | iterable |
 | `default(a, b, …)` | first argument that is not `null` / `undefined` |
-| `safe(value)` | skip HTML escape on output |
-| `include(name[, data])` | statement or expression; assignment captures |
+| `safe(value)` | skip HTML escape on output (trust boundary) |
+| `include(name[, data])` | statement or expression; assignment captures; dynamic names need `allow_dynamic_include` |
 
 ## Control structures (also builtin names)
 

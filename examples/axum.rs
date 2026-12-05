@@ -1,55 +1,56 @@
 //! Share one frozen `Arc<Rof>` across Axum handlers. Each request keeps its own
 //! `RofContext` / `RofValue` tree (`!Send`), so the render path needs no lock.
 //!
+//! Pages: `/` home, `/shop` catalog, `/shop/{sku}` product, `/article` long read.
+//! Templates live in `examples/site/*.rof`.
+//!
 //! [docs/en/integrations.md](../docs/en/integrations.md) · [docs/zh/integrations.md](../docs/zh/integrations.md).
 
-use axum::{extract::State, response::Html, routing::get, Router};
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
-use std::sync::Arc;
+use axum::{
+  extract::{Path, State},
+  http::StatusCode,
+  response::{Html, IntoResponse},
+  routing::get,
+  Router,
+};
 
-#[derive(Clone)]
-struct AppState {
-  rof: Arc<Rof>,
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/site/engine.rs"));
+
+async fn home(State(site): State<Site>) -> Html<String> {
+  Html(site.render_home())
 }
 
-async fn home(State(state): State<AppState>) -> Html<String> {
-  let mut buf = Vec::new();
-  state
-    .rof
-    .render(
-      "home",
-      rof_ctx!({
-        title: "ROF + Axum",
-        items: ["alpha", "beta"]
-      }),
-      &mut buf,
-    )
-    .expect("render home");
-  Html(String::from_utf8(buf).expect("utf-8 template output"))
+async fn shop(State(site): State<Site>) -> Html<String> {
+  Html(site.render_shop())
+}
+
+async fn article(State(site): State<Site>) -> Html<String> {
+  Html(site.render_article())
+}
+
+async fn product(State(site): State<Site>, Path(sku): Path<String>) -> impl IntoResponse {
+  match site.render_product(&sku) {
+    Some(html) => (StatusCode::OK, Html(html)).into_response(),
+    None => (StatusCode::NOT_FOUND, Html(site.render_missing())).into_response(),
+  }
 }
 
 #[tokio::main]
 async fn main() {
-  let mut rof = Rof::new(RofOptions {
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
-  });
-  rof
-    .add_template(
-      "home",
-      "<h1>{%$.title%}</h1><ul>{%for(item in $.items)%}<li>{%item%}</li>{%/for%}</ul>",
-    )
-    .unwrap();
-
   let app = Router::new()
     .route("/", get(home))
-    .with_state(AppState {
-      rof: Arc::new(rof),
-    });
+    .route("/shop", get(shop))
+    .route("/shop/{sku}", get(product))
+    .route("/article", get(article))
+    .with_state(Site::load());
 
   let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
     .await
     .expect("bind");
   println!("listening on http://127.0.0.1:3000");
+  println!("  /          home");
+  println!("  /shop      catalog (24 cards, includes)");
+  println!("  /shop/SKU-0000  product");
+  println!("  /article   long article + comments");
   axum::serve(listener, app).await.expect("server");
 }

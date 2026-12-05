@@ -20,7 +20,7 @@ Inside delimiters you write expressions, not another templating language. `$` is
 
 ### 2. Capable: types and methods cover real templates
 
-Built-ins: `undefined` / `null` / bool / int / float / string / array / object / date / regexp / range / function. String length is Unicode scalars (`.chars().count()`), not JS UTF-16. Object `for-in` follows `BTreeMap` key order so output is stable.
+Built-ins: `undefined` / `null` / bool / int / float / string / array / object / date / regexp / range / function. String length is Unicode scalars (`.chars().count()`), not JS UTF-16. Object `for-in` follows insertion order (JS string keys). Integer-index keys are not sorted ahead of other keys the way ES2015 does.
 
 ### 3. Concurrent: frozen IR + per-request data
 
@@ -60,7 +60,7 @@ Benchmarks: `cargo bench --bench compare` (precompiled render; Askama is a compi
 
 ## Standing constraints (do not break these)
 
-- Object iteration uses `BTreeMap` (stable keys); do not swap it for `HashMap` for speed.
+- Object iteration is insertion order (stable, JS-like string keys); do not swap in `HashMap` (order is not stable).
 - Default `auto_escape = Off`, default `preload = false`.
 - Configuration is `&mut self`, then share.
 - Extra crates stay lean: file watching is the optional `dev` feature (`notify` + `glob`).

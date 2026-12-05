@@ -2,7 +2,6 @@ use rof::{
   error::{RuntimeError, TemplateError},
   rof_ctx,
   types::GenResult,
-  value::RofValue,
   Rof,
 };
 fn buf_to_string(buf: &[u8]) -> &str {

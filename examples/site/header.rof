@@ -1,0 +1,6 @@
+<header>
+  <a class="logo" href="/">{%$.site%}</a>
+  <form action="/shop"><input name="q" value="{%$.query%}" placeholder="Search"></form>
+  <span>{%$.user.name%}</span>
+  {%if($.user.is_admin)%}<b>admin</b>{%/if%}
+</header>

@@ -234,22 +234,22 @@ fn lexer_literals_objects_and_errors() {
   assert!(out.contains('1'));
   let out = render(r#"{%a=7%}{%{a}%}"#);
   assert!(out.contains("object") || out.contains('7'));
-  let _ = try_render(r#"{%"\xZZ"%}"#);
-  let _ = try_render(r#"{%"\u12"%}"#);
-  let _ = try_render(r#"{%"\uGGGG"%}"#);
-  let _ = try_render(r#"{%"\u{GG}"%}"#);
-  let _ = try_render(r#"{%"\u{1234567}"%}"#);
-  let _ = try_render(r#"{%"\u{"%}"#);
-  let _ = try_render("{%@%}");
-  let _ = try_render("{%'abc");
-  let _ = try_render("{%(1%}");
-  let _ = try_render("{%1)%}");
-  let _ = try_render("{%a[1%}");
-  let _ = try_render("{%true ? 1%}");
-  let _ = try_render("{%[1,%}");
-  let _ = try_render("{%{a:%}");
-  let _ = try_render("{%{a 1}%}");
-  let _ = try_render(r#"{%"中\x"#);
+  try_render(r#"{%"\xZZ"%}"#);
+  try_render(r#"{%"\u12"%}"#);
+  try_render(r#"{%"\uGGGG"%}"#);
+  try_render(r#"{%"\u{GG}"%}"#);
+  try_render(r#"{%"\u{1234567}"%}"#);
+  try_render(r#"{%"\u{"%}"#);
+  try_render("{%@%}");
+  try_render("{%'abc");
+  try_render("{%(1%}");
+  try_render("{%1)%}");
+  try_render("{%a[1%}");
+  try_render("{%true ? 1%}");
+  try_render("{%[1,%}");
+  try_render("{%{a:%}");
+  try_render("{%{a 1}%}");
+  try_render(r#"{%"中\x"#);
 }
 
 #[test]

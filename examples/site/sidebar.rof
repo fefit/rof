@@ -1,0 +1,6 @@
+<aside>
+  <h3>Popular</h3>
+  {%for(p in $.popular)%}<a href="{%p.href%}">{%p.title%}</a>{%/for%}
+  <p class="cloud">{%for(t in $.cloud)%}<i>{%t%}</i>{%/for%}</p>
+  {%for(l in $.links)%}<a href="{%l.href%}">{%l.label%}</a>{%/for%}
+</aside>

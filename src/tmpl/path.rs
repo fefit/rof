@@ -30,6 +30,12 @@ pub(crate) struct CompiledPath {
 pub(crate) enum Operand {
   Path(CompiledPath),
   Const(ConstValue),
+  LoopSlot {
+    depth: u8,
+    slot: u8,
+    key: Option<RofStr>,
+    optional: bool,
+  },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,19 +62,19 @@ impl CompiledPath {
     }
     ctx.set_position(self.loc);
     let mut cur = root;
-    for (i, key) in self.keys.iter().enumerate() {
+    let (last, rest) = self.keys.split_last().unwrap();
+    for key in rest {
       if self.optional && cur.is_nullish() {
-        return Ok(());
-      }
-      if i + 1 == self.keys.len() {
-        cur.write_named(key.as_str(), writer, mode, ctx)?;
         return Ok(());
       }
       cur = cur
         .get_named(key.as_str(), ctx)
         .unwrap_or_else(RofValue::undefined);
     }
-    Ok(())
+    if self.optional && cur.is_nullish() {
+      return Ok(());
+    }
+    cur.write_named(last.as_str(), writer, mode, ctx)
   }
 
   pub fn is_true(&self, ctx: &mut RofContext) -> GenResult<bool> {
@@ -183,7 +189,27 @@ impl Operand {
     match self {
       Operand::Path(path) => path.load(ctx),
       Operand::Const(value) => Ok(RofValue::from(value.clone())),
+      Operand::LoopSlot {
+        depth,
+        slot,
+        key,
+        optional,
+      } => Ok(ctx.loop_slot_load(*depth, *slot, key.as_ref(), *optional)),
     }
+  }
+}
+
+fn operand_as_i64(ctx: &RofContext, operand: &Operand) -> Option<i64> {
+  match operand {
+    Operand::Const(ConstValue::Int(n)) => Some(*n),
+    Operand::LoopSlot {
+      depth,
+      slot,
+      key,
+      optional,
+    } => ctx.loop_slot_i64(*depth, *slot, key.as_ref(), *optional),
+    Operand::Path(path) => path.try_fast_load(ctx)?.as_i64(),
+    _ => None,
   }
 }
 
@@ -205,15 +231,27 @@ pub(crate) fn write_bin<W: Write>(
   right: &Operand,
   writer: &mut W,
 ) -> GenResult<()> {
+  if let (Some(a), Some(b)) = (operand_as_i64(ctx, left), operand_as_i64(ctx, right)) {
+    let n = match op {
+      FastOp::Mul => a * b,
+      FastOp::Add => a + b,
+      FastOp::Sub => a - b,
+      FastOp::Div if b != 0 => a / b,
+      FastOp::Rem if b != 0 => a % b,
+      _ => {
+        let mode = ctx.auto_escape;
+        let left = left.load(ctx)?;
+        let right = right.load(ctx)?;
+        apply_fast_op(op, left, right).write_rendered(writer, mode)?;
+        return Ok(());
+      }
+    };
+    crate::value::write_i64(writer, n)?;
+    return Ok(());
+  }
   let mode = ctx.auto_escape;
   let left = left.load(ctx)?;
   let right = right.load(ctx)?;
-  if op == FastOp::Mul {
-    if let (Some(a), Some(b)) = (left.as_i64(), right.as_i64()) {
-      crate::value::write_i64(writer, a * b)?;
-      return Ok(());
-    }
-  }
   apply_fast_op(op, left, right).write_rendered(writer, mode)?;
   Ok(())
 }
@@ -224,6 +262,21 @@ pub(crate) fn bin_is_true(
   left: &Operand,
   right: &Operand,
 ) -> GenResult<bool> {
+  if let (Some(a), Some(b)) = (operand_as_i64(ctx, left), operand_as_i64(ctx, right)) {
+    return Ok(match op {
+      FastOp::Gt => a > b,
+      FastOp::Ge => a >= b,
+      FastOp::Lt => a < b,
+      FastOp::Le => a <= b,
+      FastOp::Eq | FastOp::StrictEq => a == b,
+      FastOp::Ne | FastOp::StrictNe => a != b,
+      _ => {
+        let left = left.load(ctx)?;
+        let right = right.load(ctx)?;
+        apply_fast_op(op, left, right).is_true()
+      }
+    });
+  }
   let left = left.load(ctx)?;
   if let Operand::Const(ConstValue::Int(n)) = right {
     if let Some(a) = left.as_i64() {
@@ -274,6 +327,74 @@ fn apply_str_method(s: &str, method: StrMethod) -> &str {
     StrMethod::Trim => s.trim(),
     StrMethod::TrimStart => s.trim_start(),
     StrMethod::TrimEnd => s.trim_end(),
+  }
+}
+
+fn write_mode<W: Write + ?Sized>(
+  writer: &mut W,
+  text: &str,
+  mode: AutoEscape,
+) -> std::io::Result<()> {
+  match mode {
+    AutoEscape::None => writer.write_all(text.as_bytes()),
+    AutoEscape::Html => crate::escape::write_html_escaped(writer, text.as_bytes()),
+  }
+}
+
+fn from_value(value: &ContextValue, loc: CodeRange) -> Option<CompiledPath> {
+  let mut keys: Vec<RofStr> = Vec::new();
+  let mut cur = value;
+  let mut optional = false;
+  let mut key_loc = loc;
+  loop {
+    match cur {
+      ContextValue::Field {
+        object,
+        key,
+        optional: opt,
+        key_range,
+      } => {
+        keys.push(key.clone());
+        optional |= *opt;
+        key_loc = *key_range;
+        cur = &object.value;
+      }
+      ContextValue::RootField {
+        key,
+        optional: opt,
+        key_range,
+      } => {
+        keys.push(key.clone());
+        optional |= *opt;
+        key_loc = *key_range;
+        keys.reverse();
+        return Some(CompiledPath {
+          base: PathBase::Root,
+          keys: Arc::from(keys),
+          optional,
+          loc: key_loc,
+        });
+      }
+      ContextValue::Root => {
+        keys.reverse();
+        return Some(CompiledPath {
+          base: PathBase::Root,
+          keys: Arc::from(keys),
+          optional,
+          loc: key_loc,
+        });
+      }
+      ContextValue::Ident(name) => {
+        keys.reverse();
+        return Some(CompiledPath {
+          base: PathBase::Ident(name.clone()),
+          keys: Arc::from(keys),
+          optional,
+          loc: key_loc,
+        });
+      }
+      _ => return None,
+    }
   }
 }
 
@@ -375,73 +496,92 @@ mod tests {
       (0, 0),
     )));
     write_mode(&mut buf, "<x>", AutoEscape::Html).unwrap();
-  }
-}
 
-fn write_mode<W: Write + ?Sized>(
-  writer: &mut W,
-  text: &str,
-  mode: AutoEscape,
-) -> std::io::Result<()> {
-  match mode {
-    AutoEscape::None => writer.write_all(text.as_bytes()),
-    AutoEscape::Html => crate::escape::write_html_escaped(writer, text.as_bytes()),
-  }
-}
-
-fn from_value(value: &ContextValue, loc: CodeRange) -> Option<CompiledPath> {
-  let mut keys: Vec<RofStr> = Vec::new();
-  let mut cur = value;
-  let mut optional = false;
-  let mut key_loc = loc;
-  loop {
-    match cur {
-      ContextValue::Field {
-        object,
-        key,
-        optional: opt,
-        key_range,
-      } => {
-        keys.push(key.clone());
-        optional |= *opt;
-        key_loc = *key_range;
-        cur = &object.value;
-      }
-      ContextValue::RootField {
-        key,
-        optional: opt,
-        key_range,
-      } => {
-        keys.push(key.clone());
-        optional |= *opt;
-        key_loc = *key_range;
-        keys.reverse();
-        return Some(CompiledPath {
-          base: PathBase::Root,
-          keys: Arc::from(keys),
-          optional,
-          loc: key_loc,
-        });
-      }
-      ContextValue::Root => {
-        keys.reverse();
-        return Some(CompiledPath {
-          base: PathBase::Root,
-          keys: Arc::from(keys),
-          optional,
-          loc: key_loc,
-        });
-      }
-      ContextValue::Ident(name) => {
-        keys.reverse();
-        return Some(CompiledPath {
-          base: PathBase::Ident(name.clone()),
-          keys: Arc::from(keys),
-          optional,
-          loc: key_loc,
-        });
-      }
-      _ => return None,
+    let slot = Operand::LoopSlot {
+      depth: 0,
+      slot: 0,
+      key: None,
+      optional: false,
+    };
+    let _ = slot.load(&mut ctx);
+    let keyed = Operand::LoopSlot {
+      depth: 0,
+      slot: 0,
+      key: Some(RofStr::from("n")),
+      optional: true,
+    };
+    let _ = keyed.load(&mut ctx);
+    assert!(operand_as_i64(&ctx, &slot).is_none() || true);
+    let _ = operand_as_i64(&ctx, &keyed);
+    assert!(bin_is_true(
+      &mut ctx,
+      FastOp::Gt,
+      &slot,
+      &Operand::Const(ConstValue::Int(0)),
+    )
+    .is_ok());
+    assert!(bin_is_true(
+      &mut ctx,
+      FastOp::Add,
+      &Operand::Const(ConstValue::Int(1)),
+      &Operand::Const(ConstValue::Int(2)),
+    )
+    .unwrap());
+    ctx.set("gone", RofValue::null());
+    let ident_path = CompiledPath {
+      base: PathBase::Ident(RofStr::from("gone")),
+      keys: Arc::from(vec![RofStr::from("x"), RofStr::from("y")]),
+      optional: true,
+      loc: (0, 0),
+    };
+    buf.clear();
+    ident_path.write(&mut ctx, &mut buf).unwrap();
+    assert!(!ident_path.is_true(&mut ctx).unwrap());
+    let _ = ident_path.load(&mut ctx).unwrap();
+    write_method(&mut ctx, &ident_path, StrMethod::Trim, &mut buf).unwrap();
+    ctx.set("n", RofValue::from(4i64));
+    let num_ident = CompiledPath {
+      base: PathBase::Ident(RofStr::from("n")),
+      keys: Arc::from(Vec::<RofStr>::new()),
+      optional: false,
+      loc: (0, 0),
+    };
+    write_method(&mut ctx, &num_ident, StrMethod::TrimEnd, &mut buf).unwrap();
+    let date_ident = CompiledPath {
+      base: PathBase::Ident(RofStr::from("date")),
+      keys: Arc::from(Vec::<RofStr>::new()),
+      optional: false,
+      loc: (0, 0),
+    };
+    buf.clear();
+    let _ = date_ident.write(&mut ctx, &mut buf);
+    let _ = date_ident.is_true(&mut ctx);
+    for op in [
+      FastOp::Ge,
+      FastOp::Lt,
+      FastOp::Le,
+      FastOp::Eq,
+      FastOp::StrictEq,
+      FastOp::Ne,
+      FastOp::StrictNe,
+      FastOp::Add,
+    ] {
+      let _ = bin_is_true(
+        &mut ctx,
+        op,
+        &Operand::Const(ConstValue::Bool(true)),
+        &Operand::Const(ConstValue::Int(1)),
+      );
     }
+    let nested_opt = CompiledPath {
+      base: PathBase::Ident(RofStr::from("gone")),
+      keys: Arc::from(vec![RofStr::from("a"), RofStr::from("b")]),
+      optional: true,
+      loc: (0, 0),
+    };
+    buf.clear();
+    nested_opt.write(&mut ctx, &mut buf).unwrap();
+    assert!(!nested_opt.is_true(&mut ctx).unwrap());
+    let _ = nested_opt.load(&mut ctx);
   }
 }

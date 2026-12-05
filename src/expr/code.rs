@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io::Write, sync::Arc};
+use std::{io::Write, sync::Arc};
 
 use std::ops::Deref;
 
@@ -12,7 +12,7 @@ use crate::{
   func::builtin::builtin_funcs,
   types::{CodeRange, GenResult},
   value::{
-    impls::{BitNot, Pow, StrictEq, StrictNotEq, UnaryPlus, Ushr},
+    impls::{BitNot, Pow, StrictEq, StrictNotEq, TypeOf, UnaryPlus, Ushr},
     ConstValue, ContextValue, ContextValueExecutor, Function, RofStr, RofValue, Value,
   },
 };
@@ -147,7 +147,7 @@ fn compile_for_in(
   location: CodeRange,
 ) -> GenResult<ContextValueExecutor> {
   let TypedExpr::Expr(Expression::Binary(bin)) = expr else {
-    unreachable!();
+    return compile_typed(expr);
   };
   let mut names: Vec<RofStr> = Vec::new();
   match *bin.left {
@@ -493,8 +493,7 @@ fn emit(ops: &mut Vec<ExprOp>, expr: TypedExpr<'_>) -> GenResult<()> {
           OperatorType::UnaryNegation => ExprOp::Neg,
           OperatorType::LogicNot => ExprOp::Not,
           OperatorType::BitNot => ExprOp::BitNot,
-          OperatorType::UnaryPlus => ExprOp::Plus,
-          _ => unreachable!(),
+          _ => ExprOp::Plus,
         });
       }
     }
@@ -634,7 +633,7 @@ pub(crate) fn exec_tape(
         } else if is_assign {
           if obj.is_nullish() {
             return Err(
-              RuntimeError::SetPropertyNullish(*obj_pos, obj.to_string()).into(),
+              RuntimeError::SetPropertyNullish(*obj_pos, String::from(obj.type_of())).into(),
             );
           }
           if let Some(value) = obj.get(&key, ctx) {
@@ -649,7 +648,7 @@ pub(crate) fn exec_tape(
         } else {
           if obj.is_nullish() {
             return Err(
-              RuntimeError::GetPropertyNullish(*obj_pos, obj.to_string()).into(),
+              RuntimeError::GetPropertyNullish(*obj_pos, String::from(obj.type_of())).into(),
             );
           }
           obj.get(&key, ctx).unwrap_or_else(RofValue::undefined)
@@ -695,7 +694,7 @@ pub(crate) fn exec_tape(
           stack.push(cur_fn(&None, args, ctx, output)?);
         } else {
           return Err(
-            RuntimeError::CallNonFunction(*name_pos, name.to_string()).into(),
+            RuntimeError::CallNonFunction(*name_pos, String::from(name.type_of())).into(),
           );
         }
       }
@@ -716,7 +715,7 @@ pub(crate) fn exec_tape(
           let key = pop(&mut stack);
           pairs.push((key, value));
         }
-        let mut map = BTreeMap::new();
+        let mut map = crate::value::RofObject::with_capacity(n);
         for (key, value) in pairs.into_iter().rev() {
           map.insert(key.to_key(), value);
         }
@@ -957,6 +956,7 @@ pub(crate) fn exec_tape(
 mod tests {
   use super::*;
   use crate::expr::Expr;
+  use crate::value::{ConstValue, RofStr, RofValue};
 
   #[test]
   fn compile_and_tape_helpers() {
@@ -989,6 +989,11 @@ mod tests {
       "{a:1}",
       "[1,2]",
       "obj.if",
+      "v in xs",
+      "1 in xs",
+      "(v,k) in xs",
+      "a?.()",
+      "a[1+2]",
     ] {
       let mut expr = Expr::new();
       if expr.parse(code).is_ok() {
@@ -997,6 +1002,40 @@ mod tests {
         }
       }
     }
+    let ident = crate::expr::typed::Identifier {
+      value: std::borrow::Cow::Borrowed(&b"v"[..]),
+      start_idx: 0,
+      end_idx: 1,
+    };
+    let xs = crate::expr::typed::Identifier {
+      value: std::borrow::Cow::Borrowed(&b"xs"[..]),
+      start_idx: 5,
+      end_idx: 7,
+    };
+    let for_ident = TypedExpr::Expr(crate::expr::typed::Expression::Binary(
+      crate::expr::typed::BinaryExpression {
+        op: &crate::expr::op::OP_IN,
+        left: Box::new(TypedExpr::Ident(ident)),
+        right: Box::new(TypedExpr::Ident(xs)),
+      },
+    ));
+    let _ = compile_typed(for_ident);
+    let for_other = TypedExpr::Expr(crate::expr::typed::Expression::Binary(
+      crate::expr::typed::BinaryExpression {
+        op: &crate::expr::op::OP_IN,
+        left: Box::new(TypedExpr::Number(crate::expr::typed::NumberLiteral {
+          value: crate::expr::typed::NumberValue::Int(1),
+          start_idx: 0,
+          end_idx: 1,
+        })),
+        right: Box::new(TypedExpr::Ident(crate::expr::typed::Identifier {
+          value: std::borrow::Cow::Borrowed(&b"xs"[..]),
+          start_idx: 5,
+          end_idx: 7,
+        })),
+      },
+    ));
+    let _ = compile_typed(for_other);
     let ops = [
       ExprOp::Assign,
       ExprOp::Keyword(KeywordType::Include),
@@ -1013,5 +1052,202 @@ mod tests {
     assert!(tape_has_include(&ops));
     assert!(!tape_may_assign(&[ExprOp::Add]));
     assert!(!tape_has_include(&[ExprOp::Add]));
+
+    let ident = TypedExpr::Ident(crate::expr::typed::Identifier {
+      value: std::borrow::Cow::Borrowed(&b"x"[..]),
+      start_idx: 0,
+      end_idx: 1,
+    });
+    let _ = compile_for_in(ident, (0, 0));
+    let _ = simplify(vec![ExprOp::Pipe], (0, 0));
+    let _ = simplify(vec![ExprOp::Keyword(KeywordType::If)], (0, 0));
+    let _ = simplify(vec![], (0, 0));
+    let _ = simplify(vec![ExprOp::Add, ExprOp::Const(ConstValue::Int(1))], (0, 0));
+    let _ = fold_path(&[], (0, 0));
+    let ident_ops = [
+      ExprOp::Ident(RofStr::from("a")),
+      ExprOp::GetAttr {
+        key: RofStr::from("b"),
+        optional: false,
+        key_range: (0, 0),
+      },
+    ];
+    let _ = fold_path(&ident_ops, (0, 0));
+    let root_ops = [
+      ExprOp::Root,
+      ExprOp::GetAttr {
+        key: RofStr::from("b"),
+        optional: false,
+        key_range: (0, 0),
+      },
+    ];
+    let _ = fold_path(&root_ops, (0, 0));
+    let _ = bin_op(OperatorType::BitwiseUnsignRightShift);
+    let _ = bin_op(OperatorType::Assign);
+    let mut ctx = crate::context::RofContext::new();
+    let mut out = vec![];
+    let _ = exec_tape(
+      &[
+        ExprOp::Const(ConstValue::Int(-8)),
+        ExprOp::Const(ConstValue::Int(2)),
+        ExprOp::Ushr,
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = exec_tape(
+      &[
+        ExprOp::Const(ConstValue::Null),
+        ExprOp::Const(ConstValue::Int(0)),
+        ExprOp::GetItem {
+          optional: true,
+          obj_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    let _ = exec_tape(
+      &[
+        ExprOp::Const(ConstValue::Null),
+        ExprOp::Call {
+          argc: 0,
+          optional: true,
+          name_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    ctx.set("n", RofValue::from(1i64));
+    let _ = exec_tape(
+      &[ExprOp::BumpIdent {
+        name: RofStr::from("missing"),
+        delta: 1,
+        prefix: true,
+      }],
+      &mut ctx,
+      &mut out,
+    );
+    let obj = RofValue::from_str("{a:1}", None).unwrap();
+    ctx.data = obj;
+    let _ = exec_tape(
+      &[
+        ExprOp::Root,
+        ExprOp::Const(ConstValue::String(RofStr::from("a"))),
+        ExprOp::GetItem {
+          optional: false,
+          obj_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    ctx.set_assign(true);
+    let _ = exec_tape(
+      &[
+        ExprOp::Root,
+        ExprOp::Const(ConstValue::String(RofStr::from("a"))),
+        ExprOp::GetItem {
+          optional: false,
+          obj_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    ctx.set_assign(false);
+    ctx.data = RofValue::from(vec![RofValue::from(1i64)]);
+    let _ = exec_tape(
+      &[
+        ExprOp::Root,
+        ExprOp::Const(ConstValue::Int(0)),
+        ExprOp::GetItem {
+          optional: true,
+          obj_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    ctx.set_assign(true);
+    let fns = RofValue::from(vec![RofValue::from(
+      crate::func::global::global_funcs()
+        .get("date")
+        .cloned()
+        .unwrap(),
+    )]);
+    ctx.data = fns;
+    let _ = exec_tape(
+      &[
+        ExprOp::Root,
+        ExprOp::Const(ConstValue::Int(0)),
+        ExprOp::GetItem {
+          optional: false,
+          obj_pos: (0, 0),
+        },
+      ],
+      &mut ctx,
+      &mut out,
+    );
+    ctx.set_assign(false);
+    for kw in [
+      KeywordType::Elseif,
+      KeywordType::Else,
+      KeywordType::For,
+    ] {
+      let _ = exec_tape(
+        &[
+          ExprOp::Keyword(kw),
+          ExprOp::Const(ConstValue::Int(1)),
+          ExprOp::Call {
+            argc: 1,
+            optional: false,
+            name_pos: (0, 0),
+          },
+        ],
+        &mut ctx,
+        &mut out,
+      );
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "anonymous parameter should be identifier")]
+  fn anonymous_fn_rejects_non_ident_param() {
+    let num = TypedExpr::Number(crate::expr::typed::NumberLiteral {
+      value: crate::expr::typed::NumberValue::Int(1),
+      start_idx: 0,
+      end_idx: 1,
+    });
+    let body = TypedExpr::Number(crate::expr::typed::NumberLiteral {
+      value: crate::expr::typed::NumberValue::Int(2),
+      start_idx: 2,
+      end_idx: 3,
+    });
+    let typed = TypedExpr::Fn(crate::expr::typed::FunctionCall {
+      optional: false,
+      anonymous: true,
+      end_idx: 3,
+      name: Box::new(TypedExpr::Keyword(crate::expr::typed::Keyword {
+        r#type: KeywordType::Undefined,
+        start_idx: 0,
+        end_idx: 0,
+      })),
+      args: vec![num, body],
+    });
+    let _ = compile_typed(typed);
+  }
+
+  #[test]
+  #[should_panic]
+  fn bin_op_rejects_non_binary() {
+    let _ = bin_op(OperatorType::Sequence);
+  }
+
+  #[test]
+  #[should_panic(expected = "patch non-jump")]
+  fn patch_jump_rejects_add() {
+    patch_jump(&mut [ExprOp::Add], 0, 1);
   }
 }

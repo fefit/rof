@@ -27,12 +27,9 @@ ROF 是面向 Rust 的类 JavaScript 模板引擎。这篇首页只做**导航**
 用 JavaScript 习惯写模板，用 Rust 在服务端渲染；编译一次、跨线程共享引擎，每次请求自己的数据树。
 
 ```rust
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+use rof::{rof_ctx, Rof};
 
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template("hello", "Hi {%$.name%}")?;
 let mut buf = Vec::new();
 rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;

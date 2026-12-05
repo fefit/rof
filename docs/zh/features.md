@@ -40,14 +40,16 @@
 | 赋值 / 属性写 | `{%n = 1%}` `{%obj.x = 2%}` `{%arr[0] = 3%}` |
 | 自增自减 | `{%n++%}` `{%++n%}` `{%n--%}` `{%--n%}` |
 | if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` |
-| for-in 1～3 绑定 | `item` / `(value, key)` / `(value, key, index)` |
+| for-in 1～3 绑定 | `item` / `(value, key)` / `(value, key, index)` — 元组要加内层 `()` |
 | break / continue | 循环体内 |
-| 遍历数组、对象、字符串、range | 对象按 `BTreeMap` 键序 |
+| 遍历数组、对象、字符串、range | 对象按插入序 |
 | include 语句 | `{%include("card", { title })%}` |
 | include 捕获 | `{%html = include("card")%}` |
-| 动态 include 名 | `{%include(name)%}` |
+| 动态 include 名 | `{%include(name)%}`（需 `allow_dynamic_include`） |
+| include 路径沙箱 | 文件 include 不能逃出 `template_dir` |
 | 传 `$` 共享父数据 | `{%include("header", $)%}` |
 | 循环 include 报错 | 检测环 |
+| 人话错误信息 | `err.to_string()` 是一行（如 `the variable 'x' is undefined`）；`RofOptions.report_errors` 把 codespan 片段打到 stderr |
 
 ## 表达式（类 JS）
 
@@ -116,6 +118,6 @@
 ## 质量门槛
 
 - 行覆盖率 ≥ 90%：[覆盖率](coverage.md)、CI [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
-- 预编译渲染对比：[基准](benchmarks.md)、[`benches/compare.rs`](../../benches/compare.rs)
+- 预编译渲染对比：[基准](benchmarks.md)、[`benches/compare.rs`](../../benches/compare.rs)，整页场景在 [`benches/realistic.rs`](../../benches/realistic.rs)
 
 相关：[目标](goals.md) · [语法](syntax.md) · [用例](examples.md)

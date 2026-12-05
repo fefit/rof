@@ -27,12 +27,9 @@ The repo-root [README.md](../../README.md) is the public landing page (positioni
 Write templates in a JavaScript dialect; render them from Rust. Compile once, share the engine across threads, give each request its own data tree.
 
 ```rust
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+use rof::{rof_ctx, Rof};
 
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template("hello", "Hi {%$.name%}")?;
 let mut buf = Vec::new();
 rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;

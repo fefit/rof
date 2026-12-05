@@ -3,15 +3,12 @@
 //!
 //! [docs/en/integrations.md](../docs/en/integrations.md) · [docs/zh/integrations.md](../docs/zh/integrations.md).
 
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+use rof::{rof_ctx, Rof};
 use std::sync::Arc;
 use std::thread;
 
 fn main() {
-  let mut rof = Rof::new(RofOptions {
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
-  });
+  let mut rof = Rof::html();
   rof
     .add_template("hello", "hello {%$.name%}")
     .unwrap();

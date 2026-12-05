@@ -16,7 +16,7 @@
 | `custom.md` | Extension API |
 | `integrations.md` | Web / threads |
 | `coverage.md` | Line coverage, CI, `tests/` map |
-| `benchmarks.md` | Criterion groups and how to read them |
+| `benchmarks.md` | Criterion groups, how to read them, and the local comparison snapshot |
 | `contributing.md` | This page |
 
 Repo-root `README.md` / `README.zh-CN.md` are landing pages. Do not copy the full syntax tables back there.
@@ -43,7 +43,7 @@ Doctests compile (`//!` examples in `src/lib.rs`). Prefer a failing case in `tes
 
 ## Benchmarks
 
-Groups, timed regions, and why Askama is a different class: **[Benchmarks](benchmarks.md)**. Source: [`benches/compare.rs`](../../benches/compare.rs).
+Groups, timed regions, and why Askama is a different class: **[Benchmarks](benchmarks.md)**. Source: [`benches/compare.rs`](../../benches/compare.rs), realistic pages in [`benches/realistic.rs`](../../benches/realistic.rs). After a hot-path change, refresh the snapshot tables in that page (Criterion slope / `time:`).
 
 ```bash
 cargo bench --bench compare

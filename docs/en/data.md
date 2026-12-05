@@ -22,7 +22,7 @@ let ctx = rof_ctx!({ title: "ROF", n: 1 + 2, ok: true, items: ["a", "b"] });
 
 `rof_ctx!` accepts numbers, strings, booleans, `null`, arrays, objects, and identifiers that implement `Serialize`. Prefer the macro over hand-written `from_ser` in most code.
 
-`RofContext` is `Clone` (root `$` is a cheap `Rc` bump). To skip serde on later renders:
+`RofContext` / `RofValue` are `!Send` (per-request `Rc` tree). `RofContext` is `Clone` (root `$` is a cheap `Rc` bump). To skip serde on later renders:
 
 ```rust
 let ctx = rof_ctx!(page);
@@ -41,27 +41,24 @@ rof.render_value("page", data, &mut buf)?;
 | `number` | `i64` or `f64` (including `Infinity`) |
 | `string` | Unicode; `.length` = `.chars().count()` |
 | `array` | ordered list |
-| `object` | `BTreeMap` key order |
+| `object` | insertion order |
 | `date` | chrono datetime |
 | `regexp` | `re(...)` |
 | `range` | `range(...)` |
 | `function` | arrow or a bound method |
 
-Printing a value uses `Display`: arrays join with commas, objects print `[object Object]`, functions print `function(){ [native code] }`. For structured text use `json_stringify` (object keys whose value is `undefined` are dropped).
+Printing a value uses `Display`: arrays join with commas, objects print `[object Object]`, functions print `function(){ [native code] }`. For structured text use `json_stringify` (object keys whose value is `undefined` are dropped). Object `for-in` / `object_keys` follow insertion order: template literals and serde structs keep the order they were written; a `BTreeMap` converts in sorted-key order; a `HashMap` has no defined order. Integer-index keys are not pulled to the front the way ES2015 does.
 
 ## Auto-escape
 
 Static template text is never escaped. `{% expr %}` follows that template’s `AutoEscape`.
 
-Default is `AutoEscape::None`. Turn HTML escaping on for the engine or one template:
+Default is `AutoEscape::None`. HTML apps should call `Rof::html()` (or `RofOptions::html()`). You can still override a single template:
 
 ```rust
-use rof::{AutoEscape, Rof, RofOptions, TemplateOptions, rof_ctx};
+use rof::{AutoEscape, Rof, TemplateOptions, rof_ctx};
 
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template_with(
   "mail.txt",
   "Hello {%$.name%}",
@@ -70,7 +67,7 @@ rof.add_template_with(
 // in the template: {%safe($.html)%}
 ```
 
-`Html` escapes `& < > " '`. `set_template_options` can change a registered template later (cached files are dropped and recompiled on next use).
+`Html` escapes `& < > " '`. `safe(value)` / `RofValue::into_safe` is a trust boundary: only mark markup you generated or already sanitized. `set_template_options` can change a registered template later (cached files are dropped and recompiled on next use).
 
 ## Named vs file vs one-shot code
 
@@ -95,7 +92,7 @@ rof.render_code("Hi {%$.name%}", ctx, &mut buf)?;
 rof.render_code_with(code, ctx, &mut buf, TemplateOptions::new().auto_escape(AutoEscape::Html))?;
 ```
 
-`include` inside a file template resolves against **that file’s directory**. Named-template includes look up other named templates first, then a file path.
+`include` inside a file template resolves against **that file’s directory**. Named-template includes look up other named templates first, then a file path. Resolved file paths must stay under `template_dir`.
 
 ## watch (`dev` feature, on by default)
 
@@ -123,11 +120,15 @@ Exclude patterns are globs relative to `template_dir`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `template_dir` | process cwd | file-template root |
+| `template_dir` | process cwd | file-template root; `include` of files must stay under this directory |
 | `left_delimiter` | `"{%"` | left delimiter |
 | `right_delimiter` | `"%}"` | right delimiter |
-| `auto_escape` | `None` | output escape when not overridden |
+| `auto_escape` | `None` | output escape when not overridden; use `Rof::html()` for HTML |
 | `preload` | `false` | compile the directory at construction |
+| `allow_dynamic_include` | `false` | allow `{%include(expr)%}` when the name is not a string literal |
+| `report_errors` | `false` | print codespan diagnostics to stderr on compile/render failure |
+
+`TemplateError` / `RuntimeError` `Display` is a one-line sentence (`the variable 'x' is undefined`, `map() expects a function, got number`). Byte offsets stay on the error value. Leave `report_errors` off in servers so logs stay clean; turn it on locally to get a highlighted snippet (color when stderr is a TTY). Compile failures are labeled “compiling the template failed”; render failures “rendering the template failed”.
 
 ## Cargo features
 

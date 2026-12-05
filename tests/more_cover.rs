@@ -118,7 +118,12 @@ fn value_display_bytes_number_and_wrong_this() -> GenResult<()> {
   try_render(r#"{%[1,2] |> % %}"#);
 
   assert!(extract_this_string(&None).is_err());
-  assert!(extract_this_string(&Some(RofValue::from(1i64))).is_err());
+  let type_err = extract_this_string(&Some(RofValue::from(1i64))).unwrap_err();
+  assert!(
+    type_err.to_string().contains("expected string, got number"),
+    "{}",
+    type_err
+  );
   assert_eq!(
     extract_this_string(&Some(RofValue::from("ok")))
       .unwrap()

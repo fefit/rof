@@ -21,16 +21,23 @@ use rof::{
     impls::{Iterable, ToNumber},
     RofValue,
   },
-  Rof, RofOptions,
+  Rof,
 };
+#[cfg(feature = "dev")]
+use rof::RofOptions;
 use std::{
   borrow::Cow,
   convert::TryFrom,
+  path::Path,
+};
+#[cfg(feature = "dev")]
+use std::{
   fs,
-  path::{Path, PathBuf},
+  path::PathBuf,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "dev")]
 fn unique_dir() -> PathBuf {
   let nanos = SystemTime::now()
     .duration_since(UNIX_EPOCH)

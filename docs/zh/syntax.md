@@ -114,7 +114,9 @@ Hello {%$.name%}
 
 ## for-in
 
-一个、两个或三个绑定。对象按 `BTreeMap` 键序。字符串按字符迭代（第二个绑定是索引）。
+一个、两个或三个绑定。对象按插入序。字符串按字符迭代（第二个绑定是索引）。
+
+键/下标元组**必须加括号**：`{%for((v, k) in $)%}`，不是 `{%for(v, k in $)%}`。
 
 ```
 {%for(item in $.items)%}{%item%}{%/for%}
@@ -135,11 +137,10 @@ Hello {%$.name%}
 {%include("card", { title: $.name, n: 1 })%}
 {%include("layout", $)%}
 {%html = include("partial")%}
-{%include(name)%}
-{%include("static" + ".rof")%}
 ```
 
-- 名字先找命名模板，找不到再当相对 `template_dir`（或当前文件目录）的路径。
+- 名字先找命名模板，找不到再当相对 `template_dir`（或当前文件目录）的路径。文件 include 不能逃出 `template_dir`。
+- `{%include(expr)%}`（非字面量名字，包括 `"static" + ".rof"`）需要 `RofOptions.allow_dynamic_include = true`。
 - 赋值形式捕获输出为字符串；若子模板开了 HTML 转义，捕获结果标为 safe。
 - 循环 include 报错。
 

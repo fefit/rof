@@ -301,6 +301,7 @@ fn include_missing_and_dynamic_file() -> GenResult<()> {
   fs::write(dir.join("part.rof"), b"P-{%$.n%}")?;
   let rof = Rof::new(RofOptions {
     template_dir: dir.clone(),
+    allow_dynamic_include: true,
     ..Default::default()
   });
   let mut buf = vec![];

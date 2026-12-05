@@ -9,6 +9,9 @@
 //! nested fields, if/else, arithmetic, and method/filter calls:
 //!
 //! - `page` / `page_bind`: HTML layout + header/nav/footer includes + posts
+//! - `article` / `article_bind`: blog article (~16 paragraphs, 48 comments,
+//!   nested replies, related/sidebar/footer includes)
+//! - `listing` / `listing_bind`: category page (96 product-card includes)
 //! - `catalog`: listing with stock branches, tags, escaped descriptions
 //! - `deep`: `user.profile.address.*` chains (no 1–2 field specialize)
 //! - `expr`: `qty * price` and `qty > 1`
@@ -39,6 +42,8 @@ use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
 use serde::Serialize;
 use tera::{Context as TeraContext, Tera};
 use upon::Engine as UponEngine;
+
+mod realistic;
 
 const TEAM_COUNT: usize = 50;
 const TABLE_ROWS: usize = 50;
@@ -410,6 +415,15 @@ fn hbs_trim(
   let s = h.param(0).and_then(|p| p.value().as_str()).unwrap_or("");
   out.write(&html_escape(s.trim()))?;
   Ok(())
+}
+
+/// Askama 0.16 HTML escaper emits numeric entities (`&#60;`); ROF / Mini / Tera
+/// / Upon use named ones (`&lt;`). Same characters, different spelling.
+fn askama_html_named(s: &str) -> String {
+  s.replace("&#60;", "&lt;")
+    .replace("&#62;", "&gt;")
+    .replace("&#38;", "&amp;")
+    .replace("&#34;", "&quot;")
 }
 
 fn assert_same(engine: &str, got: &str, expected: &str) {
@@ -1164,13 +1178,15 @@ fn bench_catalog(c: &mut Criterion) {
   );
   assert_same(
     "askama",
-    &AskamaCatalog {
-      title: data.title.as_str(),
-      query: data.query.as_str(),
-      products: data.products.as_slice(),
-    }
-    .render()
-    .unwrap(),
+    &askama_html_named(
+      &AskamaCatalog {
+        title: data.title.as_str(),
+        query: data.query.as_str(),
+        products: data.products.as_slice(),
+      }
+      .render()
+      .unwrap(),
+    ),
     &expected,
   );
 
@@ -1264,7 +1280,7 @@ fn bench_deep(c: &mut Criterion) {
   );
   assert_same(
     "askama",
-    &AskamaDeep { user: &data.user }.render().unwrap(),
+    &askama_html_named(&AskamaDeep { user: &data.user }.render().unwrap()),
     &expected,
   );
 
@@ -1441,11 +1457,13 @@ fn bench_filters(c: &mut Criterion) {
   );
   assert_same(
     "askama",
-    &AskamaFilters {
-      items: data.items.as_slice(),
-    }
-    .render()
-    .unwrap(),
+    &askama_html_named(
+      &AskamaFilters {
+        items: data.items.as_slice(),
+      }
+      .render()
+      .unwrap(),
+    ),
     &expected,
   );
 
@@ -1508,6 +1526,9 @@ fn bench_compile_page(c: &mut Criterion) {
   });
   group.bench_function("tera", |b| {
     let mut tera = Tera::default();
+    tera.add_raw_template("header.html", PAGE_HEADER_TERA).unwrap();
+    tera.add_raw_template("nav.html", PAGE_NAV_TERA).unwrap();
+    tera.add_raw_template("footer.html", PAGE_FOOTER_TERA).unwrap();
     b.iter(|| {
       tera
         .add_raw_template("t.html", black_box(PAGE_TERA))
@@ -1580,6 +1601,10 @@ criterion_group!(
   bench_expr,
   bench_filters,
   bench_compile_page,
-  bench_compile_expr
+  bench_compile_expr,
+  realistic::bench_article,
+  realistic::bench_article_bind,
+  realistic::bench_listing,
+  realistic::bench_listing_bind
 );
 criterion_main!(benches);

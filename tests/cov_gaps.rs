@@ -21,7 +21,7 @@ use rof::{
 use std::{
   collections::HashSet,
   convert::TryFrom,
-  hash::{Hash, Hasher},
+  hash::Hash,
   ops::Deref,
   rc::Rc,
   sync::Arc,
@@ -101,7 +101,7 @@ fn extend_wrong_this_and_safe_output() -> GenResult<()> {
   let test_val = re_val.get(&RofValue::from("test"), &mut ctx).unwrap();
   let handle = match test_val.borrow().deref() {
     Value::Function(func) => func.handle.clone(),
-    other => panic!("expected function, got {other:?}"),
+    other => panic!("expected function, got {:?}", other),
   };
   let wrong_re = Function {
     this: Some(RofValue::from(ForRange::new((0.0, 2.0, 1.0)))),
@@ -115,7 +115,7 @@ fn extend_wrong_this_and_safe_output() -> GenResult<()> {
   let to_array = range_val.get(&RofValue::from("toArray"), &mut ctx).unwrap();
   let range_handle = match to_array.borrow().deref() {
     Value::Function(func) => func.handle.clone(),
-    other => panic!("expected function, got {other:?}"),
+    other => panic!("expected function, got {:?}", other),
   };
   let wrong_range = Function {
     this: Some(RofValue::from(RegExp::try_from("z")?)),
@@ -180,7 +180,7 @@ fn rof_str_intern_and_converts() {
   assert_eq!(RofStr::empty().concat("z").as_str(), "z");
   assert_eq!(s, "abc");
   assert_eq!(s, *"abc");
-  assert!(s < RofStr::from("abd"));
+  assert!(s.as_str() < "abd");
   let mut set = HashSet::new();
   set.insert(s.clone());
   assert!(set.contains(&s));

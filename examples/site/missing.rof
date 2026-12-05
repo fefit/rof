@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head>{%include("head", $)%}</head>
+<body>
+{%include("header", $)%}
+{%include("nav", $)%}
+<main class="hero">
+  <h1>Not found</h1>
+  <p>No product matches that SKU.</p>
+  <p><a href="/shop">Back to the catalog</a></p>
+</main>
+{%include("footer", $)%}
+</body>
+</html>

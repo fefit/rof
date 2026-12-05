@@ -20,7 +20,7 @@
 
 ### 2. 够用：类型和方法覆盖常见模板
 
-内置 `undefined` / `null` / bool / int / float / string / array / object / date / regexp / range / function。字符串按 Unicode 标量计长（`.chars().count()`），和 JS 的 UTF-16 不同。对象 `for-in` 按 `BTreeMap` 键序，输出稳定。
+内置 `undefined` / `null` / bool / int / float / string / array / object / date / regexp / range / function。字符串按 Unicode 标量计长（`.chars().count()`），和 JS 的 UTF-16 不同。对象 `for-in` 按插入序（与 JS 字符串键一致）。不会像 ES2015 那样把数组下标键提前按数值排序。
 
 ### 3. 能并发：冻结 IR + 请求级数据
 
@@ -60,7 +60,7 @@
 
 ## 设计约束（实现时也不破）
 
-- 对象迭代用 `BTreeMap`（稳定键序），不为速度换成 `HashMap`。
+- 对象迭代按插入序（稳定、接近 JS 字符串键），不为速度换成无序的 `HashMap`。
 - 默认 `auto_escape = Off`，默认 `preload = false`。
 - 配置 API 是 `&mut self`，配完再共享。
 - 额外依赖克制：运行时核心以外，文件监听走可选 `dev` 特性（`notify` + `glob`）。

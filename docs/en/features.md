@@ -40,14 +40,16 @@ What the crate **already supports**. Language details → [Syntax](syntax.md). E
 | Assignment / property write | `{%n = 1%}` `{%obj.x = 2%}` `{%arr[0] = 3%}` |
 | Increment / decrement | `{%n++%}` `{%++n%}` `{%n--%}` `{%--n%}` |
 | if / elseif / else | `{%if(a)%}…{%elseif(b)%}…{%else%}…{%/if%}` |
-| for-in, 1–3 bindings | `item` / `(value, key)` / `(value, key, index)` |
+| for-in, 1–3 bindings | `item` / `(value, key)` / `(value, key, index)` — tuples need inner `()` |
 | break / continue | inside the loop |
-| Iterate arrays, objects, strings, ranges | objects follow `BTreeMap` key order |
+| Iterate arrays, objects, strings, ranges | objects follow insertion order |
 | include statement | `{%include("card", { title })%}` |
 | Captured include | `{%html = include("card")%}` |
-| Dynamic include name | `{%include(name)%}` |
+| Dynamic include name | `{%include(name)%}` (off unless `allow_dynamic_include`) |
+| Include path sandbox | file includes stay under `template_dir` |
 | Pass `$` to share parent data | `{%include("header", $)%}` |
 | Circular include errors | cycle detection |
+| Human error messages | `err.to_string()` is one line (`the variable 'x' is undefined`); `RofOptions.report_errors` prints a codespan snippet to stderr |
 
 ## Expressions (JS-like)
 
@@ -116,6 +118,6 @@ Callbacks receive `(item, index, array)`. `find` returns `undefined` when missin
 ## Quality gates
 
 - Line coverage ≥ 90%: [Coverage](coverage.md), CI [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
-- Precompiled render comparison: [Benchmarks](benchmarks.md), [`benches/compare.rs`](../../benches/compare.rs)
+- Precompiled render comparison: [Benchmarks](benchmarks.md), [`benches/compare.rs`](../../benches/compare.rs), realistic pages in [`benches/realistic.rs`](../../benches/realistic.rs)
 
 See also: [Goals](goals.md) · [Syntax](syntax.md) · [Examples](examples.md)

@@ -1,0 +1,11 @@
+<article class="card{%if($.featured)%} feat{%/if%}">
+  <h2><a href="/shop/{%$.sku%}">{%$.name%}</a></h2>
+  <p>{%$.desc%}</p>
+  <span>{%$.sku%} · {%$.price%}</span>
+  <p>
+    {%if($.plenty)%}<span class="stock-ok">in stock</span>
+    {%elseif($.in_stock)%}<span class="stock-low">low stock</span>
+    {%else%}<span class="stock-out">sold out</span>{%/if%}
+  </p>
+  {%for(t in $.tags)%}<i>{%t%}</i>{%/for%}
+</article>

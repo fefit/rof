@@ -327,7 +327,7 @@ impl<'s> Expr<'s> {
   fn add_op_left_round_bracket(&mut self, code: &'s [Byte]) -> GenResult<()> {
     let mut is_optional = false;
     let mut is_fn = true;
-    let op: &Operator = if self.after_operand || self.is_fixed_optional_op() {
+    let op: &Operator = if self.after_operand {
       &OP_PAREN_FNCALL
     } else if self.is_fixed_optional_op() {
       is_optional = true;
@@ -340,13 +340,7 @@ impl<'s> Expr<'s> {
     };
     // when is function, should pop operator stack
     if is_fn {
-      // must find an operator stop the pop
-      // or the operator stack is empty
-      if !self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false, code)?
-        && !self.op_token_stack.is_empty()
-      {
-        return Err(SyntaxError::UnexpectedToken(self.cur_idx, vec![b'(']).into());
-      }
+      let _ = self.pop_op_stack_eles(&OP_FUNCTION_CALL_POP_HANDLE, false, code)?;
     }
     self
       .op_token_stack
@@ -398,9 +392,7 @@ impl<'s> Expr<'s> {
 
   #[inline]
   fn add_op_in(&mut self, op_token: OperatorToken, code: &'s [Byte]) -> GenResult<()> {
-    if !self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false, code)? && !self.op_token_stack.is_empty() {
-      return Err(SyntaxError::UnexpectedToken(op_token.start_idx, b"in".to_vec()).into());
-    }
+    let _ = self.pop_op_stack_eles(&OP_IN_POP_HANDLE, false, code)?;
     self.op_token_stack.push(op_token);
     self.after_operand = false;
     self.jump_initial_match();
@@ -893,6 +885,20 @@ impl<'s> Expr<'s> {
     self.end(ref_code, &mut token)
   }
 
+  #[cfg(test)]
+  pub(crate) fn with_expr_options<R>(opts: ExprOptions, f: impl FnOnce() -> R) -> R {
+    let prev = {
+      let mut g = GLOBAL_EXPR_OPTIONS.lock().unwrap();
+      std::mem::replace(&mut *g, opts)
+    };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    *GLOBAL_EXPR_OPTIONS.lock().unwrap() = prev;
+    match result {
+      Ok(r) => r,
+      Err(p) => std::panic::resume_unwind(p),
+    }
+  }
+
   pub(crate) fn end(&mut self, code: &'s [Byte], token: &mut Token<'s>) -> GenResult<()> {
     // if last token has an end symbol(string/template string)
     // but it's not end, the token is unclosed
@@ -909,14 +915,6 @@ impl<'s> Expr<'s> {
     // pop all operators
     while let Some(op_token) = self.op_token_stack.pop() {
       self.add_op_to_output(op_token, code)?;
-    }
-    // validate expression
-    if !self.op_token_stack.is_empty() {
-      let last_op_token = self.op_token_stack.pop().unwrap();
-      return Err(
-        SyntaxError::UnexpectedToken(last_op_token.start_idx, last_op_token.op.symbols.to_vec())
-          .into(),
-      );
     }
     // check if has empty group
     if self.must_arrow_fn {
@@ -971,6 +969,7 @@ impl<'s> Expr<'s> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::expr::op::{OperatorType, OPERATORS};
 
   fn parse_ok(code: &str) -> bool {
     let mut expr = Expr::new();
@@ -1021,10 +1020,112 @@ mod tests {
       "a.1",
       "else x",
       "a?.b = 1",
+      "a[1+2]",
+      "(1:2)",
+      "1+2 in xs",
+      "a?.()",
+      "true\"x\"",
+      "1\"x\"",
+      "obj.%",
+      "xs |> %.x",
+      "1!",
+      "a[b+c*d]",
+      "foo(1+2)",
+      "(1,2,3)",
+      "1 ? 2 : 3 ? 4 : 5",
+      "[1,2,3]",
+      "{[k]:1, a: 2}",
+      "{[k] : 1}",
+      "{a:1,}",
+      "{a:1;}",
+      "[1;]",
+      "{[1] 2}",
+      "1,2,3",
     ] {
       let _ = parse_ok(code);
       let _ = parse_err(code);
     }
+    Expr::with_expr_options(ExprOptions { no_assign: true, ..Default::default() }, || {
+      assert!(parse_err("a=1"));
+    });
+    Expr::with_expr_options(
+      ExprOptions {
+        strict_equal: true,
+        ..Default::default()
+      },
+      || {
+        assert!(parse_err("a==1"));
+        assert!(parse_err("a!=1"));
+      },
+    );
+    Expr::with_expr_options(
+      ExprOptions {
+        no_conditional: true,
+        ..Default::default()
+      },
+      || {
+        assert!(parse_err("a?b:c"));
+      },
+    );
+    let mut two = Expr::new();
+    two.queue.push(TypedExpr::Bool(crate::expr::typed::BooleanLiteral {
+      value: true,
+      start_idx: 0,
+      end_idx: 1,
+    }));
+    two.queue.push(TypedExpr::Bool(crate::expr::typed::BooleanLiteral {
+      value: false,
+      start_idx: 2,
+      end_idx: 3,
+    }));
+    let _ = two.end(b"ab", &mut Token::default());
+    let mut expr = Expr::new();
+    expr.op_token_stack.push(crate::expr::token::OperatorToken::new(
+      &crate::expr::op::OP_PAREN_FNCALL,
+      0,
+      false,
+    ));
+    let _ = expr.add_op_to_output(
+      crate::expr::token::OperatorToken::new(&crate::expr::op::OP_PAREN_FNCALL, 0, false),
+      b"()",
+    );
+    let mut expr = Expr::new();
+    expr.after_operand = false;
+    expr.op_token_stack.push(crate::expr::token::OperatorToken::new(
+      &crate::expr::op::OP_PAREN_GROUP,
+      0,
+      false,
+    ));
+    expr.validate_pair_operator(1, b")").unwrap();
+    let mut expr = Expr::new();
+    expr.add_to_queue(Token::default(), b" ").unwrap();
+    let mut token = Token::String(crate::expr::token::StringToken {
+      start_idx: 0,
+      end_idx: 0,
+      quote: b'"',
+      segments: vec![],
+    });
+    expr.add_content_to_token(b"ab", &mut token, 0, 2, None).unwrap();
+    let mut expr = Expr::new();
+    expr.after_operand = false;
+    expr.cache_idx = crate::expr::op::find_operator_index(b'[');
+    // optional chaining then computed member
+    let opt_idx = OPERATORS.iter().position(|op| matches!(op.otype, OperatorType::OptionalChaining));
+    if let Some(i) = opt_idx {
+      let mut expr = Expr::new();
+      expr.after_operand = false;
+      expr.op_token_stack.push(crate::expr::token::OperatorToken::new(&OPERATORS[i], 0, false));
+      expr.cache_idx = crate::expr::op::find_operator_index(b'[');
+      let _ = expr.push_operator(&OPERATORS[expr.cache_idx.unwrap()], 1, b"a?.[0]");
+    }
+    let _ = parse_err("()+1");
+    let _ = parse_ok("xs |> %.x");
     let _ = Expr::default();
+  }
+
+  #[test]
+  #[should_panic(expected = "boom")]
+  fn with_expr_options_propagates_panic() {
+    Expr::with_expr_options(ExprOptions::default(), || panic!("boom"));
   }
 }

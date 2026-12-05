@@ -22,7 +22,7 @@ let ctx = rof_ctx!({ title: "ROF", n: 1 + 2, ok: true, items: ["a", "b"] });
 
 `rof_ctx!` 接受数字、字符串、布尔、`null`、数组、对象，以及实现了 `Serialize` 的标识符。多数情况用宏即可，不必手写 `from_ser`。
 
-`RofContext` 可 `Clone`（根 `$` 只加 `Rc` 计数）。后续渲染若要跳过 serde：
+`RofContext` / `RofValue` 是 `!Send`（每请求一棵 `Rc` 树）。`RofContext` 可 `Clone`（根 `$` 只加 `Rc` 计数）。后续渲染若要跳过 serde：
 
 ```rust
 let ctx = rof_ctx!(page);
@@ -41,27 +41,24 @@ rof.render_value("page", data, &mut buf)?;
 | `number` | `i64` 或 `f64`（含 `Infinity`） |
 | `string` | Unicode 字符串；`.length` = `.chars().count()` |
 | `array` | 有序列表 |
-| `object` | `BTreeMap` 键序 |
+| `object` | 插入序 |
 | `date` | chrono 日期时间 |
 | `regexp` | `re(...)` |
 | `range` | `range(...)` |
 | `function` | 箭头函数或绑定后的方法 |
 
-输出一个值时走 `Display`：数组用逗号连接，对象是 `[object Object]`，函数是 `function(){ [native code] }`。需要结构文本时用 `json_stringify`（对象里的 `undefined` 字段会被丢掉）。
+输出一个值时走 `Display`：数组用逗号连接，对象是 `[object Object]`，函数是 `function(){ [native code] }`。需要结构文本时用 `json_stringify`（对象里的 `undefined` 字段会被丢掉）。对象 `for-in` / `object_keys` 按插入序：模板字面量和 serde 结构体保持书写顺序；从 `BTreeMap` 转换时用其排序作为插入序；`HashMap` 没有确定顺序。不会像 ES2015 那样把数组下标键提前。
 
 ## 自动转义
 
 静态模板文本永不转义。`{% expr %}` 跟随该模板的 `AutoEscape`。
 
-默认 `AutoEscape::None`。HTML 页面在引擎或单模板上打开：
+默认 `AutoEscape::None`。HTML 应用请用 `Rof::html()`（或 `RofOptions::html()`）。仍可覆盖单个模板：
 
 ```rust
-use rof::{AutoEscape, Rof, RofOptions, TemplateOptions, rof_ctx};
+use rof::{AutoEscape, Rof, TemplateOptions, rof_ctx};
 
-let mut rof = Rof::new(RofOptions {
-  auto_escape: AutoEscape::Html,
-  ..Default::default()
-});
+let mut rof = Rof::html();
 rof.add_template_with(
   "mail.txt",
   "Hello {%$.name%}",
@@ -70,7 +67,7 @@ rof.add_template_with(
 // 模板里：{%safe($.html)%}
 ```
 
-`Html` 转义 `& < > " '`。之后可用 `set_template_options` 改已登记模板（文件模板会从缓存剔除，下次重编译）。
+`Html` 转义 `& < > " '`。`safe(value)` / `RofValue::into_safe` 是信任边界：只给自己生成或已消毒的标记用。之后可用 `set_template_options` 改已登记模板（文件模板会从缓存剔除，下次重编译）。
 
 ## 命名模板 vs 文件模板 vs 临时代码
 
@@ -95,7 +92,7 @@ rof.render_code("Hi {%$.name%}", ctx, &mut buf)?;
 rof.render_code_with(code, ctx, &mut buf, TemplateOptions::new().auto_escape(AutoEscape::Html))?;
 ```
 
-文件模板里的 `include` 相对**当前文件所在目录**。命名模板的 `include` 先找其它命名模板，再当文件路径。
+文件模板里的 `include` 相对**当前文件所在目录**。命名模板的 `include` 先找其它命名模板，再当文件路径。解析后的文件路径必须仍在 `template_dir` 下。
 
 ## watch（`dev` 特性，默认开启）
 
@@ -123,11 +120,15 @@ rof.watch(&WatchOptions::builder().add_exclude("*.tmp").add_exclude("*.swp").bui
 
 | 字段 | 默认 | 含义 |
 |---|---|---|
-| `template_dir` | 进程 cwd | 文件模板根 |
+| `template_dir` | 进程 cwd | 文件模板根；文件 `include` 不能逃出该目录 |
 | `left_delimiter` | `"{%"` | 左定界符 |
 | `right_delimiter` | `"%}"` | 右定界符 |
-| `auto_escape` | `None` | 未覆盖时的输出转义 |
+| `auto_escape` | `None` | 未覆盖时的输出转义；HTML 用 `Rof::html()` |
 | `preload` | `false` | 构造时扫描并编译目录 |
+| `allow_dynamic_include` | `false` | 允许名字不是字符串字面量的 `{%include(expr)%}` |
+| `report_errors` | `false` | 编译/渲染失败时把 codespan 诊断打到 stderr |
+
+`TemplateError` / `RuntimeError` 的 `Display` 是一行人话（`the variable 'x' is undefined`、`map() expects a function, got number`）。字节偏移在错误值上。服务端日志请保持 `report_errors` 关闭；本地调试再打开，stderr 会打出高亮片段（TTY 才上色）。编译失败标题是 “compiling the template failed”，渲染失败是 “rendering the template failed”。
 
 ## Cargo 特性
 

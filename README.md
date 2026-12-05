@@ -37,13 +37,10 @@ cargo add rof
 ```
 
 ```rust
-use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+use rof::{rof_ctx, Rof};
 
 fn main() -> anyhow::Result<()> {
-  let mut rof = Rof::new(RofOptions {
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
-  });
+  let mut rof = Rof::html();
   rof.add_template("hello", "Hello {%$.name%}")?;
   let mut buf = Vec::new();
   rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
@@ -77,7 +74,7 @@ The root README is the landing page only. Details live under `docs/en`:
 
 ```bash
 cargo run --example basic        # named templates, escape, include, custom fn
-cargo run --example axum         # http://127.0.0.1:3000
+cargo run --example axum         # http://127.0.0.1:3000  (/, /shop, /article)
 cargo run --example actix
 cargo run --example concurrent   # share Arc<Rof> across threads
 ```

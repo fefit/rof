@@ -4,7 +4,7 @@
 
 use chrono::{FixedOffset, TimeZone};
 use rof::{
-  error::RuntimeError, rof_ctx, types::GenResult, value::RofValue, AutoEscape, Rof, RofOptions,
+  error::RuntimeError, rof_ctx, types::GenResult, value::RofValue, Rof, RofOptions,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -169,8 +169,8 @@ fn main() -> GenResult<()> {
 
   let html_rof = Rof::new(RofOptions {
     template_dir: PathBuf::from("./examples/template"),
-    auto_escape: AutoEscape::Html,
-    ..Default::default()
+    allow_dynamic_include: true,
+    ..RofOptions::html()
   });
   buf.clear();
   html_rof.render("escape.rof", showcase.clone(), &mut buf)?;

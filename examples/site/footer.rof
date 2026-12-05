@@ -1,0 +1,9 @@
+<footer>
+  <p>(c) {%$.site%}</p>
+  {%for(col in $.columns)%}
+  <section>
+    <h4>{%col.heading%}</h4>
+    {%for(l in col.links)%}<a href="{%l.href%}">{%l.label%}</a>{%/for%}
+  </section>
+  {%/for%}
+</footer>

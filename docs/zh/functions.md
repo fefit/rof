@@ -50,7 +50,7 @@
 |---|---|
 | `hasOwnProperty(key)` | 自有键（字符串 / 数字 / 布尔会先转成字符串） |
 
-遍历对象请用 `for-in` 或 `object_keys` / `object_values`（键序 = `BTreeMap`）。
+遍历对象请用 `for-in` 或 `object_keys` / `object_values`（键序 = 插入序）。
 
 ## date
 
@@ -83,13 +83,13 @@
 | `date(ms, "local")` | 与单参相同 |
 | `date(rfc2822\|rfc3339)` | 解析字符串 |
 | `date(str, chronoFmt)` | 按格式解析 |
-| `object_parse(str[, fallback])` | 解析类 JS 字面量；失败则 fallback 或报错 |
+| `object_parse(str[, fallback])` | 解析 **ROF 数据字面量**（对象 / 数组 / 原始值），不是 `JSON.parse`，也不会求值表达式；失败则 fallback 或报错 |
 | `json_stringify(value)` | JSON 文本；对象 `undefined` 键丢弃，数组槽位变 `null` |
 | `object_keys(obj)` / `object_values(obj)` | 数组 |
 | `range(start, end[, step])` | 可迭代 |
 | `default(a, b, …)` | 第一个非 `null`/`undefined` 的参数 |
-| `safe(value)` | 输出时跳过 HTML 转义 |
-| `include(name[, data])` | 语句或表达式；赋值即捕获 |
+| `safe(value)` | 输出时跳过 HTML 转义（信任边界） |
+| `include(name[, data])` | 语句或表达式；赋值即捕获；动态名需要 `allow_dynamic_include` |
 
 ## 控制结构（也是内置名）
 

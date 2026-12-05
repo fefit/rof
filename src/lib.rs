@@ -12,12 +12,9 @@
 //! · [中文](https://github.com/fefit/rof/blob/main/docs/zh/README.md)
 //!
 //! ```no_run
-//! use rof::{rof_ctx, AutoEscape, Rof, RofOptions};
+//! use rof::{rof_ctx, Rof};
 //!
-//! let mut rof = Rof::new(RofOptions {
-//!   auto_escape: AutoEscape::Html,
-//!   ..Default::default()
-//! });
+//! let mut rof = Rof::html();
 //! rof.add_template("hello", "Hi {%$.name%}")?;
 //! let mut buf = Vec::new();
 //! rof.render("hello", rof_ctx!({ name: "Ada" }), &mut buf)?;
@@ -30,7 +27,7 @@ use std::{
   fs::{self, File},
   io::{Read, Write},
   path::{Path, PathBuf},
-  sync::Arc,
+  sync::{Arc, OnceLock},
 };
 
 use error::{RuntimeError, TemplateError};
@@ -163,6 +160,46 @@ impl WatchOptionsBuilder {
   }
 }
 
+#[cfg(feature = "dev")]
+fn watch_path_is_excluded(path: &Path, base: &Path, excludes: &[Pattern]) -> bool {
+  let cur_file = match path.strip_prefix(base) {
+    Ok(path) => path,
+    Err(_) => return false,
+  };
+  excludes
+    .iter()
+    .any(|pat| pat.matches(&cur_file.display().to_string()))
+}
+
+#[cfg(feature = "dev")]
+fn watch_kind_invalidates(kind: EventKind) -> bool {
+  matches!(
+    kind,
+    EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Create(_)
+  )
+}
+
+#[cfg(feature = "dev")]
+fn apply_watch_event(
+  store: &TemplateStore,
+  res: Result<notify::Event, notify::Error>,
+  is_exclude_path: &(dyn Fn(&Path) -> bool + Send + Sync),
+) {
+  if let Ok(event) = res {
+    if !watch_kind_invalidates(event.kind) {
+      return;
+    }
+    let kind_is_dir = matches!(event.kind, EventKind::Remove(RemoveKind::Folder));
+    for path in event.paths {
+      if is_exclude_path(path.as_path()) {
+        continue;
+      }
+      let is_dir = kind_is_dir || path.is_dir();
+      store.invalidate_path(path, is_dir);
+    }
+  }
+}
+
 #[derive(Clone)]
 pub struct Rof {
   pub options: Arc<RofOptions>,
@@ -195,10 +232,20 @@ pub struct RofOptions {
   pub right_delimiter: String,
   /// Default output escaping for templates that do not set their own mode.
   /// Off by default so non-HTML templates stay unchanged.
+  /// HTML apps should use [`Rof::html`] or [`RofOptions::html`].
   pub auto_escape: AutoEscape,
   /// Compile every file under `template_dir` at engine construction.
   /// Off by default because the default directory is the process working dir.
   pub preload: bool,
+  /// Allow `{%include(expr)%}` where the name is not a string literal.
+  ///
+  /// Off by default. Literal `{%include("card")%}` and captured
+  /// `{%html = include("card")%}` always work. File includes are still
+  /// confined to [`RofOptions::template_dir`].
+  pub allow_dynamic_include: bool,
+  /// Print codespan diagnostics to stderr on compile/render failure.
+  /// Off by default so web servers do not get ANSI dumps in their logs.
+  pub report_errors: bool,
 }
 
 impl Default for RofOptions {
@@ -209,6 +256,18 @@ impl Default for RofOptions {
       right_delimiter: String::from("%}"),
       auto_escape: AutoEscape::None,
       preload: false,
+      allow_dynamic_include: false,
+      report_errors: false,
+    }
+  }
+}
+
+impl RofOptions {
+  /// Defaults with [`AutoEscape::Html`]. Other fields match [`Default`].
+  pub fn html() -> Self {
+    Self {
+      auto_escape: AutoEscape::Html,
+      ..Default::default()
     }
   }
 }
@@ -220,6 +279,9 @@ impl Rof {
       options.template_dir = get_absolute_path(options.template_dir, &get_work_dir());
     }
     let mut rof = Self::empty();
+    rof.templates = Arc::new(HashMap::new());
+    rof.template_opts = Arc::new(HashMap::new());
+    rof.store = Arc::new(TemplateStore::default());
     rof.delim_ld = RofStr::from(options.left_delimiter.as_str());
     rof.delim_rd = RofStr::from(options.right_delimiter.as_str());
     rof.funcs = FuncRegistry::with_inventory();
@@ -230,18 +292,35 @@ impl Rof {
     }
     rof
   }
+  /// HTML-oriented engine: [`AutoEscape::Html`] with otherwise default options.
+  ///
+  /// [`Rof::new`] still defaults to [`AutoEscape::None`].
+  pub fn html() -> Self {
+    Self::new(RofOptions::html())
+  }
   pub(crate) fn empty() -> Self {
-    Rof {
-      options: Arc::new(RofOptions::default()),
-      templates: Arc::new(HashMap::new()),
-      template_opts: Arc::new(HashMap::new()),
-      store: Arc::new(TemplateStore::default()),
-      funcs: FuncRegistry::default(),
-      delim_ld: RofStr::from("{%"),
-      delim_rd: RofStr::from("%}"),
-      #[cfg(feature = "dev")]
-      watch: None,
-    }
+    static ENGINE: OnceLock<Rof> = OnceLock::new();
+    ENGINE
+      .get_or_init(|| Rof {
+        options: Arc::new(RofOptions {
+          template_dir: PathBuf::new(),
+          left_delimiter: String::from("{%"),
+          right_delimiter: String::from("%}"),
+          auto_escape: AutoEscape::None,
+          preload: false,
+          allow_dynamic_include: false,
+          report_errors: false,
+        }),
+        templates: Arc::new(HashMap::new()),
+        template_opts: Arc::new(HashMap::new()),
+        store: Arc::new(TemplateStore::default()),
+        funcs: FuncRegistry::default(),
+        delim_ld: RofStr::from("{%"),
+        delim_rd: RofStr::from("%}"),
+        #[cfg(feature = "dev")]
+        watch: None,
+      })
+      .clone()
   }
   /// Collect functions registered by `#[rof::function]` / `#[rof::method]`.
   pub fn discover(&mut self) -> &mut Self {
@@ -488,13 +567,7 @@ impl Rof {
         excludes.push(pat);
       }
       Box::new(move |cur_path: &Path| -> bool {
-        let cur_file = match cur_path.strip_prefix(&base_dir) {
-          Ok(path) => path,
-          Err(_) => return false,
-        };
-        excludes
-          .iter()
-          .any(|pat| pat.matches(&cur_file.display().to_string()))
+        watch_path_is_excluded(cur_path, &base_dir, &excludes)
       })
     };
     let (tx, rx) = mpsc::channel();
@@ -504,26 +577,7 @@ impl Rof {
     thread::spawn(move || {
       let _keep_watcher = watcher;
       for res in rx {
-        match res {
-          Ok(event) => {
-            let should_invalidate = matches!(
-              event.kind,
-              EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Create(_)
-            );
-            if !should_invalidate {
-              continue;
-            }
-            let kind_is_dir = matches!(event.kind, EventKind::Remove(RemoveKind::Folder));
-            for path in event.paths {
-              if is_exclude_path(path.as_path()) {
-                continue;
-              }
-              let is_dir = kind_is_dir || path.is_dir();
-              store.invalidate_path(path, is_dir);
-            }
-          }
-          Err(_) => {}
-        }
+        apply_watch_event(&store, res, is_exclude_path.as_ref());
       }
     });
     self.watch = Some(Arc::new(WatchRuntime));
@@ -609,8 +663,10 @@ impl Rof {
       Some(&self.templates),
     )
     .inspect_err(|e| {
-      if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
-        cur_e.report(&source, opt_file_path);
+      if self.options.report_errors {
+        if let Some(cur_e) = e.downcast_ref::<TemplateError>() {
+          cur_e.report(&source, opt_file_path);
+        }
       }
     })
   }
@@ -658,6 +714,25 @@ mod tests {
   use crate::value::RofStr;
 
   #[test]
+  fn empty_engine_is_a_shared_placeholder() {
+    let a = Rof::empty();
+    let b = Rof::empty();
+    assert!(std::sync::Arc::ptr_eq(&a.store, &b.store));
+    assert!(std::sync::Arc::ptr_eq(&a.options, &b.options));
+    let live = Rof::new(RofOptions::default());
+    assert!(!std::sync::Arc::ptr_eq(&live.store, &a.store));
+  }
+
+  #[test]
+  fn html_constructor_and_dynamic_include_default() {
+    assert_eq!(Rof::html().options.auto_escape, AutoEscape::Html);
+    assert_eq!(RofOptions::html().auto_escape, AutoEscape::Html);
+    assert_eq!(RofOptions::default().auto_escape, AutoEscape::None);
+    assert!(!RofOptions::default().allow_dynamic_include);
+    assert!(!RofOptions::default().report_errors);
+  }
+
+  #[test]
   fn compile_ident_and_relative_dir() {
     let rof = Rof::empty();
     let err = rof
@@ -682,5 +757,72 @@ mod tests {
     }
     let abs = missing.normalize_key(TmplKey::from(PathBuf::from("/tmp/a.rof")));
     let _ = format!("{abs}");
+    let dir = std::env::temp_dir().join(format!("rof-dir-tmpl-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let as_dir = dir.join("not-a-file.rof");
+    let _ = fs::create_dir_all(&as_dir);
+    let err = rof
+      .compile_template(&TmplKey::from(as_dir.clone()))
+      .unwrap_err();
+    let _ = format!("{err}");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[cfg(feature = "dev")]
+  #[test]
+  fn watch_helpers_cover_exclude_and_events() {
+    use notify::event::{CreateKind, Event, EventKind as EK, ModifyKind, RemoveKind};
+    let store = crate::tmpl::store::TemplateStore::default();
+    let base = PathBuf::from("/tmpl");
+    let excludes = [Pattern::new("*.tmp").unwrap()];
+    assert!(!watch_path_is_excluded(
+      Path::new("/other/x.rof"),
+      &base,
+      &excludes
+    ));
+    assert!(watch_path_is_excluded(
+      Path::new("/tmpl/a.tmp"),
+      &base,
+      &excludes
+    ));
+    assert!(!watch_path_is_excluded(
+      Path::new("/tmpl/a.rof"),
+      &base,
+      &excludes
+    ));
+    assert!(watch_kind_invalidates(EK::Modify(ModifyKind::Any)));
+    assert!(watch_kind_invalidates(EK::Create(CreateKind::File)));
+    assert!(watch_kind_invalidates(EK::Remove(RemoveKind::File)));
+    assert!(!watch_kind_invalidates(EK::Access(notify::event::AccessKind::Any)));
+    apply_watch_event(&store, Err(notify::Error::generic("watch")), &|_| false);
+    apply_watch_event(
+      &store,
+      Ok(Event::new(EK::Access(notify::event::AccessKind::Any))),
+      &|_| false,
+    );
+    apply_watch_event(
+      &store,
+      Ok(Event {
+        paths: vec![PathBuf::from("/tmpl/skip.rof")],
+        ..Event::new(EK::Create(CreateKind::File))
+      }),
+      &|_| true,
+    );
+    apply_watch_event(
+      &store,
+      Ok(Event {
+        paths: vec![PathBuf::from("/tmpl/ok.rof")],
+        ..Event::new(EK::Modify(ModifyKind::Any))
+      }),
+      &|_| false,
+    );
+    apply_watch_event(
+      &store,
+      Ok(Event {
+        paths: vec![PathBuf::from("/tmpl/dir")],
+        ..Event::new(EK::Remove(RemoveKind::Folder))
+      }),
+      &|_| false,
+    );
   }
 }

@@ -317,6 +317,26 @@ impl<'s> TypedExpr<'s> {
     }
     false
   }
+  pub fn is_data_literal(&self) -> bool {
+    match self {
+      TypedExpr::String(_) | TypedExpr::Number(_) | TypedExpr::Bool(_) => true,
+      TypedExpr::Keyword(kw) => kw.is_nullish(),
+      TypedExpr::Array(arr) => arr.items.iter().all(Self::is_data_literal),
+      TypedExpr::Object(obj) => obj.fields.iter().all(|(key, value)| {
+        matches!(
+          key,
+          TypedExpr::Ident(_)
+            | TypedExpr::String(_)
+            | TypedExpr::Number(_)
+            | TypedExpr::Bool(_)
+        ) && value.is_data_literal()
+      }),
+      TypedExpr::Groups(groups) => {
+        groups.groups.len() == 1 && groups.groups[0].is_data_literal()
+      }
+      _ => false,
+    }
+  }
 }
 
 pub(crate) fn ident_to_str(ident: &Identifier<'_>) -> RofStr {
@@ -327,5 +347,68 @@ impl<'s> TryFrom<TypedExpr<'s>> for ContextValueExecutor {
   type Error = Error;
   fn try_from(typed_expr: TypedExpr<'s>) -> Result<Self, Self::Error> {
     crate::expr::code::compile_typed(typed_expr)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn displays_and_for_in_guard() {
+    for kw in [
+      KeywordType::Null,
+      KeywordType::Undefined,
+      KeywordType::Break,
+      KeywordType::Continue,
+      KeywordType::If,
+      KeywordType::Elseif,
+      KeywordType::Else,
+      KeywordType::For,
+      KeywordType::Include,
+      KeywordType::PipeTopic,
+    ] {
+      let _ = format!("{}", kw);
+      let k = Keyword {
+        r#type: kw,
+        start_idx: 0,
+        end_idx: 1,
+      };
+      let _ = k.is_nullish();
+      let _ = k.must_fn();
+      let _ = k.must_alone();
+    }
+    let num = NumberLiteral {
+      value: NumberValue::Float(1.5),
+      start_idx: 0,
+      end_idx: 3,
+    };
+    assert_eq!(format!("{}", num), "1.5");
+    let ident = TypedExpr::Ident(Identifier {
+      value: std::borrow::Cow::Borrowed(&b"v"[..]),
+      start_idx: 0,
+      end_idx: 1,
+    });
+    assert!(!ident.is_valid_for_in());
+    let num = TypedExpr::Number(NumberLiteral {
+      value: NumberValue::Int(1),
+      start_idx: 0,
+      end_idx: 1,
+    });
+    let for_in = TypedExpr::Expr(Expression::Binary(BinaryExpression {
+      op: &crate::expr::op::OP_IN,
+      left: Box::new(num),
+      right: Box::new(ident),
+    }));
+    assert!(!for_in.is_valid_for_in());
+    let mut expr = crate::expr::Expr::new();
+    expr.parse("{a:1, b:[true, null, 'x']}").unwrap();
+    assert!(expr.typed().unwrap().is_data_literal());
+    let mut expr = crate::expr::Expr::new();
+    expr.parse("1+1").unwrap();
+    assert!(!expr.typed().unwrap().is_data_literal());
+    let mut expr = crate::expr::Expr::new();
+    expr.parse("foo()").unwrap();
+    assert!(!expr.typed().unwrap().is_data_literal());
   }
 }

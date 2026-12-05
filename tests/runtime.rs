@@ -33,8 +33,9 @@ fn is_circle_include(err: &anyhow::Error) -> bool {
 }
 
 fn is_undefined(err: &anyhow::Error, name: &str) -> bool {
-  let debug = error_debug(err);
-  debug.contains("UndefinedVariable") && debug.contains(name)
+  let text = format!("{err:?} {err}");
+  text.contains(name)
+    && (text.contains("UndefinedVariable") || text.contains("is undefined"))
 }
 
 #[test]

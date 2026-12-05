@@ -114,7 +114,9 @@ The condition is any expression. Truthy: non-zero numbers, non-empty strings, `t
 
 ## for-in
 
-One, two, or three bindings. Objects follow `BTreeMap` key order. Strings iterate by character (the second binding is the index).
+One, two, or three bindings. Objects follow insertion order. Strings iterate by character (the second binding is the index).
+
+The key/index tuple **must be parenthesized**: `{%for((v, k) in $)%}`, not `{%for(v, k in $)%}`.
 
 ```
 {%for(item in $.items)%}{%item%}{%/for%}
@@ -135,11 +137,10 @@ The child gets its own `$`, assignment scope, and loops. The second argument is 
 {%include("card", { title: $.name, n: 1 })%}
 {%include("layout", $)%}
 {%html = include("partial")%}
-{%include(name)%}
-{%include("static" + ".rof")%}
 ```
 
-- Names resolve to a named template first, then to a path relative to `template_dir` (or the current file’s directory).
+- Names resolve to a named template first, then to a path relative to `template_dir` (or the current file’s directory). File includes cannot leave `template_dir`.
+- `{%include(expr)%}` (non-literal name, including `"static" + ".rof"`) needs `RofOptions.allow_dynamic_include = true`.
 - Assignment captures output as a string; if the child used HTML escape, the capture is marked safe.
 - Circular includes error.
 

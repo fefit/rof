@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>{%include("head", $)%}</head>
+<body>
+{%include("header", $)%}
+{%include("nav", $)%}
+<h1 class="hero">{%$.title%}</h1>
+<ul class="filters">
+  {%for(f in $.filters)%}<li{%if(f.on)%} class="on"{%/if%}>{%f.label%}</li>{%/for%}
+</ul>
+<div class="grid">
+  {%for(p in $.products)%}{%include("card", p)%}{%/for%}
+</div>
+<nav class="pg">
+  {%for(p in $.pages)%}
+    {%if(p.current)%}<b>{%p.n%}</b>{%else%}<a href="?p={%p.n%}">{%p.n%}</a>{%/if%}
+  {%/for%}
+</nav>
+{%include("footer", $)%}
+</body>
+</html>

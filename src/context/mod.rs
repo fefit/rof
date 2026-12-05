@@ -85,28 +85,29 @@ impl From<RofValue> for RofContext {
   fn from(data: RofValue) -> Self {
     Self {
       data,
-      ..Default::default()
+      ..Self::new()
     }
   }
 }
 
 impl RofContext {
   pub fn new() -> Self {
+    let engine = Rof::empty();
     Self {
       is_assign: false,
-      data: RofValue::from(Value::Undefined),
-      pipe: RofValue::from(Value::Undefined),
+      data: RofValue::undefined(),
+      pipe: RofValue::undefined(),
       scopes: Vec::new(),
-      rof_options: Default::default(),
+      rof_options: engine.options.clone(),
       tmpl_key: TmplKey::Ident(RofStr::empty()),
-      engine: Rof::empty(),
+      delim_ld: engine.delim_ld.clone(),
+      delim_rd: engine.delim_rd.clone(),
+      funcs: engine.funcs.clone(),
+      engine,
       local_tmpls: RefCell::new(HashMap::new()),
       include_stack: Vec::new(),
-      funcs: FuncRegistry::default(),
       position: Default::default(),
       auto_escape: AutoEscape::None,
-      delim_ld: RofStr::from("{%"),
-      delim_rd: RofStr::from("%}"),
       loop_stack: Vec::new(),
     }
   }
@@ -143,6 +144,59 @@ impl RofContext {
   pub fn get_position(&self) -> &CodeRange {
     &self.position
   }
+  #[inline]
+  pub(crate) fn loop_slot_ref(&self, depth: u8, slot: u8) -> Option<&RofValue> {
+    let i = self.loop_stack.len().checked_sub(1 + depth as usize)?;
+    let st = self.loop_stack.get(i)?;
+    Some(match slot {
+      0 => &st.value,
+      1 => &st.key,
+      _ => &st.index_val,
+    })
+  }
+
+  pub(crate) fn loop_slot_i64(
+    &self,
+    depth: u8,
+    slot: u8,
+    key: Option<&RofStr>,
+    optional: bool,
+  ) -> Option<i64> {
+    let obj = self.loop_slot_ref(depth, slot)?;
+    match key {
+      None => obj.as_i64(),
+      Some(k) => {
+        if optional && obj.is_nullish() {
+          return None;
+        }
+        obj.field_as_i64(k.as_str())
+      }
+    }
+  }
+
+  pub(crate) fn loop_slot_load(
+    &self,
+    depth: u8,
+    slot: u8,
+    key: Option<&RofStr>,
+    optional: bool,
+  ) -> RofValue {
+    let Some(obj) = self.loop_slot_ref(depth, slot) else {
+      return RofValue::undefined();
+    };
+    match key {
+      None => obj.clone(),
+      Some(k) => {
+        if optional && obj.is_nullish() {
+          return RofValue::undefined();
+        }
+        obj
+          .own_field(k.as_str())
+          .unwrap_or_else(RofValue::undefined)
+      }
+    }
+  }
+
   pub(crate) fn ident_value(&self, name: &str) -> Option<&RofValue> {
     for scope in self.scopes.iter().rev() {
       if let Some(value) = scope.get(name) {
@@ -368,7 +422,7 @@ impl RofContext {
     f: impl FnOnce(&mut Self) -> GenResult<R>,
   ) -> GenResult<R> {
     let saved_data = data.map(|d| mem::replace(&mut self.data, d));
-    let saved_pipe = mem::replace(&mut self.pipe, RofValue::undefined());
+    let saved_pipe = std::mem::take(&mut self.pipe);
     let saved_scopes = mem::take(&mut self.scopes);
     let saved_key = mem::replace(&mut self.tmpl_key, tmpl_key);
     let saved_assign = self.is_assign;
@@ -419,6 +473,17 @@ impl RofContext {
       TmplKey::from(inc_file_path)
     }
   }
+  pub(crate) fn checked_include_key(&self, name: &str, loc: CodeRange) -> GenResult<TmplKey> {
+    let key = self.include_tmpl_key(name);
+    if let TmplKey::Path(path) = &key {
+      if !crate::utils::path_is_under_root(path, &self.rof_options.template_dir) {
+        return Err(
+          RuntimeError::IncludeOutsideRoot(loc, path.display().to_string()).into(),
+        );
+      }
+    }
+    Ok(key)
+  }
   pub(crate) fn render_include<W: std::io::Write>(
     &mut self,
     name: &str,
@@ -426,7 +491,7 @@ impl RofContext {
     location: CodeRange,
     writer: &mut W,
   ) -> GenResult<()> {
-    let cur_tmpl_key = self.include_tmpl_key(name);
+    let cur_tmpl_key = self.checked_include_key(name, location)?;
     self.enter_template(cur_tmpl_key.clone(), location)?;
     let cur_template = match self.resolve_template(cur_tmpl_key.clone()) {
       Ok(template) => template,
@@ -474,69 +539,6 @@ impl RofContext {
       .borrow_mut()
       .insert(key, template.clone());
     Ok(template)
-  }
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use crate::escape::AutoEscape;
-
-  #[test]
-  fn ident_and_loop_lookups() {
-    let mut ctx = RofContext::from(RofValue::from_str("{n:1, name:'Ada'}", None).unwrap());
-    ctx.set("local", RofValue::from(9i64));
-    assert!(ctx.ident_value("local").is_some());
-    assert!(ctx.ident_value("$").is_some());
-    assert!(ctx.get("ROF_LD").is_some());
-    assert!(ctx.get("ROF_RD").is_some());
-    assert!(ctx.get("$").is_some());
-    let mut buf = vec![];
-    assert!(ctx.write_ident("local", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx.write_ident("$", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx.write_ident("ROF_LD", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx.write_ident("ROF_RD", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx
-      .write_ident_field("local", "x", true, &mut buf, AutoEscape::None)
-      .unwrap());
-    assert!(ctx
-      .write_ident_field("$", "name", false, &mut buf, AutoEscape::Html)
-      .unwrap());
-    ctx.data = RofValue::null();
-    assert!(ctx
-      .write_ident_field("$", "name", true, &mut buf, AutoEscape::None)
-      .unwrap());
-
-    let item = RofValue::from_str("{name:'Ada'}", None).unwrap();
-    ctx.loop_stack.push(LoopState {
-      names: Arc::from(vec![
-        RofStr::from("v"),
-        RofStr::from("k"),
-        RofStr::from("i"),
-      ]),
-      iter: item.iter_entries().unwrap_or_else(|| {
-        RofValue::from(vec![1i64]).iter_entries().unwrap()
-      }),
-      value: item.clone(),
-      key: RofValue::from("0"),
-      index_val: RofValue::from(0i64),
-    });
-    assert!(ctx.ident_value("v").is_some());
-    assert!(ctx.ident_value("k").is_some());
-    assert!(ctx.ident_value("i").is_some());
-    assert!(ctx.get("v").is_some());
-    assert!(ctx.get("k").is_some());
-    assert!(ctx.get("i").is_some());
-    assert!(ctx.write_ident("v", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx.write_ident("k", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx.write_ident("i", &mut buf, AutoEscape::None).unwrap());
-    assert!(ctx
-      .write_ident_field("v", "name", false, &mut buf, AutoEscape::None)
-      .unwrap());
-    let _ = ctx.write_ident_field("k", "x", true, &mut buf, AutoEscape::None);
-    let _ = ctx.write_ident("now", &mut buf, AutoEscape::None);
-    ctx.set_position((1, 2));
-    assert_eq!(ctx.get_position(), &(1, 2));
   }
 }
 
@@ -640,13 +642,11 @@ macro_rules! rof_value_array_comma {
 macro_rules! rof_value_object_key {
   // end of the object
   (@obj [$($expr:expr,)*] ) => {{
-    let mut kvs = vec![$($expr,)*];
-    let count = kvs.len() / 2;
-    let mut object = ::std::collections::BTreeMap::new();
-    for _ in 0..count{
-      let key = kvs.remove(0).to_key();
-      let value = kvs.remove(0);
-      object.insert(key, value);
+    let kvs = vec![$($expr,)*];
+    let mut object = $crate::value::RofObject::with_capacity(kvs.len() / 2);
+    let mut iter = kvs.into_iter();
+    while let (Some(key), Some(value)) = (iter.next(), iter.next()) {
+      object.insert(key.to_key(), value);
     }
     $crate::value::RofValue::from(object)
   }};
@@ -729,4 +729,105 @@ macro_rules! rof_ctx {
       $crate::context::RofContext::from(data)
     }
   };
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::escape::AutoEscape;
+
+  #[test]
+  fn ident_and_loop_lookups() {
+    let mut ctx = RofContext::from(RofValue::from_str("{n:1, name:'Ada'}", None).unwrap());
+    ctx.set("local", RofValue::from(9i64));
+    assert!(ctx.ident_value("local").is_some());
+    assert!(ctx.ident_value("$").is_some());
+    assert!(ctx.get("ROF_LD").is_some());
+    assert!(ctx.get("ROF_RD").is_some());
+    assert!(ctx.get("$").is_some());
+    let mut buf = vec![];
+    assert!(ctx.write_ident("local", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("$", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("ROF_LD", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("ROF_RD", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx
+      .write_ident_field("local", "x", true, &mut buf, AutoEscape::None)
+      .unwrap());
+    assert!(ctx
+      .write_ident_field("$", "name", false, &mut buf, AutoEscape::Html)
+      .unwrap());
+    ctx.data = RofValue::null();
+    assert!(ctx
+      .write_ident_field("$", "name", true, &mut buf, AutoEscape::None)
+      .unwrap());
+
+    let item = RofValue::from_str("{name:'Ada'}", None).unwrap();
+    ctx.loop_stack.push(LoopState {
+      names: Arc::from(vec![
+        RofStr::from("v"),
+        RofStr::from("k"),
+        RofStr::from("i"),
+      ]),
+      iter: item.iter_entries().unwrap(),
+      value: item.clone(),
+      key: RofValue::from("0"),
+      index_val: RofValue::from(0i64),
+    });
+    assert!(ctx.ident_value("v").is_some());
+    assert!(ctx.ident_value("k").is_some());
+    assert!(ctx.ident_value("i").is_some());
+    assert!(ctx.get("v").is_some());
+    assert!(ctx.get("k").is_some());
+    assert!(ctx.get("i").is_some());
+    assert!(ctx.write_ident("v", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("k", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx.write_ident("i", &mut buf, AutoEscape::None).unwrap());
+    assert!(ctx
+      .write_ident_field("v", "name", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    let _ = ctx.write_ident_field("k", "x", true, &mut buf, AutoEscape::None);
+    let _ = ctx.write_ident("now", &mut buf, AutoEscape::None);
+    ctx.set_position((1, 2));
+    assert_eq!(ctx.get_position(), &(1, 2));
+
+    assert!(ctx.loop_slot_load(9, 0, None, false).is_undefined());
+    assert_eq!(ctx.loop_slot_load(0, 0, None, false).to_string(), item.to_string());
+    let name = RofStr::from("name");
+    assert_eq!(
+      ctx.loop_slot_load(0, 0, Some(&name), false).to_string(),
+      "Ada"
+    );
+    ctx.loop_stack[0].value = RofValue::null();
+    assert!(ctx
+      .loop_slot_load(0, 0, Some(&name), true)
+      .is_undefined());
+    assert!(ctx.loop_slot_i64(0, 0, Some(&name), true).is_none());
+    ctx.loop_stack[0].value = RofValue::from(7i64);
+    assert_eq!(ctx.loop_slot_i64(0, 0, None, false), Some(7));
+    assert!(ctx.write_ident_field("v", "name", true, &mut buf, AutoEscape::None).unwrap());
+    ctx.loop_stack[0].index_val = RofValue::from_str("{n:4}", None).unwrap();
+    assert!(ctx
+      .write_ident_field("i", "n", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    assert!(ctx.write_ident("date", &mut buf, AutoEscape::None).unwrap());
+    ctx.set("gone", RofValue::null());
+    assert!(ctx
+      .write_ident_field("gone", "x", true, &mut buf, AutoEscape::None)
+      .unwrap());
+    assert!(ctx
+      .write_ident_field("local", "x", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    ctx.data = RofValue::from(vec![RofValue::from(1i64)]);
+    assert!(ctx
+      .write_ident_field("$", "length", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    ctx.loop_stack[0].key = RofValue::from_str("{n:1}", None).unwrap();
+    assert!(ctx
+      .write_ident_field("k", "n", false, &mut buf, AutoEscape::None)
+      .unwrap());
+    ctx.loop_stack[0].value = RofValue::null();
+    assert!(ctx
+      .write_ident_field("v", "n", true, &mut buf, AutoEscape::None)
+      .unwrap());
+  }
 }

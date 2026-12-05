@@ -21,6 +21,7 @@ fn engine(html: bool) -> Rof {
     } else {
       AutoEscape::None
     },
+    allow_dynamic_include: true,
     ..Default::default()
   });
   rof.register_fn("concat_all", |args, ctx| {
@@ -167,7 +168,7 @@ fn file_templates_showcase_every_capability() -> GenResult<()> {
   eq(
     "literals.rof",
     &render(&rof, "literals.rof", rof_ctx!({ title: "ROF", n: 2 })),
-    "true false null undefined\n42 7 8 1000 125 inf\nc A q n=2\n2,3\n{\"a\":1, \"k\":9, \"title\":\"ROF\"}\n",
+    "true false null undefined\n42 7 8 1000 125 inf\nc A q n=2\n2,3\n{\"a\":1, \"title\":\"ROF\", \"k\":9}\n",
   );
   eq(
     "operators.rof",
@@ -222,7 +223,7 @@ fn file_templates_showcase_every_capability() -> GenResult<()> {
   eq(
     "control.rof",
     &render(&rof, "control.rof", rof_ctx!()),
-    "if:C\nstr:0a1b\nrange:13\nobj:0:a=1 1:b=2 \nskip:1,3,\nstop:1,\nnested:[12][3]\ntruthy:emptyArremptyObjnotZero\n",
+    "if:C\nstr:0a1b\nrange:13\nobj:0:b=2 1:a=1 \nskip:1,3,\nstop:1,\nnested:[12][3]\ntruthy:emptyArremptyObjnotZero\n",
   );
   eq(
     "includes.rof",

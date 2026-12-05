@@ -18,15 +18,17 @@ use super::FuncType;
 pub type CustomFunc = FuncHandle;
 
 /// Process-wide function submitted by `#[rof::function]` / `#[rof::method]`.
+pub type InventoryFn = fn(
+  &Option<RofValue>,
+  Vec<RofValue>,
+  &mut RofContext,
+  &mut dyn Write,
+) -> GenResult<RofValue>;
+
 pub struct RegisteredFn {
   pub ty: FuncType,
   pub name: &'static str,
-  pub ptr: fn(
-    &Option<RofValue>,
-    Vec<RofValue>,
-    &mut RofContext,
-    &mut dyn Write,
-  ) -> GenResult<RofValue>,
+  pub ptr: InventoryFn,
 }
 
 inventory::collect!(RegisteredFn);
@@ -63,9 +65,20 @@ impl FuncTables {
 
 /// Per-engine custom function table. Cloning shares the same frozen tables until
 /// the next `&mut self` registration, which copy-on-writes.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct FuncRegistry {
   inner: Arc<FuncTables>,
+}
+
+impl Default for FuncRegistry {
+  fn default() -> Self {
+    static EMPTY: OnceLock<Arc<FuncTables>> = OnceLock::new();
+    Self {
+      inner: EMPTY
+        .get_or_init(|| Arc::new(FuncTables::default()))
+        .clone(),
+    }
+  }
 }
 
 impl Debug for FuncRegistry {
@@ -124,4 +137,25 @@ where
     Some(this_val) => func(this_val, &args, ctx),
     None => Err(RuntimeError::UnexpectedThis((0, 0), String::from("missing method target")).into()),
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn wrap_method_requires_this() {
+    let handle = wrap_method(|this, _, _| Ok(this.clone()));
+    let mut ctx = RofContext::new();
+    let mut out = vec![];
+    assert!(handle(&None, vec![], &mut ctx, &mut out).is_err());
+    let this = Some(RofValue::from(1i64));
+    assert_eq!(
+      handle(&this, vec![], &mut ctx, &mut out)
+        .unwrap()
+        .to_string(),
+      "1"
+    );
+    let _ = format!("{:?}", FuncRegistry::default());
+  }
 }

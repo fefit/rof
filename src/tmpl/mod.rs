@@ -2,7 +2,7 @@ use crate::{
   constants::RAW_BLOCK_BYTES,
   context::RofContext,
   escape::AutoEscape,
-  error::{RuntimeError, SyntaxError, TemplateError},
+  error::{wrap_render_error, SyntaxError, TemplateError},
   expr::{
     token::set_escape_bytes_value,
     typed::{FunctionCall, KeywordType, StringLiteral, TypedExpr},
@@ -76,19 +76,10 @@ impl Template {
       code::run(&self.code, &self.source, ctx, writer)
     };
     if let Err(err) = run_result {
-      let block_pos = *ctx.get_position();
-      let last_err = if err.downcast_ref::<RuntimeError>().is_some() {
-        TemplateError::Runtime {
-          location: block_pos,
-          source: err.downcast::<RuntimeError>().unwrap(),
-        }
-      } else {
-        TemplateError::Runtime {
-          location: block_pos,
-          source: RuntimeError::Other(err),
-        }
-      };
-      last_err.report(&self.source, self.file_path.as_ref());
+      let last_err = wrap_render_error(err, *ctx.get_position());
+      if ctx.rof_options.report_errors {
+        last_err.report(&self.source, self.file_path.as_ref());
+      }
       return Err(last_err.into());
     }
     Ok(())
@@ -102,6 +93,7 @@ impl Template {
   ) -> GenResult<Self> {
     let code: &[u8] = source.as_ref();
     let mut emit = code::Emitter::new(named, auto_escape);
+    emit.allow_dynamic_include = options.allow_dynamic_include;
     let ld = options.left_delimiter.as_bytes();
     let rd = options.right_delimiter.as_bytes();
     let ld_len = ld.len();
@@ -299,15 +291,17 @@ fn compile_include(
   mut func: FunctionCall<'_>,
   location: CodeRange,
 ) -> GenResult<()> {
-  let name = match func.args.first() {
-    Some(TypedExpr::String(_)) => {
-      if let TypedExpr::String(lit) = func.args.remove(0) {
-        string_lit_to_rofstr(&lit)
-      } else {
-        unreachable!()
+  if func.args.is_empty() {
+    emit.emit_output(ContextValueExecutor::try_from(TypedExpr::Fn(func))?, true);
+    return Ok(());
+  }
+  let name = match func.args.remove(0) {
+    TypedExpr::String(lit) => string_lit_to_rofstr(&lit),
+    other => {
+      if !emit.allow_dynamic_include {
+        return Err(TemplateError::DynamicIncludeDisabled(location).into());
       }
-    }
-    _ => {
+      func.args.insert(0, other);
       emit.emit_output(ContextValueExecutor::try_from(TypedExpr::Fn(func))?, true);
       return Ok(());
     }
@@ -343,5 +337,88 @@ mod tests {
       w.flush().unwrap();
     }
     assert_eq!(&buf, b"hi");
+  }
+
+  #[test]
+  fn emit_statement_keywords_and_include() {
+    use crate::expr::typed::{FunctionCall, Keyword, KeywordType, NumberLiteral, NumberValue, TypedExpr};
+    let mut emit = code::Emitter::new(None, AutoEscape::None);
+    let loc = (0, 1);
+    for kw in [
+      KeywordType::Else,
+      KeywordType::Break,
+      KeywordType::Continue,
+      KeywordType::Null,
+    ] {
+      let _ = emit_statement(
+        &mut emit,
+        TypedExpr::Keyword(Keyword {
+          r#type: kw,
+          start_idx: 0,
+          end_idx: 4,
+        }),
+        loc,
+      );
+    }
+    let include = FunctionCall {
+      optional: false,
+      anonymous: false,
+      end_idx: 8,
+      name: Box::new(TypedExpr::Keyword(Keyword {
+        r#type: KeywordType::Include,
+        start_idx: 0,
+        end_idx: 7,
+      })),
+      args: vec![],
+    };
+    let _ = compile_include(&mut emit, include, loc);
+    let include_dyn = FunctionCall {
+      optional: false,
+      anonymous: false,
+      end_idx: 8,
+      name: Box::new(TypedExpr::Keyword(Keyword {
+        r#type: KeywordType::Include,
+        start_idx: 0,
+        end_idx: 7,
+      })),
+      args: vec![TypedExpr::Number(NumberLiteral {
+        value: NumberValue::Int(1),
+        start_idx: 8,
+        end_idx: 9,
+      })],
+    };
+    let _ = compile_include(&mut emit, include_dyn, loc);
+    let include_str = FunctionCall {
+      optional: false,
+      anonymous: false,
+      end_idx: 12,
+      name: Box::new(TypedExpr::Keyword(Keyword {
+        r#type: KeywordType::Include,
+        start_idx: 0,
+        end_idx: 7,
+      })),
+      args: vec![TypedExpr::String(crate::expr::token::StringToken {
+        start_idx: 8,
+        end_idx: 11,
+        quote: b'\'',
+        segments: vec![(
+          crate::expr::token::EscapeCharacter::None,
+          std::borrow::Cow::Borrowed(&b"x"[..]),
+        )],
+      })],
+    };
+    let _ = compile_include(&mut emit, include_str, loc);
+    let call = FunctionCall {
+      optional: false,
+      anonymous: false,
+      end_idx: 3,
+      name: Box::new(TypedExpr::Keyword(Keyword {
+        r#type: KeywordType::Undefined,
+        start_idx: 0,
+        end_idx: 1,
+      })),
+      args: vec![],
+    };
+    let _ = emit_statement(&mut emit, TypedExpr::Fn(call), loc);
   }
 }

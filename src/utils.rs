@@ -120,6 +120,38 @@ pub fn get_absolute_path<T: Into<PathBuf>>(tmpl_file: T, base_dir: &Path) -> Pat
   }
 }
 
+/// Resolve `.` / `..` and as many existing symlink prefixes as possible so
+/// macOS `/var` vs `/private/var` compares equal even when the leaf is missing.
+fn normalize_path(path: &Path) -> Option<PathBuf> {
+  let abs = path.absolutize().ok()?.into_owned();
+  let mut prefix = abs.as_path();
+  let mut rest = Vec::new();
+  loop {
+    if let Ok(canon) = prefix.canonicalize() {
+      let mut out = canon;
+      for part in rest.into_iter().rev() {
+        out.push(part);
+      }
+      return Some(out);
+    }
+    match prefix.file_name() {
+      Some(name) => {
+        rest.push(name.to_os_string());
+        prefix = prefix.parent()?;
+      }
+      None => return Some(abs),
+    }
+  }
+}
+
+/// True when `path` stays inside `root` after `..` / symlink resolution.
+pub fn path_is_under_root(path: &Path, root: &Path) -> bool {
+  match (normalize_path(path), normalize_path(root)) {
+    (Some(path), Some(root)) if !root.as_os_str().is_empty() => path.starts_with(&root),
+    _ => false,
+  }
+}
+
 pub fn get_work_dir() -> PathBuf {
   static CWD: OnceLock<PathBuf> = OnceLock::new();
   CWD
@@ -287,6 +319,32 @@ mod tests {
     assert!(!is_equal_bytes_trimed(b"rawx", b"raw"));
     let abs = get_absolute_path("/tmp/x", Path::new("/"));
     assert!(abs.is_absolute());
+    assert!(path_is_under_root(
+      Path::new("/tmp/views/a.rof"),
+      Path::new("/tmp/views")
+    ));
+    assert!(!path_is_under_root(
+      Path::new("/tmp/secret.rof"),
+      Path::new("/tmp/views")
+    ));
+    assert!(!path_is_under_root(
+      Path::new("/tmp/views-other/a.rof"),
+      Path::new("/tmp/views")
+    ));
     let _ = get_work_dir();
+    let _ = find_end_raw_block(b"xx{% /raw %}yy", b"{%", b"%}");
+    let _ = find_end_raw_block(b"{%raw%}keep{% /raw %}", b"{%", b"%}");
+    let _ = find_end_raw_block(b"a /raw %} no-ld", b"{%", b"%}");
+    let _ = find_end_raw_block(b"{ /raw %}", b"{%", b"%}");
+    let _ = find_end_raw_block(b"notld /raw %}", b"{%", b"%}");
+    let _ = find_end_raw_block(b"{% /raw %}keep{% /raw %}", b"{%", b"%}");
+    let _ = find_end_raw_block(b"xx /raw %}yy{% /raw %}", b"{%", b"%}");
+    let _ = find_end_raw_block(b"{% endraw %}no{% /raw %}", b"{%", b"%}");
+  }
+
+  #[test]
+  #[should_panic(expected = "unexpected byte to number")]
+  fn byte_to_number_rejects_letter() {
+    let _ = byte_to_number(b'z');
   }
 }

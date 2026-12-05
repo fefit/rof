@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+{%include("head", $)%}
+<meta name="description" content="{%$.description%}">
+</head>
+<body>
+{%include("header", $)%}
+{%include("nav", $)%}
+<ol class="bc">{%for(b in $.crumbs)%}<li>{%b%}</li>{%/for%}</ol>
+<div class="wrap">
+  <article>
+    <p class="meta">{%$.category%} · {%$.author.name%} · {%$.date%}</p>
+    <h1>{%$.title%}</h1>
+    {%for(p in $.paragraphs)%}<p>{%p%}</p>{%/for%}
+    <p class="tags">{%for(t in $.tags)%}<i>{%t%}</i>{%/for%}</p>
+  </article>
+  <section class="comments">
+    <h2>Comments</h2>
+    {%for(comment in $.comments)%}{%include("comment", comment)%}{%/for%}
+  </section>
+  <section class="related">
+    <h2>Related</h2>
+    {%for(r in $.related)%}
+    <a href="{%r.href%}"><h3>{%r.title%}</h3><p>{%r.summary%}</p></a>
+    {%/for%}
+  </section>
+  <nav class="pg">
+    {%for(p in $.pages)%}
+      {%if(p.current)%}<b>{%p.n%}</b>{%else%}<a href="?p={%p.n%}">{%p.n%}</a>{%/if%}
+    {%/for%}
+  </nav>
+  {%include("sidebar", $)%}
+</div>
+{%include("footer", $)%}
+</body>
+</html>

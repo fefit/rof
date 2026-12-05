@@ -58,7 +58,7 @@ fn rof_str_helpers() {
   assert_eq!(a, b);
   assert_eq!(a, "hello");
   assert_eq!(a, "hello");
-  assert!(a < RofStr::from("world"));
+  assert!(a.as_str() < "world");
   assert_eq!(a.concat("!").as_str(), "hello!");
   assert_eq!(a.concat("").as_str(), "hello");
   let empty = RofStr::from("");
@@ -179,7 +179,10 @@ fn syntax_and_runtime_errors() {
 
 #[test]
 fn include_as_expression_and_assign() -> GenResult<()> {
-  let mut rof = Rof::new(Default::default());
+  let mut rof = Rof::new(RofOptions {
+    allow_dynamic_include: true,
+    ..Default::default()
+  });
   rof
     .add_template("child", "C-{%$.n%}")?
     .add_template_with(
@@ -391,4 +394,26 @@ fn serde_value_shapes() -> GenResult<()> {
     Err(ValueSerializeError::InvalidObjectKey | ValueSerializeError::Serialize(_))
   ));
   Ok(())
+}
+
+#[test]
+fn object_for_in_yields_insertion_order() {
+  let mut rof = Rof::new(Default::default());
+  rof
+    .add_template("keys", "{%for((v, k) in $)%}{%k%}{%/for%}")
+    .unwrap();
+  let mut buf = Vec::new();
+  rof
+    .render("keys", rof_ctx!({ z: 1, a: 2, m: 3 }), &mut buf)
+    .unwrap();
+  assert_eq!(buf_to_string(&buf), "zam");
+  buf.clear();
+  rof
+    .render_code(
+      r#"{%for((v,k) in {b:1, a:2, "10":3})%}{%k%}{%/for%}"#,
+      rof_ctx!(),
+      &mut buf,
+    )
+    .unwrap();
+  assert_eq!(buf_to_string(&buf), "ba10");
 }

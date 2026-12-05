@@ -78,7 +78,7 @@ Integration tests live in `tests/`. Add a failing case there; do not widen `--ig
 | [`tests/pub_surface.rs`](../../tests/pub_surface.rs) | Public types / options |
 | [`tests/coverage.rs`](../../tests/coverage.rs) / [`gap.rs`](../../tests/gap.rs) / [`more_cover.rs`](../../tests/more_cover.rs) / [`deep_cover.rs`](../../tests/deep_cover.rs) / [`cov_gaps.rs`](../../tests/cov_gaps.rs) | Extra line paths (errors, watch, serde, builtins / `RofStr`) |
 
-Runnable examples are not lib-line coverage, but the CI `examples` job builds them: [`examples/main.rs`](../../examples/main.rs) (file templates), [`basic.rs`](../../examples/basic.rs), [`axum.rs`](../../examples/axum.rs), [`actix.rs`](../../examples/actix.rs), [`concurrent.rs`](../../examples/concurrent.rs). Template text: [Examples](examples.md), [Web](integrations.md).
+Runnable examples are not lib-line coverage, but the CI `examples` job builds them: [`examples/main.rs`](../../examples/main.rs) (file templates), [`basic.rs`](../../examples/basic.rs), [`axum.rs`](../../examples/axum.rs) / [`actix.rs`](../../examples/actix.rs) (storefront in [`examples/site/`](../../examples/site/)), [`concurrent.rs`](../../examples/concurrent.rs). Template text: [Examples](examples.md), [Web](integrations.md).
 
 ## When filling gaps
 
